@@ -6,6 +6,7 @@
 #include "Terrain.h"
 #include "Wdc5.h"
 #include <CascLib.h>
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -130,9 +131,11 @@ void WriteVerificationArtifact(std::filesystem::path const& output, std::span<st
         throw std::runtime_error("unable to finalize verification artifact");
 }
 
-void ProbeCollision(HANDLE storage, WdtTile const& tile, std::filesystem::path const& output)
+void ProbeCollision(HANDLE storage, WdtTile const& tile, std::filesystem::path const& output,
+    std::filesystem::path const& placementOutput, std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY)
 {
     bool exported = false;
+    bool placementExported = false;
     for (std::uint32_t objId : {tile.Obj0Adt, tile.Obj1Adt})
     {
         if (!objId)
@@ -171,6 +174,27 @@ void ProbeCollision(HANDLE storage, WdtTile const& tile, std::filesystem::path c
                     std::cout << "m2_raw_artifact=" << output.string() << " bytes=" << artifact.size()
                         << " magic=VMAP048 experimental=true\n";
                     exported = true;
+                }
+
+                if (!placementOutput.empty() && !placementExported)
+                {
+                    std::ostringstream name;
+                    name << "FILE" << std::hex << std::uppercase << std::setw(8) << std::setfill('0') << id << ".xxx";
+                    if (placementOutput.filename() != "dir_bin" ||
+                        !std::filesystem::is_regular_file(placementOutput.parent_path() / name.str()))
+                        throw std::runtime_error("placement needs matching raw model next to dir_bin");
+
+                    auto found = std::find_if(refs.M2Placements.begin(), refs.M2Placements.end(),
+                        [id](M2Placement const& placement) { return placement.FileDataId == id; });
+                    if (found == refs.M2Placements.end())
+                        throw std::runtime_error("no real model placement available");
+
+                    auto bytes = SerializeSingleM2Placement(*found, mapId, tileX, tileY, name.str());
+                    WriteVerificationArtifact(placementOutput, bytes, "");
+                    std::cout << "placement_artifact=" << placementOutput.string() << " bytes=" << bytes.size()
+                        << " unique_id=" << found->UniqueId << " scale=" << float(found->Scale) / 1024.0f
+                        << " map=" << mapId << " tileX=" << tileX << " tileY=" << tileY << '\n';
+                    placementExported = true;
                 }
 
                 break;
@@ -227,6 +251,9 @@ void ProbeCollision(HANDLE storage, WdtTile const& tile, std::filesystem::path c
 
     if (!output.empty() && !exported)
         throw std::runtime_error("no raw M2 model artifact was generated");
+
+    if (!placementOutput.empty() && !placementExported)
+        throw std::runtime_error("no real M2 placement artifact was generated");
 }
 
 bool ParseUint(std::string_view text, std::uint32_t& value)
@@ -300,6 +327,7 @@ int main(int argc, char** argv)
 
     std::filesystem::path output;
     std::filesystem::path modelOutput;
+    std::filesystem::path placementOutput;
     if (argc == 10)
     {
         if (std::string_view(argv[8]) == "--map-output")
@@ -309,9 +337,14 @@ int main(int argc, char** argv)
             collisionProbe = true;
             modelOutput = argv[9];
         }
+        else if (std::string_view(argv[8]) == "--placement-output")
+        {
+            collisionProbe = true;
+            placementOutput = argv[9];
+        }
         else
         {
-            std::cerr << "Expected --map-output or --m2-output after sample coordinates.\n";
+            std::cerr << "Expected --map-output, --m2-output or --placement-output.\n";
             return 2;
         }
     }
@@ -473,7 +506,7 @@ int main(int argc, char** argv)
                 throw std::runtime_error("map export not yet validated for dry tiles");
 
             if (collisionProbe)
-                ProbeCollision(storage.get(), tile, modelOutput);
+                ProbeCollision(storage.get(), tile, modelOutput, placementOutput, selectedMap, tileX, tileY);
 
         }
         else if (fileDataId == 1349477)

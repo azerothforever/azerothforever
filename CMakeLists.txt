@@ -106,7 +106,9 @@ include(ConfigInstall)
 CU_RUN_HOOK("AFTER_LOAD_CMAKE_MODULES")
 
 find_package(PCHSupport)
-find_package(MySQL REQUIRED)
+if ((APPS_BUILD AND NOT APPS_BUILD STREQUAL "none") OR BUILD_TOOLS_DB_IMPORT)
+    find_package(MySQL REQUIRED)
+endif()
 
 if(UNIX AND WITH_PERFTOOLS)
     find_package(Gperftools)

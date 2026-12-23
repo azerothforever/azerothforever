@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 #include <span>
+#include <string_view>
 
 struct WdtTile
 {
@@ -92,12 +93,22 @@ AdtTerrain ReadAdtTerrain(std::span<std::uint8_t const> data,
 
 std::vector<std::uint8_t> SerializeLegacyMap(TerrainGrid const& grid, std::uint32_t build);
 
+struct M2Placement
+{
+    std::uint32_t FileDataId;
+    std::uint32_t UniqueId;
+    std::array<float, 3> Position;
+    std::array<float, 3> Rotation;
+    std::uint16_t Scale;
+};
+
 struct ObjectReferences
 {
     std::uint32_t DoodadCount = 0;
     std::uint32_t WmoCount = 0;
     std::uint32_t LegacyNameCount = 0;
     std::vector<std::uint32_t> M2Ids;
+    std::vector<M2Placement> M2Placements;
     std::vector<std::uint32_t> WmoIds;
 };
 
@@ -120,3 +131,6 @@ WmoRootReference ReadWmoRoot(std::span<std::uint8_t const> data);
 CollisionGeometry ReadWmoGroup(std::span<std::uint8_t const> data);
 
 std::vector<std::uint8_t> SerializeRawM2(std::span<std::uint8_t const> data);
+
+std::vector<std::uint8_t> SerializeSingleM2Placement(M2Placement const& placement,
+    std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, std::string_view modelName);

@@ -598,7 +598,15 @@ ObjectReferences ReadObjectReferences(Bytes data)
 
             std::uint16_t flags = U16(chunk.Data, offset + (m2 ? 34 : 56));
             if (flags & (m2 ? 0x40 : 0x8))
-                AddUnique(m2 ? references.M2Ids : references.WmoIds, U32(chunk.Data, offset));
+            {
+                std::uint32_t id = U32(chunk.Data, offset);
+                AddUnique(m2 ? references.M2Ids : references.WmoIds, id);
+                if (m2)
+                    references.M2Placements.push_back({id, U32(chunk.Data, offset + 4),
+                        {F32(chunk.Data, offset + 8), F32(chunk.Data, offset + 12), F32(chunk.Data, offset + 16)},
+                        {F32(chunk.Data, offset + 20), F32(chunk.Data, offset + 24), F32(chunk.Data, offset + 28)},
+                        U16(chunk.Data, offset + 32)});
+            }
             else
                 ++references.LegacyNameCount;
         }
@@ -750,5 +758,31 @@ std::vector<std::uint8_t> SerializeRawM2(Bytes data)
     for (std::size_t offset = 0; offset < vertices.size(); offset += 4)
         AppendFloat(bytes, F32(vertices, offset));
 
+    return bytes;
+}
+
+std::vector<std::uint8_t> SerializeSingleM2Placement(M2Placement const& placement,
+    std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, std::string_view modelName)
+{
+    Require(placement.FileDataId && placement.UniqueId && placement.Scale && tileX < 64 && tileY < 64,
+        "invalid M2 placement");
+    Require(!modelName.empty() && modelName.size() <= 500 && modelName.find_first_of("/\\") == std::string_view::npos,
+        "invalid raw model name");
+    std::vector<std::uint8_t> bytes;
+    Append32(bytes, mapId);
+    Append32(bytes, tileX);
+    Append32(bytes, tileY);
+    Append32(bytes, 1); // MOD_M2, no baked bound or global spawn
+    Append16(bytes, 0);
+    Append32(bytes, placement.UniqueId);
+    AppendFloat(bytes, placement.Position[2]);
+    AppendFloat(bytes, placement.Position[0]);
+    AppendFloat(bytes, placement.Position[1]);
+    for (float value : placement.Rotation)
+        AppendFloat(bytes, value);
+
+    AppendFloat(bytes, float(placement.Scale) / 1024.0f);
+    Append32(bytes, static_cast<std::uint32_t>(modelName.size()));
+    bytes.insert(bytes.end(), modelName.begin(), modelName.end());
     return bytes;
 }

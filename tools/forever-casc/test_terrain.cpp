@@ -170,6 +170,8 @@ int main()
         Bytes obj = Header();
         Bytes mddf(36);
         Put(mddf, 0, 234);
+        Put(mddf, 4, 42);
+        Put(mddf, 32, 1024);
         mddf[34] = 0x40;
         Add(obj, "MDDF", mddf);
         Bytes modf(64);
@@ -180,6 +182,11 @@ int main()
         if (refs.DoodadCount != 1 || refs.WmoCount != 1 || refs.LegacyNameCount ||
             refs.M2Ids != std::vector<std::uint32_t>{234} || refs.WmoIds != std::vector<std::uint32_t>{567})
             throw std::runtime_error("incorrect modern placement fixture");
+
+        Bytes placement = SerializeSingleM2Placement(refs.M2Placements.at(0), 0, 32, 48, "FILE000000EA.xxx");
+        if (placement.size() != 70 || placement[4] != 32 || placement[8] != 48 || placement[12] != 1 ||
+            placement[18] != 42)
+            throw std::runtime_error("incorrect single placement serialization");
 
         Reject([&]() { Bytes bad = obj; bad.pop_back(); ReadObjectReferences(bad); });
         Bytes model(282);

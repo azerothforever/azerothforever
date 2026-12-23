@@ -17,3 +17,7 @@ raw 模型与 dir_bin 仅在 Git 忽略的 build-forever-casc/verification/model
 ## 回归与未完成
 
 Map.db2/ADT 原有证据保持。测试旧配置的 MySQL 条件路径没有被放宽；当前 native 工具构建成功与否必须记录。后续需要所有 M2 模型、全部 WMO group/BSP、实例变换、完整 vmap 与 mmap 构建以及游戏引擎真实 query。
+
+## 实际验收
+
+原生工具已成功构建并生成三个最终 VMAP 文件；详见[实测记录](verification/P1-NATIVE-VMAP.md)。下一步见 [P1-V4](P1-M2-TILE.md)。
