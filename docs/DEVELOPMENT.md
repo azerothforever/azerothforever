@@ -272,7 +272,8 @@ Validate the authenticated account and response layout.
 - [x] P1-V7F1：111538 与 7556033 的 24 个实际组、156 个碰撞子实例逐组原生装配；0x10 游戏语义仍未验收。
 - [x] P1-V7F2A：7962574 的实际 273 输出组、16 skip、1 split、2 非视觉 MLIQ 与 3,785 碰撞子实例核验。
 - [x] P1-V7F2B：最后大型 7962574 的 273 group、3,786 实例、955,905 WMO 面、split 善后及两种液体原生读回。
-- [ ] P1-V8：合并真实 8/8 WMO 与 454 顶层 M2 碰撞实例，统一隔离 ID、模型去重与完整 tile 运行时。
+- [x] P1-V8：统一实际 4,469 碰撞实例、230 模型、311 WMO 组与 3 份液体，完整测试 tile 原生装配与精确读回。
+- [ ] P1-V9：使用核心 VMAP 和 GridTerrainData 运行时实测完整测试 tile。
 - [ ] P1 后续：现代运行时数据接入、GridTerrainData 实际加载、VMAP/MMAP 产物及必要角色创建数据。
 - [ ] 按 P0-P5 进行后续实现，逐项更新验收记录。
 

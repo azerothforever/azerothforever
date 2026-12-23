@@ -17,3 +17,7 @@ Map 0 tile (32,48)，本地 WoW Forever 1.60.1.71619，P1-V4 与 P1-V7F2B 已逐
 2. 对本地实际源产物逐字节模型去重和 4,469 原生实例统一输出，保留八父 ID 和顶层 ID，验证 4,007 子 ID 可逆对应且无重复；记录实际唯一模型数量、合并文件大小。
 3. 实际 native assembler 成功、独立 mixed verifier 通过，父 WMO 组数与三角形符合上述实测合计；保留三份 WMO 液体（108104 及 complex root 的两个）并读回所有 native 几何。现有原生与独立测试继续通过。
 4. 结果文档写 `docs/verification`，提交代码及文档，正常推送 `origin/main`；游戏派生文件及 registry 永远留在 ignored verification 目录。网络中断保留提交并后续补推。
+
+## 实际验收
+
+4,469 实例、230 去重模型、311 WMO group、三份 liquid 全部原生装配与独立精确读回，详见[实测](verification/P1-COMPLETE-VMAP-TILE.md)。

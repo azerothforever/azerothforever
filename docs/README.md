@@ -73,3 +73,5 @@
 - [P1-V7F2B 复杂 WMO 原生实测](verification/P1-WMO-COMPLEX-ASSEMBLY.md)：273 group、3786 实例、双 MLIQ 与原生逐项验证。
 
 - [P1-V8 完整图块合并](P1-COMPLETE-VMAP-TILE.md)：实际顶层与嵌入 model、唯一实例登记及原生装配验收。
+
+- [P1-V8 完整图块原生装配实测](verification/P1-COMPLETE-VMAP-TILE.md)：4,469 碰撞实例统一登记、230 模型及 311 WMO 组验证。

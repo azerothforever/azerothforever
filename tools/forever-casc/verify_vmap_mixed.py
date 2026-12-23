@@ -12,7 +12,7 @@ from verify_vmap_tile import read_name, require
 from verify_vmap_wmo import raw_model, verify_native_model
 
 
-def verify(raw, native):
+def read_raw(raw):
     data = (raw / "dir_bin").read_bytes()
     pos, tile = 0, None
     instances, model_types = {}, {}
@@ -28,12 +28,19 @@ def verify(raw, native):
         bounds = None
         if flags == 4:
             bounds = struct.unpack_from("<6f", data, pos)
+            require(all(math.isfinite(v) for v in bounds) and all(bounds[i] <= bounds[i+3] for i in range(3)),
+                    "bad raw WMO bounds")
             pos += 24
         name_length = struct.unpack_from("<I", data, pos)[0]
         name, pos = read_name(data, pos + 4, name_length)
         require(model_types.setdefault(name, flags) == flags, "conflicting model types")
         instances[unique_id] = (fields[3:], name, bounds)
     require(instances and set(model_types) == {p.name for p in raw.glob("*.xxx")}, "raw model set mismatch")
+    return tile, instances, model_types
+
+
+def verify(raw, native):
+    tile, instances, model_types = read_raw(raw)
     models = {name: raw_model(raw / name, m2=flags == 1) for name, flags in model_types.items()}
     map_id, x, y = tile
     tree = (native / f"{map_id:03}.vmtree").read_bytes()
@@ -64,7 +71,8 @@ def verify(raw, native):
     return {"tile": tile, "instances": count, "models": {
             name: {"type": "M2" if model_types[name] == 1 else "WMO",
             "groups": len(model[1]), "vertices": sum((len(g[3])-4)//12 for g in model[1]),
-            "triangles": sum(len(g[4])//3 for g in model[1])} for name, model in models.items()}, "native_validated": True}
+            "triangles": sum(len(g[4])//3 for g in model[1])} for name, model in models.items()},
+            "native_validated": True}
 
 
 def main():

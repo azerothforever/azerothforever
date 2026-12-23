@@ -80,3 +80,5 @@ Native `--wmo-dry-root-output <empty-verification-directory> <111538|7556033>` e
 Use `--wmo-complex-inventory` for the actual final complex root: group names/skip, split parent IDs, liquid material flags, and selected embedded model coverage. See [P1-V7F2A](../../docs/verification/P1-WMO-COMPLEX-INVENTORY.md). No complex model is exported by this read-only command.
 
 Native `--wmo-complex-output <empty-verification-directory>` exports the last verified complex WMO with split-group inheritance, two real non-visual liquids, and all 3,785 collidable embedded placements. The mixed verifier confirms exact native meshes. See [P1-V7F2B](../../docs/verification/P1-WMO-COMPLEX-ASSEMBLY.md). Isolation IDs are not a complete-map registry.
+
+`python -B tools/forever-casc/merge_vmap_tile.py` merges the eight verified raw sample sources for tile (32,48) using an isolated deterministic registry and byte-equal model deduplication. See [P1-V8](../../docs/verification/P1-COMPLETE-VMAP-TILE.md). This is not a map-wide registry or a full server deployment.
