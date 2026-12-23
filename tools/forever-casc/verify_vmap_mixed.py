@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify mixed M2/WMO single-group raw placements and native model meshes."""
+"""Verify mixed M2/WMO raw placements and native model meshes."""
 
 import argparse
 import json
@@ -61,8 +61,10 @@ def verify(raw, native):
     require({p.name for p in native.glob("*.vmo")} == {name + ".vmo" for name in models}, "native model set differs")
     for name, model in models.items():
         verify_native_model(native / (name + ".vmo"), model)
-    return {"tile": tile, "instances": count, "models": {name: {"type": "M2" if model_types[name] == 1 else "WMO",
-            "triangles": len(model[5])//3} for name, model in models.items()}, "native_validated": True}
+    return {"tile": tile, "instances": count, "models": {
+            name: {"type": "M2" if model_types[name] == 1 else "WMO",
+            "groups": len(model[1]), "vertices": sum((len(g[3])-4)//12 for g in model[1]),
+            "triangles": sum(len(g[4])//3 for g in model[1])} for name, model in models.items()}, "native_validated": True}
 
 
 def main():

@@ -195,6 +195,14 @@ std::vector<std::uint8_t> SerializeSingleM2Placement(M2Placement const& placemen
     std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, std::string_view modelName);
 
 std::uint32_t ResolveWmoLiquidType(WmoRootReference const& root, WmoGroupInventory const& group);
+struct WmoRawGroupInput
+{
+    std::span<std::uint8_t const> Data;
+    std::uint32_t LiquidType;
+};
+
+std::vector<std::uint8_t> SerializeRawWmo(WmoRootReference const& root, std::span<WmoRawGroupInput const> groups,
+    bool embeddedVerified = false);
 std::vector<std::uint8_t> SerializeRawSingleWmo(WmoRootReference const& root,
     std::span<std::uint8_t const> group, std::uint32_t liquidType = 0, bool embeddedVerified = false);
 std::vector<std::uint8_t> SerializeSingleWmoPlacement(WmoPlacement const& placement,

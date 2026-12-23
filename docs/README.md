@@ -59,3 +59,5 @@
 - [P1-V7D 父子联合原生实测](verification/P1-WMO-COMBINED.md)：3 个真实关联实例混合 VMAP 装配与模型核验。
 
 - [P1-V7E 多 group WMO 规格](P1-WMO-MULTIGROUP.md)：真实多组 root、内嵌实例与原生装配验收。
+
+- [P1-V7E 多 group 实测](verification/P1-WMO-MULTIGROUP.md)：10 个 WMO group、65 个混合实例原生装配与读回。

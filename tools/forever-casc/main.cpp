@@ -465,7 +465,7 @@ void InventoryWmoDoodads(HANDLE storage, WdtTile const& tile)
 
 #ifdef FOREVER_NATIVE_G3D
 void ExportEmbeddedM2Sample(HANDLE storage, WdtTile const& tile, std::filesystem::path const& directory,
-    std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, bool includeParent = false)
+    std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, bool includeParent = false, bool multiSample = false)
 {
     auto base = std::filesystem::canonical("build-forever-casc/verification");
     auto target = std::filesystem::canonical(directory);
@@ -489,7 +489,8 @@ void ExportEmbeddedM2Sample(HANDLE storage, WdtTile const& tile, std::filesystem
         for (auto const& wmo : refs.WmoPlacements)
         {
             occupied.insert(wmo.UniqueId);
-            if (wmo.FileDataId == 107202 && wmo.UniqueId == 10228)
+            if (wmo.FileDataId == (multiSample ? 110750 : 107202) &&
+                wmo.UniqueId == (multiSample ? 71448 : 10228))
             {
                 if (parent)
                     throw std::runtime_error("duplicate sample parent");
@@ -503,53 +504,82 @@ void ExportEmbeddedM2Sample(HANDLE storage, WdtTile const& tile, std::filesystem
     auto rootData = ReadTerrainFile(storage, parent->FileDataId);
     auto root = ReadWmoRoot(rootData);
     auto data = ReadWmoEmbeddedData(rootData);
-    if (root.GroupIds.size() != 1 || root.Groups != 1)
-        throw std::runtime_error("sample parent does not have one group");
-    WmoGroupInventory info;
-    auto group = ReadTerrainFile(storage, root.GroupIds.front());
-    ReadWmoGroup(group, &info);
-    if (info.Flags & (0x80 | 0x4000000))
-        throw std::runtime_error("sample WMO group is excluded");
-    auto selected = SelectWmoDoodads(data, parent->DoodadSet, info.DoodadIndices);
-    if (selected.size() != 2)
+    std::uint32_t expectedGroups = multiSample ? 10 : 1;
+    if (root.GroupIds.size() != expectedGroups || root.Groups != expectedGroups)
+        throw std::runtime_error("unexpected sample base group count");
+    std::vector<std::vector<std::uint8_t>> groupData;
+    std::vector<std::uint16_t> references;
+    for (auto groupId : root.GroupIds)
+    {
+        groupData.push_back(ReadTerrainFile(storage, groupId));
+        WmoGroupInventory info;
+        ReadWmoGroup(groupData.back(), &info);
+        if (info.Flags & (0x80 | 0x4000000))
+            throw std::runtime_error("sample WMO group is excluded");
+        references.insert(references.end(), info.DoodadIndices.begin(), info.DoodadIndices.end());
+        std::cout << "sample_group=" << groupId << " group_id=" << info.GroupId
+            << " raw_group_liquid=" << info.LiquidType << '\n';
+    }
+    auto selected = SelectWmoDoodads(data, parent->DoodadSet, references);
+    if (selected.size() != (multiSample ? 87 : 2))
         throw std::runtime_error("unexpected sample embedded instance count");
 
     std::vector<std::uint8_t> dir;
-    std::set<std::uint32_t> models;
+    std::map<std::uint32_t, bool> models;
+    std::size_t modelCount = 0, collisionInstances = 0;
     for (auto index : selected)
     {
         auto const& definition = data.Definitions[index];
+        auto id = definition.FileDataId;
+        auto name = RawModelName(id);
+        auto found = models.find(id);
+        if (found == models.end())
+        {
+            auto model = ReadTerrainFile(storage, id);
+            bool collidable = ReadM2Collision(model).Triangles != 0;
+            found = models.emplace(id, collidable).first;
+            if (collidable)
+            {
+                WriteVerificationArtifact(target / name, SerializeRawM2(model), ".xxx");
+                ++modelCount;
+            }
+        }
+        if (!found->second)
+            continue;
         auto transform = ComputeEmbeddedM2Transform(*parent, definition);
         std::uint32_t uniqueId = 0x80000000U + index;
         if (!occupied.insert(uniqueId).second)
             throw std::runtime_error("sample embedded unique ID collision");
-        auto name = RawModelName(definition.FileDataId);
-        if (models.insert(definition.FileDataId).second)
-        {
-            auto model = ReadTerrainFile(storage, definition.FileDataId);
-            WriteVerificationArtifact(target / name, SerializeRawM2(model), ".xxx");
-        }
         auto bytes = SerializeEmbeddedM2Placement(transform, uniqueId, mapId, tileX, tileY, name);
         dir.insert(dir.end(), bytes.begin(), bytes.end());
-        std::cout << "embedded_sample_index=" << index << " source_model=" << definition.FileDataId
-            << " synthetic_id=" << uniqueId << " position=" << transform.Position[0] << ','
-            << transform.Position[1] << ',' << transform.Position[2] << " rotation=" << transform.Rotation[0]
-            << ',' << transform.Rotation[1] << ',' << transform.Rotation[2] << " scale=" << transform.Scale << '\n';
+        ++collisionInstances;
+        if (!multiSample)
+            std::cout << "embedded_sample_index=" << index << " source_model=" << id
+                << " synthetic_id=" << uniqueId << " position=" << transform.Position[0] << ','
+                << transform.Position[1] << ',' << transform.Position[2] << " rotation=" << transform.Rotation[0]
+                << ',' << transform.Rotation[1] << ',' << transform.Rotation[2] << " scale=" << transform.Scale << '\n';
     }
+    if (collisionInstances != (multiSample ? 64 : 2))
+        throw std::runtime_error("unexpected collision sample instance count");
     if (includeParent)
     {
         if (models.contains(parent->FileDataId))
             throw std::runtime_error("WMO parent model ID conflicts with child M2");
         auto name = RawModelName(parent->FileDataId);
         auto bytes = SerializeSingleWmoPlacement(*parent, mapId, tileX, tileY, name);
-        WriteVerificationArtifact(target / name, SerializeRawSingleWmo(root, group, 0, true), ".xxx");
+        std::vector<WmoRawGroupInput> inputs;
+        for (auto const& group : groupData)
+            inputs.push_back({group, 0}); // dry-only samples
+        WriteVerificationArtifact(target / name, SerializeRawWmo(root, inputs, true), ".xxx");
         dir.insert(dir.end(), bytes.begin(), bytes.end());
         std::cout << "combined_wmo=" << parent->FileDataId << " root_flags=" << root.Flags
-            << " raw_group_liquid=" << info.LiquidType << " parent=" << parent->UniqueId << '\n';
+            << " groups=" << root.Groups << " parent=" << parent->UniqueId << '\n';
     }
     WriteVerificationArtifact(target / "dir_bin", dir, "");
-    std::cout << "embedded_sample_exported=true parent=" << parent->UniqueId << " instances=" << selected.size()
-        << " models=" << models.size() << " parent_geometry_omitted=" << !includeParent << " complete_vmap=false\n";
+    std::cout << "embedded_sample_exported=true parent=" << parent->UniqueId << " selected=" << selected.size()
+        << " collision_instances=" << collisionInstances
+        << " no_collision_instances=" << selected.size() - collisionInstances
+        << " models=" << modelCount << " parent_geometry_omitted=" << !includeParent << " complete_vmap=false\n";
 }
 #endif
 
@@ -756,6 +786,7 @@ int main(int argc, char** argv)
 #ifdef FOREVER_NATIVE_G3D
     std::filesystem::path embeddedOutput;
     std::filesystem::path combinedOutput;
+    std::filesystem::path multigroupOutput;
 #endif
     if (argc == 10)
     {
@@ -782,6 +813,8 @@ int main(int argc, char** argv)
             embeddedOutput = argv[9];
         else if (std::string_view(argv[8]) == "--wmo-combined-output")
             combinedOutput = argv[9];
+        else if (std::string_view(argv[8]) == "--wmo-multigroup-output")
+            multigroupOutput = argv[9];
 #endif
         else
         {
@@ -964,6 +997,8 @@ int main(int argc, char** argv)
                 ExportEmbeddedM2Sample(storage.get(), tile, embeddedOutput, selectedMap, tileX, tileY);
             if (!combinedOutput.empty())
                 ExportEmbeddedM2Sample(storage.get(), tile, combinedOutput, selectedMap, tileX, tileY, true);
+            if (!multigroupOutput.empty())
+                ExportEmbeddedM2Sample(storage.get(), tile, multigroupOutput, selectedMap, tileX, tileY, true, true);
 #endif
 
         }

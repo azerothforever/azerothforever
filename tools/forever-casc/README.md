@@ -72,3 +72,5 @@ Use `--wmo-doodad-inventory` after coordinates to verify actual selected MODD re
 Optional root build `-DFOREVER_CASC_TOOLS=ON` reuses native G3D, enabling `--wmo-embedded-output <empty-verification-directory>` for two verified embedded M2 instances. Standalone builds remain independent. See [P1-V7C](../../docs/verification/P1-WMO-EMBEDDED-TRANSFORM.md).
 
 Use native `--wmo-combined-output <empty-verification-directory>` for the actual parent WMO plus its two embedded M2 placements. `python -B tools/forever-casc/verify_vmap_mixed.py <raw> <vmaps>` compares mixed placements and exact native model geometry. See [P1-V7D](../../docs/verification/P1-WMO-COMBINED.md).
+
+Native `--wmo-multigroup-output <empty-verification-directory>` exports the actual ten-group WMO 110750 and its 64 collidable embedded M2 instances. The mixed verifier compares all group meshes. See [P1-V7E](../../docs/verification/P1-WMO-MULTIGROUP.md).

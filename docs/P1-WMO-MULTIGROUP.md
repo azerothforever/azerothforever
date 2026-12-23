@@ -17,3 +17,7 @@
 2. 真实 110750 的 10 个 group 合计 22,550 BSP 三角形、19,533 顶点；87 个内嵌选中定义=64 碰撞实例+23 零碰撞。输出父 WMO 1、子 M2 64 个实际实例；独立核验 65 个原生实例及时模型数。
 3. 原生 assembler 成功装配，native verifier 精确对每个 WMO group 和模型几何、全部真实变换、树引用及模型集合读回。此前 m2-tile、wmo-single、wmo-liquid、wmo-combined 等样本回归通过。
 4. 后续按剩余 3 root 实际 flags、液体、拆组结构逐项扩展，最终完整 tile 与 Runtime query；不提交派生资产，不虚称整体兼容。
+
+## 实际验收
+
+实际 110750 的 10 个 group、22,550 个唯一 BSP 三角形及 64 个有碰撞内嵌实例通过原生装配和逐组比对；详见[实测记录](verification/P1-WMO-MULTIGROUP.md)。

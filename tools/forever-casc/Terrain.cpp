@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <limits>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -978,23 +979,37 @@ std::uint32_t ResolveWmoLiquidType(WmoRootReference const& root, WmoGroupInvento
     throw std::runtime_error("invalid WMO liquid ID");
 }
 
+std::vector<std::uint8_t> SerializeRawWmo(WmoRootReference const& root, std::span<WmoRawGroupInput const> groups,
+    bool embeddedVerified)
+{
+    Require(root.RootId && root.Groups && groups.size() == root.Groups && root.GroupIds.size() == root.Groups &&
+        std::set<std::uint32_t>(root.GroupIds.begin(), root.GroupIds.end()).size() == root.Groups &&
+        (embeddedVerified || !root.DoodadDefinitions), "unsupported WMO root for group export");
+    std::vector<std::uint8_t> bytes;
+    FourCC(bytes, std::string_view("VMAP048\0", 8));
+    Append32(bytes, 0); // filled with actual total vertices below
+    Append32(bytes, root.Groups);
+    Append32(bytes, root.RootId);
+    std::uint64_t totalVertices = 0;
+    for (auto const& input : groups)
+    {
+        WmoGroupInventory details;
+        auto geometry = ReadWmoGroupImpl(input.Data, &details, &bytes, input.LiquidType, embeddedVerified,
+            !(root.Flags & 4));
+        Require(!input.LiquidType || ResolveWmoLiquidType(root, details) == input.LiquidType, "WMO liquid ID mismatch");
+        totalVertices += geometry.Vertices;
+    }
+    Require(totalVertices <= std::numeric_limits<std::uint32_t>::max(), "WMO total vertices outside raw format");
+    for (std::size_t i = 0; i < 4; ++i)
+        bytes[8 + i] = static_cast<std::uint8_t>(totalVertices >> (8 * i));
+    return bytes;
+}
+
 std::vector<std::uint8_t> SerializeRawSingleWmo(WmoRootReference const& root, Bytes group,
     std::uint32_t liquidType, bool embeddedVerified)
 {
-    Require(root.RootId && root.Groups == 1 && root.GroupIds.size() == 1 &&
-        (embeddedVerified || !root.DoodadDefinitions),
-        "unsupported WMO root for single-group export");
-    WmoGroupInventory details;
-    std::vector<std::uint8_t> rawGroup;
-    auto geometry = ReadWmoGroupImpl(group, &details, &rawGroup, liquidType, embeddedVerified, !(root.Flags & 4));
-    Require(!liquidType || ResolveWmoLiquidType(root, details) == liquidType, "WMO liquid ID mismatch");
-    std::vector<std::uint8_t> bytes;
-    FourCC(bytes, std::string_view("VMAP048\0", 8));
-    Append32(bytes, geometry.Vertices);
-    Append32(bytes, 1);
-    Append32(bytes, root.RootId);
-    bytes.insert(bytes.end(), rawGroup.begin(), rawGroup.end());
-    return bytes;
+    std::array input{WmoRawGroupInput{group, liquidType}};
+    return SerializeRawWmo(root, input, embeddedVerified);
 }
 
 std::vector<std::uint8_t> SerializeRawM2(Bytes data)

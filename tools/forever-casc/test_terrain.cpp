@@ -354,6 +354,15 @@ int main()
         Reject([&]() { auto bad = dryGroup; bad[bad.size() - 14] = 1; bad[bad.size() - 13] = 0;
             SerializeRawSingleWmo(root, bad); });
 
+        auto multiRoot = root;
+        multiRoot.Groups = 2;
+        multiRoot.GroupIds.push_back(1235);
+        std::array groupInputs{WmoRawGroupInput{dryGroup, 0}, WmoRawGroupInput{dryGroup, 0}};
+        auto multiRaw = SerializeRawWmo(multiRoot, groupInputs);
+        if (multiRaw.size() != 20 + 2 * (wmoRaw.size() - 20) || multiRaw[8] != 6 || multiRaw[12] != 2)
+            throw std::runtime_error("incorrect multi-group WMO raw geometry");
+        Reject([&]() { SerializeRawWmo(multiRoot, std::span(groupInputs).first(1)); });
+
         Bytes parentGroup;
         Add(parentGroup, "MVER", wmoVersion);
         auto parentHeader = dryHeader;
