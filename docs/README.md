@@ -49,3 +49,5 @@
 - [P1-V7B 内嵌 M2 清点](P1-WMO-DOODADS.md)：MODI/MODD/MODS/MODR 与真实 DoodadSet 交集。
 
 - [P1-V7B WMO 内嵌 M2 清点实测](verification/P1-WMO-DOODADS.md)：6,430 选中实例、328 种模型及碰撞分类。
+
+- [P1-V7C 内嵌 M2 原生变换](P1-WMO-EMBEDDED-TRANSFORM.md)：复用 G3D、真实父子变换与装配验证。
