@@ -31,3 +31,10 @@ add_test(NAME wdc5_reader COMMAND forever_wdc5_test)
 add_executable(forever_terrain_test test_terrain.cpp)
 target_link_libraries(forever_terrain_test PRIVATE forever_wdc5)
 add_test(NAME terrain_reader COMMAND forever_terrain_test)
+
+if (TARGET common AND TARGET g3dlib)
+  add_executable(forever_runtime_probe runtime_probe.cpp
+    ${CMAKE_SOURCE_DIR}/src/server/game/Grids/GridTerrainData.cpp)
+  target_include_directories(forever_runtime_probe PRIVATE ${CMAKE_SOURCE_DIR}/src/server/game/Grids)
+  target_link_libraries(forever_runtime_probe PRIVATE common acore-core-interface)
+endif()
