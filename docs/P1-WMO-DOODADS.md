@@ -19,3 +19,7 @@
 4. 实测后更新 docs/verification、DEVELOPMENT，再设计局部→父 WMO→旧核心世界坐标变换、比例、唯一 ID 和原生装配。大模型及混合 tile 的覆盖单独验收。
 
 参考当前项目 `src/tools/vmap4_extractor/model.cpp` / `wmo.h` 中的 Doodad::ExtractSet，以及用户指定 [ForeverCore 固定文件](https://github.com/Karrz1/ForeverCore/blob/719197e82751d95831b72f6cc01f2d2ee14f907c/src/tools/vmap4_extractor/wmo.cpp) 的 FileDataID 读取机制。
+
+## 现代 DoodadSet 修正规则
+
+进一步核对用户指定的[固定参考 model.cpp](https://github.com/Karrz1/ForeverCore/blob/719197e82751d95831b72f6cc01f2d2ee14f907c/src/tools/vmap4_extractor/model.cpp) 的 ExtractSet，现代 client 总是启用 set 0；当 MODF.DoodadSet 非零时，再合并该 set。旧项目只选择 MODF 指定 set 的行为不足。将选择规则修订为 `references ∩ (set[0] ∪ set[MODF.DoodadSet])`，保持唯一 MODD index；对越界 set 明确失败，不静默选择替代。添加 set 0 + 非零 set 并集及重复引用测试后再做实际验收。
