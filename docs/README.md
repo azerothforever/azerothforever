@@ -24,4 +24,6 @@
 
 - [P1-V 真实碰撞样本验证](verification/P1-VMAP.md)：模型放置、M2 和 WMO group 几何证据。
 
+- [P1-V3 原生 VMAP assembler 规格](P1-NATIVE-VMAP.md)：工具独立构建、单实例验证与迁移边界。
+
 项目直接在 `main` 分支开发。每次功能开发前先编写或更新对应开发文档，再按文档实施与验证。
