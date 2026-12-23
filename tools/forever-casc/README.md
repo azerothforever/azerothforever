@@ -26,9 +26,10 @@ cmake --build build-forever-casc --config Release
 The probe uses [CascLib](https://github.com/ladislav-zezula/CascLib) (MIT, Ladislav Zezula),
 pinned to `52f2edcfad3bf8ba5d88154ae6a1b79348fbe779`, and opens only local
 storage. FileDataID 1349477 identifies Map.db2 in the reference core.
-It reports the actual CASC build, file size, and WDC magic. No asset extraction,
+It reports the actual CASC build, WDC5 metadata, readable record counts and Map.db2 references. Exit code 3 means
+partial data (encrypted trailing sections); this is not a successful full-table read. No asset extraction,
 server compatibility claim, client modification or authentication bypass is performed.
 
 Reference: [ForeverCore 71542 acceptance](https://github.com/Karrz1/ForeverCore/commit/f065b0df797349ac82314c88b3902a3be3a6dd1e);
 [DB2 metadata](https://github.com/Karrz1/ForeverCore/blob/719197e82751d95831b72f6cc01f2d2ee14f907c/src/server/game/DataStores/DB2Metadata.h).
-Verified on the installed 71619 client: Map.db2 (FileDataID 1349477), 9925 bytes, WDC5 magic. See [P0 verification](../../docs/verification/P0-CASC.md). Full DB2 record/layout parsing and network formats remain unverified.
+Verified on the installed 71619 client: Map.db2 (FileDataID 1349477), 9925 bytes, WDC5 magic. See [P0 verification](../../docs/verification/P0-CASC.md). Map.db2 layout 0xD43AFAC3 and 75 of 81 records have been verified; see [P1 verification](../../docs/verification/P1-WDC5.md). Full-table and network compatibility remain unverified.

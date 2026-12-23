@@ -1,0 +1,73 @@
+/*
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ * AzerothForever bounded WDC5 reader.
+ */
+
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+struct Wdc5Column
+{
+    std::uint16_t BitOffset;
+    std::uint16_t BitSize;
+    std::uint32_t ExtraBytes;
+    std::uint32_t Compression;
+    std::array<std::uint32_t, 3> Parameters;
+    std::size_t ExtraOffset = 0;
+};
+
+struct Wdc5Section
+{
+    std::uint32_t Offset;
+    std::uint32_t RecordCount;
+    std::uint32_t StringBytes;
+    std::uint32_t IdBytes;
+    std::uint32_t RelationBytes;
+    std::uint32_t CopyCount;
+    bool Encrypted;
+};
+
+struct Wdc5Table
+{
+    std::uint32_t TableHash;
+    std::uint32_t LayoutHash;
+    std::uint32_t RecordCount;
+    std::uint32_t RecordSize;
+    std::uint32_t FieldCount;
+    std::uint32_t TotalFieldCount;
+    std::uint32_t PackedOffset;
+    std::uint32_t MinId;
+    std::uint32_t MaxId;
+    std::uint32_t StringBytes;
+    std::uint32_t CopyCount = 0;
+    std::uint32_t UnavailableRecords = 0;
+    std::uint32_t EncryptedSections = 0;
+    std::uint16_t Flags;
+    std::vector<Wdc5Column> Columns;
+    std::vector<Wdc5Section> Sections;
+    std::vector<std::uint32_t> RecordIds;
+};
+
+// Parses a non-sparse, unencrypted WDC5 table with an external ID table.
+// Throws std::runtime_error on unsupported or inconsistent input.
+Wdc5Table ReadWdc5(std::span<std::uint8_t const> data);
+
+// Validates available records in a strict readable prefix; encrypted tail sections
+// are accounted for, but never treated as records that have been read.
+Wdc5Table ReadWdc5Prefix(std::span<std::uint8_t const> data, std::size_t fileSize);
+
+struct Wdc5MapReference
+{
+    std::uint32_t MapId;
+    std::string Directory;
+    std::int32_t WdtFileDataId;
+};
+
+// Only the verified Map.db2 layout (0xD43AFAC3) is accepted.
+Wdc5MapReference ReadMapReference(std::span<std::uint8_t const> data, Wdc5Table const& table, std::uint32_t mapId);

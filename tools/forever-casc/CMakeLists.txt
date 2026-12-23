@@ -13,6 +13,13 @@ FetchContent_Declare(casclib
 )
 FetchContent_MakeAvailable(casclib)
 
+add_library(forever_wdc5 STATIC Wdc5.cpp)
+target_compile_features(forever_wdc5 PUBLIC cxx_std_20)
 add_executable(forever_casc_probe main.cpp)
 target_compile_features(forever_casc_probe PRIVATE cxx_std_20)
-target_link_libraries(forever_casc_probe PRIVATE casc_static)
+target_link_libraries(forever_casc_probe PRIVATE casc_static forever_wdc5)
+
+enable_testing()
+add_executable(forever_wdc5_test test_wdc5.cpp)
+target_link_libraries(forever_wdc5_test PRIVATE forever_wdc5)
+add_test(NAME wdc5_reader COMMAND forever_wdc5_test)
