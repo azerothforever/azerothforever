@@ -18,13 +18,15 @@ def chunk(data, offset, tag):
     return data[offset + 8:end], end
 
 
-def raw_model(path):
+def raw_model(path, m2=False):
     data = path.read_bytes()
     require(data[:8] == b"VMAP048\0", "invalid raw magic")
     vertices, groups, root, flags, group = struct.unpack_from("<5I", data, 8)
     bound = struct.unpack_from("<6f", data, 28)
     liquid_flags = struct.unpack_from("<I", data, 52)[0]
-    require(groups == 1 and vertices and root and liquid_flags in (0, 3), "unsupported raw WMO")
+    require(groups == 1 and vertices and liquid_flags in (0, 3), "unsupported raw model")
+    require((root != 0 and not m2) or (m2 and not root and not flags and not group and not liquid_flags),
+            "unexpected raw model type")
     require(all(math.isfinite(v) for v in bound) and all(bound[i] <= bound[i+3] for i in range(3)), "bad group bounds")
     branches, pos = chunk(data, 56, b"GRP ")
     indices, pos = chunk(data, pos, b"INDX")
@@ -86,6 +88,27 @@ def read_placements(data, native=False):
     return tile, placements
 
 
+def verify_native_model(path, model):
+    root, flags, group, bound, verts, mesh, native_liquid, _ = model
+    data = path.read_bytes()
+    require(data[:12] == b"VMAP_4.8WMOD" and data[20:24] == b"GMOD", "invalid native WMO header")
+    require(struct.unpack_from("<I", data, 16)[0] == root and struct.unpack_from("<I", data, 24)[0] == 1,
+            "native root or group count differs")
+    require(struct.unpack_from("<6f2I", data, 28) == (*bound, flags, group), "native group header differs")
+    native_verts, pos = chunk(data, 60, b"VERT")
+    native_mesh, pos = chunk(data, pos, b"TRIM")
+    require(native_verts == verts and len(native_mesh) == 4 + 4*len(mesh), "native mesh dimensions differ")
+    require(struct.unpack_from("<I", native_mesh)[0] == len(mesh)//3 and
+            struct.unpack_from(f"<{len(mesh)}I", native_mesh, 4) == mesh, "native triangle indices differ")
+    require(data[pos:pos+4] == b"MBIH", "missing native mesh BIH")
+    size = struct.unpack_from("<I", data, pos + 28)[0]
+    pos += 32 + size * 4
+    count = struct.unpack_from("<I", data, pos)[0]
+    pos += 4 + count * 4
+    actual_liquid, pos = chunk(data, pos, b"LIQU")
+    require(actual_liquid == native_liquid and data[pos:pos+4] == b"GBIH", "native WMO liquid differs")
+
+
 def verify(raw, native=None):
     tile, placements = read_placements((raw / "dir_bin").read_bytes())
     names = {name for _, name in placements.values()}
@@ -105,24 +128,8 @@ def verify(raw, native=None):
     require(tree[:13] == b"VMAP_4.8\x01NODE" and data[:8] == b"VMAP_4.8", "invalid native header")
     require(read_placements(data, native=True)[1] == placements, "native WMO placement differs from raw")
     require({p.name for p in native.glob("*.vmo")} == {n + ".vmo" for n in names}, "native model set differs")
-    for name, (root, flags, group, bound, verts, mesh, native_liquid, info) in models.items():
-        data = (native / (name + ".vmo")).read_bytes()
-        require(data[:12] == b"VMAP_4.8WMOD" and data[20:24] == b"GMOD", "invalid native WMO header")
-        require(struct.unpack_from("<I", data, 16)[0] == root and struct.unpack_from("<I", data, 24)[0] == 1,
-                "native root or group count differs")
-        require(struct.unpack_from("<6f2I", data, 28) == (*bound, flags, group), "native group header differs")
-        native_verts, pos = chunk(data, 60, b"VERT")
-        native_mesh, pos = chunk(data, pos, b"TRIM")
-        require(native_verts == verts and len(native_mesh) == 4 + 4*len(mesh), "native mesh dimensions differ")
-        require(struct.unpack_from("<I", native_mesh)[0] == len(mesh)//3 and
-                struct.unpack_from(f"<{len(mesh)}I", native_mesh, 4) == mesh, "native triangle indices differ")
-        require(data[pos:pos+4] == b"MBIH", "missing native mesh BIH")
-        size = struct.unpack_from("<I", data, pos + 28)[0]
-        pos += 32 + size * 4
-        count = struct.unpack_from("<I", data, pos)[0]
-        pos += 4 + count * 4
-        actual_liquid, pos = chunk(data, pos, b"LIQU")
-        require(actual_liquid == native_liquid and data[pos:pos+4] == b"GBIH", "native WMO liquid differs")
+    for name, model in models.items():
+        verify_native_model(native / (name + ".vmo"), model)
     result["native_validated"] = True
     return result
 

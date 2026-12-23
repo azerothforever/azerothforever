@@ -465,7 +465,7 @@ void InventoryWmoDoodads(HANDLE storage, WdtTile const& tile)
 
 #ifdef FOREVER_NATIVE_G3D
 void ExportEmbeddedM2Sample(HANDLE storage, WdtTile const& tile, std::filesystem::path const& directory,
-    std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY)
+    std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, bool includeParent = false)
 {
     auto base = std::filesystem::canonical("build-forever-casc/verification");
     auto target = std::filesystem::canonical(directory);
@@ -506,7 +506,8 @@ void ExportEmbeddedM2Sample(HANDLE storage, WdtTile const& tile, std::filesystem
     if (root.GroupIds.size() != 1 || root.Groups != 1)
         throw std::runtime_error("sample parent does not have one group");
     WmoGroupInventory info;
-    ReadWmoGroup(ReadTerrainFile(storage, root.GroupIds.front()), &info);
+    auto group = ReadTerrainFile(storage, root.GroupIds.front());
+    ReadWmoGroup(group, &info);
     if (info.Flags & (0x80 | 0x4000000))
         throw std::runtime_error("sample WMO group is excluded");
     auto selected = SelectWmoDoodads(data, parent->DoodadSet, info.DoodadIndices);
@@ -535,9 +536,20 @@ void ExportEmbeddedM2Sample(HANDLE storage, WdtTile const& tile, std::filesystem
             << transform.Position[1] << ',' << transform.Position[2] << " rotation=" << transform.Rotation[0]
             << ',' << transform.Rotation[1] << ',' << transform.Rotation[2] << " scale=" << transform.Scale << '\n';
     }
+    if (includeParent)
+    {
+        if (models.contains(parent->FileDataId))
+            throw std::runtime_error("WMO parent model ID conflicts with child M2");
+        auto name = RawModelName(parent->FileDataId);
+        auto bytes = SerializeSingleWmoPlacement(*parent, mapId, tileX, tileY, name);
+        WriteVerificationArtifact(target / name, SerializeRawSingleWmo(root, group, 0, true), ".xxx");
+        dir.insert(dir.end(), bytes.begin(), bytes.end());
+        std::cout << "combined_wmo=" << parent->FileDataId << " root_flags=" << root.Flags
+            << " raw_group_liquid=" << info.LiquidType << " parent=" << parent->UniqueId << '\n';
+    }
     WriteVerificationArtifact(target / "dir_bin", dir, "");
     std::cout << "embedded_sample_exported=true parent=" << parent->UniqueId << " instances=" << selected.size()
-        << " models=" << models.size() << " parent_geometry_omitted=true complete_vmap=false\n";
+        << " models=" << models.size() << " parent_geometry_omitted=" << !includeParent << " complete_vmap=false\n";
 }
 #endif
 
@@ -743,6 +755,7 @@ int main(int argc, char** argv)
     std::filesystem::path wmoLiquidOutput;
 #ifdef FOREVER_NATIVE_G3D
     std::filesystem::path embeddedOutput;
+    std::filesystem::path combinedOutput;
 #endif
     if (argc == 10)
     {
@@ -767,6 +780,8 @@ int main(int argc, char** argv)
 #ifdef FOREVER_NATIVE_G3D
         else if (std::string_view(argv[8]) == "--wmo-embedded-output")
             embeddedOutput = argv[9];
+        else if (std::string_view(argv[8]) == "--wmo-combined-output")
+            combinedOutput = argv[9];
 #endif
         else
         {
@@ -947,6 +962,8 @@ int main(int argc, char** argv)
 #ifdef FOREVER_NATIVE_G3D
             if (!embeddedOutput.empty())
                 ExportEmbeddedM2Sample(storage.get(), tile, embeddedOutput, selectedMap, tileX, tileY);
+            if (!combinedOutput.empty())
+                ExportEmbeddedM2Sample(storage.get(), tile, combinedOutput, selectedMap, tileX, tileY, true);
 #endif
 
         }

@@ -354,6 +354,19 @@ int main()
         Reject([&]() { auto bad = dryGroup; bad[bad.size() - 14] = 1; bad[bad.size() - 13] = 0;
             SerializeRawSingleWmo(root, bad); });
 
+        Bytes parentGroup;
+        Add(parentGroup, "MVER", wmoVersion);
+        auto parentHeader = dryHeader;
+        Put(parentHeader, 52, 15);
+        Add(parentHeader, "MODR", Bytes{0, 0});
+        Add(parentGroup, "MOGP", parentHeader);
+        auto parentRoot = root;
+        parentRoot.DoodadDefinitions = 1;
+        Reject([&]() { SerializeRawSingleWmo(parentRoot, parentGroup); });
+        if (SerializeRawSingleWmo(parentRoot, parentGroup, 0, true) != wmoRaw)
+            throw std::runtime_error("incorrect verified embedded WMO parent geometry");
+        Reject([&]() { auto bad = parentRoot; bad.Flags = 4; SerializeRawSingleWmo(bad, parentGroup, 0, true); });
+
         Bytes wetGroup;
         Add(wetGroup, "MVER", wmoVersion);
         auto wetHeader = dryHeader;

@@ -267,7 +267,8 @@ Validate the authenticated account and response layout.
 - [x] P1-V7A：WMO 108104 的 4,514 BSP 面、20 高度、12 格 MLIQ flags 原生装配且精确读回。
 - [x] P1-V7B：实际内嵌 6,430 选中实例、328 种 M2、4,007 碰撞实例全部核验。
 - [x] P1-V7C：可选原生 CASC/G3D 构建；107202 的 2 个实际内嵌 M2 父子变换、原生装配及读回。
-- [ ] P1-V7D：WMO 父几何与子 M2 联合装配，再扩展多组与完整 tile。
+- [x] P1-V7D：107202 真正父 WMO、2 个嵌入 M2（3 个实例/2 模型）混合装配与精确读回。
+- [ ] P1-V7E：多 group WMO、其余内嵌碰撞和完整 tile。
 - [ ] P1 后续：现代运行时数据接入、GridTerrainData 实际加载、VMAP/MMAP 产物及必要角色创建数据。
 - [ ] 按 P0-P5 进行后续实现，逐项更新验收记录。
 

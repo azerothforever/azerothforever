@@ -777,7 +777,8 @@ std::vector<std::uint16_t> SelectWmoDoodads(WmoEmbeddedData const& data, std::ui
 }
 
 static CollisionGeometry ReadWmoGroupImpl(Bytes data, WmoGroupInventory* inventory,
-    std::vector<std::uint8_t>* rawGroup, std::uint32_t liquidType = 0)
+    std::vector<std::uint8_t>* rawGroup, std::uint32_t liquidType = 0, bool embeddedVerified = false,
+    bool legacyDry = false)
 {
     std::size_t pos = 0;
     WmoVersion(data, pos);
@@ -887,10 +888,11 @@ static CollisionGeometry ReadWmoGroupImpl(Bytes data, WmoGroupInventory* invento
     {
         Require(inventory && inventory->BspNodes && inventory->BspTriangles && !inventory->HasWideIndices,
             "unsupported WMO collision index layout");
-        Require(!inventory->DoodadReferences && !(inventory->Flags & (0x80 | 0x4000000)),
+        Require((embeddedVerified || !inventory->DoodadReferences) && !(inventory->Flags & (0x80 | 0x4000000)),
             "WMO group requires unsupported doodad or skip handling");
         Require(liquidType ? inventory->HasLiquid && inventory->LiquidType :
-            !inventory->HasLiquid && !inventory->LiquidType, "unsupported WMO liquid layout");
+            !inventory->HasLiquid && (!inventory->LiquidType || (legacyDry && inventory->LiquidType == 15)),
+            "unsupported WMO liquid layout");
         for (std::size_t pos = 0; pos < bspNodes.size(); pos += 16)
         {
             for (std::size_t child : {2U, 4U})
@@ -976,13 +978,15 @@ std::uint32_t ResolveWmoLiquidType(WmoRootReference const& root, WmoGroupInvento
     throw std::runtime_error("invalid WMO liquid ID");
 }
 
-std::vector<std::uint8_t> SerializeRawSingleWmo(WmoRootReference const& root, Bytes group, std::uint32_t liquidType)
+std::vector<std::uint8_t> SerializeRawSingleWmo(WmoRootReference const& root, Bytes group,
+    std::uint32_t liquidType, bool embeddedVerified)
 {
-    Require(root.RootId && root.Groups == 1 && root.GroupIds.size() == 1 && !root.DoodadDefinitions,
+    Require(root.RootId && root.Groups == 1 && root.GroupIds.size() == 1 &&
+        (embeddedVerified || !root.DoodadDefinitions),
         "unsupported WMO root for single-group export");
     WmoGroupInventory details;
     std::vector<std::uint8_t> rawGroup;
-    auto geometry = ReadWmoGroupImpl(group, &details, &rawGroup, liquidType);
+    auto geometry = ReadWmoGroupImpl(group, &details, &rawGroup, liquidType, embeddedVerified, !(root.Flags & 4));
     Require(!liquidType || ResolveWmoLiquidType(root, details) == liquidType, "WMO liquid ID mismatch");
     std::vector<std::uint8_t> bytes;
     FourCC(bytes, std::string_view("VMAP048\0", 8));

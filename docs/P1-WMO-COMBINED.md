@@ -17,3 +17,7 @@
 2. 实测 107202 真正的 groupLiquid/raw root flags；原生生成 1 WMO + 1 M2 模型和 3 实例；父 1,752 三角形、子模型 12 三角形，独立 verifier 对所有数据按类型校验，父子引用均完整。
 3. 保持现有 P1-V6/V7A/V7C 产物回归通过。所有实验文件不提交；提交符合项目双语 Angular+Gitmoji 后正常推送 `origin/main`。若 GitHub 临时不可用，保留本地提交，不改安全配置，后续重试。
 4. 后续扩展多组 110750/111538 及 7556033/7962574 全复杂 WMO、全 tile 合并与 map-wide ID registry。
+
+## 实际验收
+
+实际 107202 父 WMO 与 2 个内嵌 M2 联合装配并读回，见[实测记录](verification/P1-WMO-COMBINED.md)。

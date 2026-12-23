@@ -70,3 +70,5 @@ Use `--wmo-liquid-output build-forever-casc/verification/wmo-liquid` for the ver
 Use `--wmo-doodad-inventory` after coordinates to verify actual selected MODD references, set zero plus selected set, and all selected M2 collision data. See [P1-V7B](../../docs/verification/P1-WMO-DOODADS.md). No embedded models are exported yet.
 
 Optional root build `-DFOREVER_CASC_TOOLS=ON` reuses native G3D, enabling `--wmo-embedded-output <empty-verification-directory>` for two verified embedded M2 instances. Standalone builds remain independent. See [P1-V7C](../../docs/verification/P1-WMO-EMBEDDED-TRANSFORM.md).
+
+Use native `--wmo-combined-output <empty-verification-directory>` for the actual parent WMO plus its two embedded M2 placements. `python -B tools/forever-casc/verify_vmap_mixed.py <raw> <vmaps>` compares mixed placements and exact native model geometry. See [P1-V7D](../../docs/verification/P1-WMO-COMBINED.md).
