@@ -45,3 +45,10 @@ sample surface 83.5309, area 9. See [P1-M verification](../../docs/verification/
 This is raw terrain surface validation, not a worldserver map artifact.
 
 Verified catalog sample IDs: 1353545 (AreaTable), 1305311 (ChrRaces), 1361031 (ChrClasses), 1371380 (LiquidType), 1132538 (LiquidMaterial). See [P1-C](../../docs/verification/P1-CATALOGS.md).
+
+Verified experimental MAPS v9 output (do not install into a live server):
+```powershell
+.\build-forever-casc\Release\forever_casc_probe.exe "C:\wow\World of Warcraft" 1349477 0 32 48 '-8949.95' '-132.493' '--map-output' 'build-forever-casc/verification/maps/0004832.map'
+python tools/forever-casc/verify_map.py build-forever-casc/verification/maps/0004832.map 32 48 '-8949.95' '-132.493'
+```
+The output directory must already exist; the file must not exist. See [verification](../../docs/verification/P1-LIQUID-MAPS.md).

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string_view>
 #include <vector>
@@ -57,7 +58,7 @@ Bytes Wdt()
     return file;
 }
 
-Bytes Adt(bool duplicate = false, bool nonfinite = false)
+Bytes Adt(bool duplicate = false, bool nonfinite = false, bool flat = false)
 {
     Bytes file = Header();
     for (std::uint32_t i = 0; i < 256; ++i)
@@ -69,7 +70,7 @@ Bytes Adt(bool duplicate = false, bool nonfinite = false)
         Put(cell, 104, std::bit_cast<std::uint32_t>(-8949.0f));
         Put(cell, 112, std::bit_cast<std::uint32_t>(10.0f));
         Bytes height(145 * 4);
-        Put(height, 0, nonfinite ? 0x7FC00000 : std::bit_cast<std::uint32_t>(2.0f));
+        Put(height, 0, nonfinite ? 0x7FC00000 : std::bit_cast<std::uint32_t>(flat ? 0.0f : 2.0f));
         Add(cell, "MCVT", height);
         Add(file, "MCNK", cell);
     }
@@ -124,6 +125,48 @@ int main()
         Reject([&]() { Bytes bad = adt; bad.pop_back(); ReadAdtTerrain(bad); });
         Reject([]() { ReadAdtTerrain(Adt(true)); });
         Reject([]() { ReadAdtTerrain(Adt(false, true)); });
+        Bytes liquid = adt;
+        Bytes mh2o(3072 + 24 + 1);
+        Put(mh2o, 0, 3072);
+        Put(mh2o, 4, 1);
+        Put(mh2o, 3072, 1);
+        Put(mh2o, 3076, std::bit_cast<std::uint32_t>(5.0f));
+        Put(mh2o, 3080, std::bit_cast<std::uint32_t>(5.0f));
+        Put(mh2o, 3084, 0x01010000);
+        Put(mh2o, 3088, 3096);
+        mh2o[3096] = 1;
+        Add(liquid, "MH2O", mh2o);
+        AdtTerrain wet = ReadAdtTerrain(liquid);
+        if (wet.LiquidCells != 1 || wet.LiquidLayers != 1 || wet.LiquidTypes != std::vector<std::uint16_t>{1} ||
+            wet.LiquidFormats != std::vector<std::uint16_t>{0} || wet.MinLiquidLevel != 5 || wet.MaxLiquidLevel != 5)
+            throw std::runtime_error("incorrect MH2O fixture");
+
+        mh2o.resize(3097 + 20);
+        Put(mh2o, 3092, 3097);
+        for (std::size_t i = 0; i < 4; ++i)
+            Put(mh2o, 3097 + i * 4, std::bit_cast<std::uint32_t>(5.0f));
+
+        Bytes vertices = adt;
+        Add(vertices, "MH2O", mh2o);
+        LiquidFormatResolution resolution{1, 0, 0};
+        AdtTerrain wetVertices = ReadAdtTerrain(vertices, std::nullopt, std::span(&resolution, 1));
+        if (wetVertices.LiquidVertexLayers != 1 || wetVertices.LiquidHeightSamples != 4 ||
+            wetVertices.LiquidDepthBytes != 4 || wetVertices.WetSquares != 1 ||
+            wetVertices.MinLiquidVertex != 5 || wetVertices.MaxLiquidVertex != 5)
+            throw std::runtime_error("incorrect MH2O LVF0 fixture");
+
+        Bytes exportData = Adt(false, false, true);
+        Add(exportData, "MH2O", mh2o);
+        auto grid = std::make_unique<TerrainGrid>();
+        AdtTerrain exportTerrain = ReadAdtTerrain(exportData, TerrainSamplePoint{0, 0},
+            std::span(&resolution, 1), grid.get());
+        Bytes output = SerializeLegacyMap(*grid, 71619);
+        if (!exportTerrain.Sample || !grid->HasLiquid || grid->Area[0] != 12 ||
+            grid->LiquidEntries[0] != 1 || output.size() != 200028 ||
+            output[0] != 'M' || output[1] != 'A' || output[2] != 'P' || output[3] != 'S' || output[4] != 9)
+            throw std::runtime_error("legacy MAPS serialization fixture failed");
+
+        Reject([&]() { Bytes bad = adt; Put(mh2o, 0, 4000); Add(bad, "MH2O", mh2o); ReadAdtTerrain(bad); });
         std::cout << "WDT/ADT fixtures and seven malformed input cases and terrain sampling passed\n";
         return 0;
     }

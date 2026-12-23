@@ -335,11 +335,24 @@ struct RecordView
 {
     std::uint32_t Index;
     Bytes Record;
+    std::uint32_t SourceId;
 };
 
 RecordView FindRecord(Bytes data, Wdc5Table const& table, std::uint32_t id)
 {
+    // Copies inherit the source row; resolve only relationships already validated by the reader.
     auto found = std::find(table.RecordIds.begin(), table.RecordIds.end(), id);
+    for (std::size_t depth = 0; found == table.RecordIds.end() && depth < table.RecordCopies.size(); ++depth)
+    {
+        auto copy = std::find_if(table.RecordCopies.begin(), table.RecordCopies.end(),
+            [id](auto const& entry) { return entry.first == id; });
+        if (copy == table.RecordCopies.end())
+            break;
+
+        id = copy->second;
+        found = std::find(table.RecordIds.begin(), table.RecordIds.end(), id);
+    }
+
     Require(found != table.RecordIds.end(), "requested record not in readable WDC5 records");
     std::uint32_t index = static_cast<std::uint32_t>(found - table.RecordIds.begin());
     std::uint32_t priorRecords = 0;
@@ -351,7 +364,7 @@ RecordView FindRecord(Bytes data, Wdc5Table const& table, std::uint32_t id)
         if (index - priorRecords < section.RecordCount)
         {
             std::size_t offset = section.Offset + std::size_t(index - priorRecords) * table.RecordSize;
-            return {index, Slice(data, offset, table.RecordSize)};
+            return {index, Slice(data, offset, table.RecordSize), id};
         }
 
         priorRecords += section.RecordCount;
@@ -444,4 +457,21 @@ std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fi
     }
 
     return out.str();
+}
+
+Wdc5LiquidType ReadLiquidType(Bytes data, Wdc5Table const& table, std::uint32_t id)
+{
+    Require(table.LayoutHash == 0xD1ECEEC9 && table.FieldCount == 21, "unverified LiquidType layout");
+    RecordView record = FindRecord(data, table, id);
+    return { ReadScalar32(data, record.Record, table, 14, record.SourceId, 1),
+        ReadScalar32(data, record.Record, table, 3, record.SourceId, 1) };
+}
+
+std::uint32_t ReadLiquidMaterialFormat(Bytes data, Wdc5Table const& table, std::uint32_t id)
+{
+    Require(table.LayoutHash == 0x98E5D7AA && table.FieldCount == 2, "unverified LiquidMaterial layout");
+    RecordView record = FindRecord(data, table, id);
+    std::uint32_t format = ReadScalar32(data, record.Record, table, 1, record.SourceId, 1) & 0xFF;
+    Require(format <= 5, "unsupported LiquidMaterial vertex format");
+    return format;
 }

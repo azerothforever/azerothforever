@@ -76,3 +76,12 @@ Wdc5MapReference ReadMapReference(std::span<std::uint8_t const> data, Wdc5Table 
 
 // Diagnostic sample for explicitly verified 71619 catalogs.
 std::string DescribeCatalog(std::span<std::uint8_t const> data, Wdc5Table const& table, std::uint32_t fileDataId);
+
+struct Wdc5LiquidType
+{
+    std::uint32_t MaterialId;
+    std::uint32_t SoundBank;
+};
+
+Wdc5LiquidType ReadLiquidType(std::span<std::uint8_t const> data, Wdc5Table const& table, std::uint32_t id);
+std::uint32_t ReadLiquidMaterialFormat(std::span<std::uint8_t const> data, Wdc5Table const& table, std::uint32_t id);

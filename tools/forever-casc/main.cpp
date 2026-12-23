@@ -10,6 +10,8 @@
 #include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <memory>
@@ -123,9 +125,10 @@ int Fail(char const* message)
 
 int main(int argc, char** argv)
 {
-    if (argc != 3 && argc != 6 && argc != 8)
+    if (argc != 3 && argc != 6 && argc != 8 && argc != 10)
     {
-        std::cerr << "Usage: forever_casc_probe <client root> <DB2 FileDataID> [mapId tileX tileY [worldX worldY]]\n";
+        std::cerr << "Usage: forever_casc_probe <client root> <DB2 FileDataID> "
+            "[mapId tileX tileY [worldX worldY [--map-output path]]]\n";
         return 2;
     }
 
@@ -148,7 +151,7 @@ int main(int argc, char** argv)
     }
 
     std::optional<TerrainSamplePoint> point;
-    if (argc == 8)
+    if (argc >= 8)
     {
         std::string_view xText(argv[6]);
         std::string_view yText(argv[7]);
@@ -167,6 +170,18 @@ int main(int argc, char** argv)
         point = TerrainSamplePoint{
             static_cast<float>((32.0 - worldX / GridSize - tileY) * 128),
             static_cast<float>((32.0 - worldY / GridSize - tileX) * 128) };
+    }
+
+    std::filesystem::path output;
+    if (argc == 10)
+    {
+        if (std::string_view(argv[8]) != "--map-output")
+        {
+            std::cerr << "Expected --map-output after sample coordinates.\n";
+            return 2;
+        }
+
+        output = argv[9];
     }
 
     CASC_OPEN_STORAGE_ARGS args{};
@@ -272,6 +287,74 @@ int main(int argc, char** argv)
             if (terrain.Sample)
                 std::cout << "sample_height=" << terrain.Sample->Height << " areaId=" << terrain.Sample->AreaId
                     << " terrain_hole=" << terrain.Sample->Hole << '\n';
+            std::cout << "lowResHoleCells=" << terrain.LowResHoleCells
+                << " highResHoleCells=" << terrain.HighResHoleCells
+                << " highResUnrepresentableCells=" << terrain.HighResUnrepresentableCells
+                << " legacyLiquidCells=" << terrain.LegacyLiquidCells
+                << " liquidCells=" << terrain.LiquidCells << " liquidLayers=" << terrain.LiquidLayers;
+            if (terrain.LiquidLayers)
+                std::cout << " minLiquidLevel=" << terrain.MinLiquidLevel
+                    << " maxLiquidLevel=" << terrain.MaxLiquidLevel;
+            std::cout << " liquidTypes=";
+            for (auto type : terrain.LiquidTypes)
+                std::cout << type << ' ';
+            std::cout << " liquidFormats=";
+            for (auto format : terrain.LiquidFormats)
+                std::cout << format << ' ';
+            std::cout << '\n';
+            if (!terrain.LiquidPairs.empty())
+            {
+                std::vector<std::uint8_t> typesData = ReadTerrainFile(storage.get(), 1371380);
+                std::vector<std::uint8_t> materialsData = ReadTerrainFile(storage.get(), 1132538);
+                Wdc5Table types = ReadWdc5(typesData);
+                Wdc5Table materials = ReadWdc5(materialsData);
+                std::vector<LiquidFormatResolution> resolutions;
+                for (auto const& [typeId, rawFormat] : terrain.LiquidPairs)
+                {
+                    Wdc5LiquidType liquid = ReadLiquidType(typesData, types, typeId);
+                    std::uint32_t materialFormat =
+                        ReadLiquidMaterialFormat(materialsData, materials, liquid.MaterialId);
+                    std::uint32_t effectiveFormat = rawFormat < 42 ? rawFormat : (typeId == 2 ? 2 : materialFormat);
+                    if (effectiveFormat > 5)
+                        throw std::runtime_error("unsupported liquid vertex format");
+
+                    resolutions.push_back({typeId, rawFormat, effectiveFormat, liquid.SoundBank});
+                    std::cout << "liquid_type=" << typeId << " raw_format=" << rawFormat
+                        << " material_id=" << liquid.MaterialId << " sound_bank=" << liquid.SoundBank
+                        << " effective_vertex_format=" << effectiveFormat << '\n';
+                }
+                auto grid = output.empty() ? nullptr : std::make_unique<TerrainGrid>();
+                AdtTerrain liquid = ReadAdtTerrain(adt, point, resolutions, grid.get());
+                std::cout << "liquid_vertices_validated=true layers=" << liquid.LiquidVertexLayers
+                    << " heightSamples=" << liquid.LiquidHeightSamples << " depthBytes=" << liquid.LiquidDepthBytes
+                    << " wetSquares=" << liquid.WetSquares << " minVertexHeight=" << liquid.MinLiquidVertex
+                    << " maxVertexHeight=" << liquid.MaxLiquidVertex << '\n';
+                if (grid)
+                {
+                    std::filesystem::path base = std::filesystem::canonical("build-forever-casc/verification");
+                    std::filesystem::path parent = std::filesystem::canonical(output.parent_path());
+                    std::filesystem::path relative = std::filesystem::relative(parent, base);
+                    if (relative.empty() || *relative.begin() == ".." || output.extension() != ".map" ||
+                        std::filesystem::exists(std::filesystem::symlink_status(output)))
+                        throw std::runtime_error("map output must be a new .map inside the verification directory");
+
+                    auto bytes = SerializeLegacyMap(*grid, TargetBuild);
+                    std::ofstream stream(output, std::ios::binary);
+                    if (!stream.write(reinterpret_cast<char const*>(bytes.data()),
+                            static_cast<std::streamsize>(bytes.size())))
+                        throw std::runtime_error("unable to write legacy map verification artifact");
+
+                    stream.close();
+                    if (!stream)
+                        throw std::runtime_error("unable to finalize legacy map verification artifact");
+
+                    std::cout << "map_artifact=" << output.string() << " bytes=" << bytes.size()
+                        << " format_version=9 experimental=true\n";
+                }
+            }
+            else if (!output.empty())
+                throw std::runtime_error("map export not yet validated for dry tiles");
+
         }
         else if (fileDataId == 1349477)
         {

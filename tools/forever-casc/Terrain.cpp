@@ -32,6 +32,12 @@ std::uint32_t U32(Bytes data, std::size_t offset)
     return value;
 }
 
+std::uint16_t U16(Bytes data, std::size_t offset)
+{
+    Require(offset <= data.size() && data.size() - offset >= 2, "truncated terrain short");
+    return std::uint16_t(data[offset]) | std::uint16_t(data[offset + 1]) << 8;
+}
+
 float F32(Bytes data, std::size_t offset)
 {
     float value = std::bit_cast<float>(U32(data, offset));
@@ -66,6 +72,121 @@ void SetOnce(Bytes& destination, Bytes chunk)
     Require(destination.empty(), "duplicate terrain chunk");
     Require(!chunk.empty(), "empty mandatory terrain chunk");
     destination = chunk;
+}
+
+void InspectMh2o(Bytes data, AdtTerrain& terrain, std::span<LiquidFormatResolution const> resolutions,
+    TerrainGrid* grid)
+{
+    constexpr std::size_t HeaderBytes = 256 * 12;
+    constexpr std::size_t LayerBytes = 24;
+    Require(data.size() >= HeaderBytes, "truncated MH2O cell headers");
+    terrain.MinLiquidLevel = std::numeric_limits<float>::infinity();
+    terrain.MaxLiquidLevel = -std::numeric_limits<float>::infinity();
+    terrain.MinLiquidVertex = std::numeric_limits<float>::infinity();
+    terrain.MaxLiquidVertex = -std::numeric_limits<float>::infinity();
+    for (std::size_t pos = 0; pos < HeaderBytes; pos += 12)
+    {
+        std::size_t instances = U32(data, pos);
+        std::uint32_t count = U32(data, pos + 4);
+        std::size_t attributes = U32(data, pos + 8);
+        if (!count)
+            continue;
+
+        Require(instances >= HeaderBytes && instances <= data.size() &&
+            count <= (data.size() - instances) / LayerBytes, "MH2O instances outside chunk");
+        if (attributes)
+            Require(attributes >= HeaderBytes && attributes <= data.size() &&
+                data.size() - attributes >= 16, "MH2O attributes outside chunk");
+
+        if (grid)
+            Require(count == 1, "multiple liquid layers cannot be represented safely in the legacy map");
+
+        ++terrain.LiquidCells;
+        Require(count <= std::numeric_limits<std::uint32_t>::max() - terrain.LiquidLayers,
+            "too many MH2O layers");
+        terrain.LiquidLayers += count;
+        for (std::uint32_t index = 0; index < count; ++index)
+        {
+            std::size_t start = instances + index * LayerBytes;
+            std::uint16_t type = U16(data, start);
+            std::uint16_t format = U16(data, start + 2);
+            float minimum = F32(data, start + 4);
+            float maximum = F32(data, start + 8);
+            Require(minimum <= maximum, "invalid MH2O height range");
+            unsigned x = format < 42 ? data[start + 12] : 0;
+            unsigned y = format < 42 ? data[start + 13] : 0;
+            unsigned width = format < 42 ? data[start + 14] : 8;
+            unsigned height = format < 42 ? data[start + 15] : 8;
+            Require(width && height && x + width <= 8 && y + height <= 8, "invalid MH2O rectangle");
+            std::size_t bitmap = U32(data, start + 16);
+            std::size_t vertex = U32(data, start + 20);
+            if (bitmap)
+                Require(bitmap >= HeaderBytes && bitmap <= data.size() &&
+                    (width * height + 7) / 8 <= data.size() - bitmap, "MH2O bitmap outside chunk");
+
+            if (vertex)
+                Require(vertex >= HeaderBytes && vertex < data.size(), "MH2O vertex data outside chunk");
+
+            terrain.MinLiquidLevel = std::min(terrain.MinLiquidLevel, minimum);
+            terrain.MaxLiquidLevel = std::max(terrain.MaxLiquidLevel, maximum);
+            if (std::find(terrain.LiquidTypes.begin(), terrain.LiquidTypes.end(), type) == terrain.LiquidTypes.end())
+                terrain.LiquidTypes.push_back(type);
+
+            if (std::find(terrain.LiquidFormats.begin(), terrain.LiquidFormats.end(), format) ==
+                terrain.LiquidFormats.end())
+                terrain.LiquidFormats.push_back(format);
+
+            std::pair pair{type, format};
+            if (std::find(terrain.LiquidPairs.begin(), terrain.LiquidPairs.end(), pair) == terrain.LiquidPairs.end())
+                terrain.LiquidPairs.push_back(pair);
+
+            if (!resolutions.empty())
+            {
+                auto resolved = std::find_if(resolutions.begin(), resolutions.end(), [&](auto const& entry)
+                    { return entry.Type == type && entry.Raw == format; });
+                Require(resolved != resolutions.end() && resolved->Effective == 0,
+                    "unverified MH2O vertex format (currently only verified LVF0 is supported)");
+
+                unsigned vertices = (width + 1) * (height + 1);
+                Require(vertex >= HeaderBytes && vertex <= data.size() &&
+                    vertices * 5 <= data.size() - vertex, "truncated LVF0 height/depth data");
+                for (unsigned v = 0; v < vertices; ++v)
+                {
+                    float value = F32(data, vertex + v * 4);
+                    terrain.MinLiquidVertex = std::min(terrain.MinLiquidVertex, value);
+                    terrain.MaxLiquidVertex = std::max(terrain.MaxLiquidVertex, value);
+                }
+
+                ++terrain.LiquidVertexLayers;
+                terrain.LiquidHeightSamples += vertices;
+                terrain.LiquidDepthBytes += vertices;
+                for (unsigned bit = 0; bit < width * height; ++bit)
+                {
+                    if (bitmap && !(data[bitmap + bit / 8] & (1U << (bit % 8))))
+                        continue;
+
+                    ++terrain.WetSquares;
+                    if (grid)
+                    {
+                        Require(resolved->SoundBank == 0, "only verified water liquid flags can be exported");
+                        std::size_t cell = pos / 12;
+                        std::size_t cy = (cell / 16) * 8 + y + bit / width;
+                        std::size_t cx = (cell % 16) * 8 + x + bit % width;
+                        std::size_t sample = std::size_t(bit / width) * (width + 1) + bit % width;
+                        grid->LiquidEntries[cell] = type;
+                        grid->LiquidFlags[cell] = 1;
+                        grid->LiquidHeights[cy * 129 + cx] = F32(data, vertex + sample * 4);
+                        grid->HasLiquid = true;
+                    }
+                }
+            }
+        }
+    }
+    if (!terrain.LiquidLayers)
+        terrain.MinLiquidLevel = terrain.MaxLiquidLevel = 0;
+
+    if (!terrain.LiquidVertexLayers)
+        terrain.MinLiquidVertex = terrain.MaxLiquidVertex = 0;
 }
 
 std::uint32_t Version(Bytes data, std::size_t& offset)
@@ -122,7 +243,8 @@ WdtTile ReadWdtTile(Bytes data, std::uint32_t x, std::uint32_t y)
     return result;
 }
 
-AdtTerrain ReadAdtTerrain(Bytes data, std::optional<TerrainSamplePoint> point)
+AdtTerrain ReadAdtTerrain(Bytes data, std::optional<TerrainSamplePoint> point,
+    std::span<LiquidFormatResolution const> resolutions, TerrainGrid* grid)
 {
     constexpr std::size_t CellHeaderSize = 128;
     constexpr std::uint32_t CellsPerTile = 256;
@@ -133,6 +255,14 @@ AdtTerrain ReadAdtTerrain(Bytes data, std::optional<TerrainSamplePoint> point)
     result.MinHeight = std::numeric_limits<float>::infinity();
     result.MaxHeight = -std::numeric_limits<float>::infinity();
     std::array<bool, CellsPerTile> seen{};
+    bool seenMh2o = false;
+    std::array<bool, 129 * 129> seenCorners{};
+    if (grid)
+    {
+        Require(!resolutions.empty(), "map export requires resolved liquid formats");
+        *grid = TerrainGrid{};
+        grid->LiquidHeights.fill(-500.0f);
+    }
     if (point)
         Require(std::isfinite(point->Row) && std::isfinite(point->Column) &&
             point->Row >= 0 && point->Row < 128 && point->Column >= 0 && point->Column < 128,
@@ -141,6 +271,20 @@ AdtTerrain ReadAdtTerrain(Bytes data, std::optional<TerrainSamplePoint> point)
     while (offset < data.size())
     {
         Chunk chunk = NextChunk(data, offset);
+        if (chunk.Is("MH2O"))
+        {
+            Require(!seenMh2o, "duplicate ADT MH2O chunk");
+            seenMh2o = true;
+            InspectMh2o(chunk.Data, result, resolutions, grid);
+            continue;
+        }
+
+        if (chunk.Is("MFBO") && grid)
+        {
+            Require(grid->FlightBounds.empty() && chunk.Data.size() == 36, "invalid ADT MFBO flight bounds");
+            grid->FlightBounds.assign(chunk.Data.begin(), chunk.Data.end());
+        }
+
         if (!chunk.Is("MCNK"))
             continue;
 
@@ -149,6 +293,33 @@ AdtTerrain ReadAdtTerrain(Bytes data, std::optional<TerrainSamplePoint> point)
         std::uint32_t y = U32(chunk.Data, 8);
         Require(x < 16 && y < 16 && !seen[y * 16 + x], "invalid or duplicate ADT cell coordinate");
         seen[y * 16 + x] = true;
+        if (U32(chunk.Data, 0) & 0x10000)
+        {
+            if (std::any_of(chunk.Data.begin() + 20, chunk.Data.begin() + 28,
+                    [](std::uint8_t bits) { return bits != 0; }))
+            {
+                ++result.HighResHoleCells;
+                bool mixed = false;
+                for (unsigned row = 0; row < 8; row += 2)
+                {
+                    for (unsigned col = 0; col < 8; col += 2)
+                    {
+                        unsigned first = (chunk.Data[20 + row] >> col) & 3;
+                        unsigned second = (chunk.Data[21 + row] >> col) & 3;
+                        if (first != second || (first != 0 && first != 3))
+                            mixed = true;
+                    }
+                }
+                if (mixed)
+                    ++result.HighResUnrepresentableCells;
+            }
+        }
+        else if (U16(chunk.Data, 60))
+            ++result.LowResHoleCells;
+
+        if (U32(chunk.Data, 100) > 8)
+            ++result.LegacyLiquidCells;
+
         // MCNK position stores horizontal coordinates before the actual terrain height.
         float base = F32(chunk.Data, 112);
         std::size_t subOffset = CellHeaderSize;
@@ -170,6 +341,49 @@ AdtTerrain ReadAdtTerrain(Bytes data, std::optional<TerrainSamplePoint> point)
             Require(std::isfinite(height), "nonfinite absolute ADT height");
             result.MinHeight = std::min(result.MinHeight, height);
             result.MaxHeight = std::max(result.MaxHeight, height);
+        }
+
+        if (grid)
+        {
+            std::uint32_t area = U32(chunk.Data, 52);
+            Require(area <= 0xFFFF, "ADT area ID cannot be represented in legacy MAPS");
+            std::size_t cell = y * 16 + x;
+            grid->Area[cell] = static_cast<std::uint16_t>(area);
+
+            std::uint16_t holes = 0;
+            if (U32(chunk.Data, 0) & 0x10000)
+            {
+                for (unsigned row = 0; row < 8; row += 2)
+                    for (unsigned col = 0; col < 8; col += 2)
+                    {
+                        unsigned first = (chunk.Data[20 + row] >> col) & 3;
+                        unsigned second = (chunk.Data[21 + row] >> col) & 3;
+                        Require(first == second && (first == 0 || first == 3), "lossy high-resolution hole conversion");
+                        if (first == 3)
+                            holes |= static_cast<std::uint16_t>(1U << ((row / 2) * 4 + col / 2));
+                    }
+            }
+            else
+                holes = U16(chunk.Data, 60);
+
+            grid->Holes[cell] = holes;
+            grid->HasHoles = grid->HasHoles || holes != 0;
+
+            for (std::size_t row = 0; row <= 8; ++row)
+                for (std::size_t col = 0; col <= 8; ++col)
+                {
+                    std::size_t index = (y * 8 + row) * 129 + x * 8 + col;
+                    float height = base + F32(heights, (row * 17 + col) * 4);
+                    if (seenCorners[index])
+                        Require(std::abs(grid->V9[index] - height) <= 0.01f, "inconsistent shared terrain vertices");
+
+                    grid->V9[index] = height;
+                    seenCorners[index] = true;
+                }
+
+            for (std::size_t row = 0; row < 8; ++row)
+                for (std::size_t col = 0; col < 8; ++col)
+                    grid->V8[(y * 8 + row) * 128 + x * 8 + col] = base + F32(heights, (row * 17 + col + 9) * 4);
         }
 
         if (point && static_cast<std::uint32_t>(point->Row) / 8 == y &&
@@ -216,5 +430,110 @@ AdtTerrain ReadAdtTerrain(Bytes data, std::optional<TerrainSamplePoint> point)
 
     Require(result.Cells == CellsPerTile, "ADT root does not contain all 256 terrain cells");
     Require(!point || result.Sample.has_value(), "requested terrain sample is unavailable");
+    if (grid)
+    {
+        Require(result.LegacyLiquidCells == 0 && result.HighResUnrepresentableCells == 0 &&
+            result.LiquidVertexLayers == result.LiquidLayers, "map export would lose terrain information");
+        Require(std::all_of(seenCorners.begin(), seenCorners.end(), [](bool seen) { return seen; }),
+            "incomplete terrain grid");
+    }
     return result;
+}
+
+namespace
+{
+void Append16(std::vector<std::uint8_t>& bytes, std::uint16_t value)
+{
+    bytes.push_back(static_cast<std::uint8_t>(value));
+    bytes.push_back(static_cast<std::uint8_t>(value >> 8));
+}
+
+void Append32(std::vector<std::uint8_t>& bytes, std::uint32_t value)
+{
+    for (unsigned i = 0; i < 4; ++i)
+        bytes.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
+}
+
+void AppendFloat(std::vector<std::uint8_t>& bytes, float value)
+{
+    Require(std::isfinite(value), "nonfinite legacy map value");
+    Append32(bytes, std::bit_cast<std::uint32_t>(value));
+}
+
+void FourCC(std::vector<std::uint8_t>& bytes, std::string_view text)
+{
+    bytes.insert(bytes.end(), text.begin(), text.end());
+}
+}
+
+std::vector<std::uint8_t> SerializeLegacyMap(TerrainGrid const& grid, std::uint32_t build)
+{
+    Require(build == 71619, "unverified legacy map source build");
+    Require(grid.FlightBounds.empty() || grid.FlightBounds.size() == 36, "invalid flight bounds");
+    std::vector<std::uint8_t> area;
+    FourCC(area, "AREA");
+    Append16(area, 0);
+    Append16(area, grid.Area[0]);
+    for (auto id : grid.Area)
+        Append16(area, id);
+
+    std::vector<std::uint8_t> height;
+    FourCC(height, "MHGT");
+    Append32(height, grid.FlightBounds.empty() ? 0 : 8);
+    auto [lo9, hi9] = std::minmax_element(grid.V9.begin(), grid.V9.end());
+    auto [lo8, hi8] = std::minmax_element(grid.V8.begin(), grid.V8.end());
+    AppendFloat(height, std::min(*lo9, *lo8));
+    AppendFloat(height, std::max(*hi9, *hi8));
+    for (float value : grid.V9)
+        AppendFloat(height, value);
+
+    for (float value : grid.V8)
+        AppendFloat(height, value);
+
+    height.insert(height.end(), grid.FlightBounds.begin(), grid.FlightBounds.end());
+
+    std::vector<std::uint8_t> liquid;
+    if (grid.HasLiquid)
+    {
+        FourCC(liquid, "MLIQ");
+        liquid.insert(liquid.end(), {0, 0});
+        Append16(liquid, 0);
+        // A full tile rectangle keeps the coordinates simple and lossless.
+        liquid.insert(liquid.end(), {0, 0, 129, 129});
+        AppendFloat(liquid, -500.0f);
+        for (auto id : grid.LiquidEntries)
+            Append16(liquid, id);
+
+        liquid.insert(liquid.end(), grid.LiquidFlags.begin(), grid.LiquidFlags.end());
+        for (float value : grid.LiquidHeights)
+            AppendFloat(liquid, value);
+    }
+
+    std::vector<std::uint8_t> holes;
+    if (grid.HasHoles)
+        for (auto bits : grid.Holes)
+            Append16(holes, bits);
+
+    std::vector<std::uint8_t> out;
+    constexpr std::uint32_t HeaderBytes = 44;
+    std::uint32_t pos = HeaderBytes;
+    FourCC(out, "MAPS");
+    Append32(out, 9);
+    Append32(out, build);
+    auto appendRange = [&](std::vector<std::uint8_t> const& bytes)
+    {
+        Append32(out, bytes.empty() ? 0 : pos);
+        Append32(out, static_cast<std::uint32_t>(bytes.size()));
+        pos += static_cast<std::uint32_t>(bytes.size());
+    };
+    appendRange(area);
+    appendRange(height);
+    appendRange(liquid);
+    appendRange(holes);
+    Require(out.size() == HeaderBytes, "bad legacy map header size");
+    for (auto const* block : { &area, &height, &liquid, &holes })
+        out.insert(out.end(), block->begin(), block->end());
+
+    Require(out.size() == pos, "bad legacy map output size");
+    return out;
 }

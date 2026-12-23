@@ -4,8 +4,11 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
+#include <utility>
+#include <vector>
 #include <span>
 
 struct WdtTile
@@ -33,6 +36,28 @@ struct TerrainSample
     bool Hole;
 };
 
+struct LiquidFormatResolution
+{
+    std::uint16_t Type;
+    std::uint16_t Raw;
+    std::uint32_t Effective;
+    std::uint32_t SoundBank = 0;
+};
+
+struct TerrainGrid
+{
+    std::array<std::uint16_t, 256> Area{};
+    std::array<std::uint16_t, 256> Holes{};
+    std::array<float, 129 * 129> V9{};
+    std::array<float, 128 * 128> V8{};
+    std::array<std::uint16_t, 256> LiquidEntries{};
+    std::array<std::uint8_t, 256> LiquidFlags{};
+    std::array<float, 129 * 129> LiquidHeights{};
+    std::vector<std::uint8_t> FlightBounds;
+    bool HasLiquid = false;
+    bool HasHoles = false;
+};
+
 struct AdtTerrain
 {
     std::uint32_t Version;
@@ -41,8 +66,28 @@ struct AdtTerrain
     float MinHeight;
     float MaxHeight;
     std::optional<TerrainSample> Sample;
+    std::uint32_t LowResHoleCells = 0;
+    std::uint32_t HighResHoleCells = 0;
+    std::uint32_t HighResUnrepresentableCells = 0;
+    std::uint32_t LegacyLiquidCells = 0;
+    std::uint32_t LiquidCells = 0;
+    std::uint32_t LiquidLayers = 0;
+    float MinLiquidLevel = 0;
+    float MaxLiquidLevel = 0;
+    std::uint32_t LiquidVertexLayers = 0;
+    std::uint32_t LiquidHeightSamples = 0;
+    std::uint32_t LiquidDepthBytes = 0;
+    std::uint32_t WetSquares = 0;
+    float MinLiquidVertex = 0;
+    float MaxLiquidVertex = 0;
+    std::vector<std::uint16_t> LiquidTypes;
+    std::vector<std::uint16_t> LiquidFormats;
+    std::vector<std::pair<std::uint16_t, std::uint16_t>> LiquidPairs;
 };
 
 WdtTile ReadWdtTile(std::span<std::uint8_t const> data, std::uint32_t x, std::uint32_t y);
 AdtTerrain ReadAdtTerrain(std::span<std::uint8_t const> data,
-    std::optional<TerrainSamplePoint> point = std::nullopt);
+    std::optional<TerrainSamplePoint> point = std::nullopt,
+    std::span<LiquidFormatResolution const> resolutions = {}, TerrainGrid* grid = nullptr);
+
+std::vector<std::uint8_t> SerializeLegacyMap(TerrainGrid const& grid, std::uint32_t build);
