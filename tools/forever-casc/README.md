@@ -64,3 +64,5 @@ For an M2-only tile export, use `--m2-tile-output build-forever-casc/verificatio
 Use `--wmo-inventory` after world coordinates for a read-only inventory of every referenced WMO base group. Verified 327/327 groups on the test tile, including 301 MPY2 groups; see [P1-V5](../../docs/verification/P1-WMO-INVENTORY.md). Inventory is not WMO collision export.
 
 Use `--wmo-output build-forever-casc/verification/wmo-single` with a new empty directory for the two verified dry one-group samples. `python -B tools/forever-casc/verify_vmap_wmo.py <raw> --native <vmaps>` verifies exact mesh and WMO instance metadata. See [P1-V6](../../docs/verification/P1-WMO-RAW.md). Remaining complex WMO models are omitted.
+
+Use `--wmo-liquid-output build-forever-casc/verification/wmo-liquid` for the verified wet single-group sample with a fresh empty directory. The same independent verifier checks native liquids exactly. See [P1-V7A](../../docs/verification/P1-WMO-LIQUID.md).

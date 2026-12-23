@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify dry one-group WMO samples against raw and native VMAP files."""
+"""Verify one-group WMO samples against raw and native VMAP files."""
 
 import argparse
 import json
@@ -23,7 +23,8 @@ def raw_model(path):
     require(data[:8] == b"VMAP048\0", "invalid raw magic")
     vertices, groups, root, flags, group = struct.unpack_from("<5I", data, 8)
     bound = struct.unpack_from("<6f", data, 28)
-    require(groups == 1 and vertices and root and data[52:56] == b"\0" * 4, "unsupported raw WMO")
+    liquid_flags = struct.unpack_from("<I", data, 52)[0]
+    require(groups == 1 and vertices and root and liquid_flags in (0, 3), "unsupported raw WMO")
     require(all(math.isfinite(v) for v in bound) and all(bound[i] <= bound[i+3] for i in range(3)), "bad group bounds")
     branches, pos = chunk(data, 56, b"GRP ")
     indices, pos = chunk(data, pos, b"INDX")
@@ -31,12 +32,29 @@ def raw_model(path):
     index_count = struct.unpack_from("<I", indices)[0]
     require(struct.unpack("<2I", branches) == (1, index_count), "incorrect group branch")
     require(index_count and index_count % 3 == 0 and len(indices) == 4 + 2*index_count, "bad index block")
-    require(len(verts) == 4 + 12*vertices and struct.unpack_from("<I", verts)[0] == vertices and pos == len(data),
-            "bad vertex block")
+    require(len(verts) == 4 + 12*vertices and struct.unpack_from("<I", verts)[0] == vertices, "bad vertex block")
     mesh = struct.unpack_from(f"<{index_count}H", indices, 4)
     require(max(mesh) < vertices and all(math.isfinite(v) for v in struct.unpack_from(f"<{3*vertices}f", verts, 4)),
             "invalid mesh geometry")
-    return root, flags, group, bound, verts, mesh
+    native_liquid = b""
+    liquid_info = None
+    if liquid_flags:
+        liquid, pos = chunk(data, pos, b"LIQU")
+        liquid_type, xv, yv, xt, yt, cx, cy, cz, material = struct.unpack_from("<5I3fH", liquid)
+        require(liquid_type and xt and yt and xv == xt+1 and yv == yt+1, "invalid raw liquid dimensions")
+        heights = xv * yv
+        tiles = xt * yt
+        require(len(liquid) == 34 + heights*4 + tiles and all(math.isfinite(v) for v in (cx, cy, cz)),
+                "invalid raw liquid payload")
+        values = struct.unpack_from(f"<{heights}f", liquid, 34)
+        require(all(math.isfinite(v) for v in values), "nonfinite raw liquid height")
+        tile_flags = liquid[34 + 4*heights:]
+        native_liquid = struct.pack("<2I3fI", xt, yt, cx, cy, cz, liquid_type) + liquid[34:]
+        liquid_info = {"type": liquid_type, "material": material, "dimensions": (xt, yt), "heights": heights,
+                       "wet_tiles": sum(flag & 15 != 15 for flag in tile_flags), "min_height": min(values),
+                       "max_height": max(values)}
+    require(pos == len(data), "trailing model data")
+    return root, flags, group, bound, verts, mesh, native_liquid, liquid_info
 
 
 def read_placements(data, native=False):
@@ -63,7 +81,8 @@ def read_placements(data, native=False):
             require(index < count and index not in tree_refs, "invalid native tree reference")
             tree_refs.add(index)
             pos += 4
-    require(bool(placements) and pos == len(data) and (count is None or count == len(placements)), "bad placement count")
+    require(bool(placements) and pos == len(data) and (count is None or count == len(placements)),
+            "bad placement count")
     return tile, placements
 
 
@@ -73,9 +92,11 @@ def verify(raw, native=None):
     require(names == {p.name for p in raw.glob("*.xxx")}, "raw model references differ")
     models = {name: raw_model(raw / name) for name in names}
     result = {"tile": tile, "instances": len(placements), "models": {}}
-    for name, (root, flags, group, bound, verts, mesh) in models.items():
+    for name, (root, flags, group, bound, verts, mesh, native_liquid, info) in models.items():
         result["models"][name] = {"root": root, "group": group, "flags": flags,
                                   "vertices": (len(verts)-4)//12, "triangles": len(mesh)//3}
+        if info is not None:
+            result["models"][name]["liquid"] = info
     if native is None:
         return result
     map_id, x, y = tile
@@ -84,7 +105,7 @@ def verify(raw, native=None):
     require(tree[:13] == b"VMAP_4.8\x01NODE" and data[:8] == b"VMAP_4.8", "invalid native header")
     require(read_placements(data, native=True)[1] == placements, "native WMO placement differs from raw")
     require({p.name for p in native.glob("*.vmo")} == {n + ".vmo" for n in names}, "native model set differs")
-    for name, (root, flags, group, bound, verts, mesh) in models.items():
+    for name, (root, flags, group, bound, verts, mesh, native_liquid, info) in models.items():
         data = (native / (name + ".vmo")).read_bytes()
         require(data[:12] == b"VMAP_4.8WMOD" and data[20:24] == b"GMOD", "invalid native WMO header")
         require(struct.unpack_from("<I", data, 16)[0] == root and struct.unpack_from("<I", data, 24)[0] == 1,
@@ -96,6 +117,12 @@ def verify(raw, native=None):
         require(struct.unpack_from("<I", native_mesh)[0] == len(mesh)//3 and
                 struct.unpack_from(f"<{len(mesh)}I", native_mesh, 4) == mesh, "native triangle indices differ")
         require(data[pos:pos+4] == b"MBIH", "missing native mesh BIH")
+        size = struct.unpack_from("<I", data, pos + 28)[0]
+        pos += 32 + size * 4
+        count = struct.unpack_from("<I", data, pos)[0]
+        pos += 4 + count * 4
+        actual_liquid, pos = chunk(data, pos, b"LIQU")
+        require(actual_liquid == native_liquid and data[pos:pos+4] == b"GBIH", "native WMO liquid differs")
     result["native_validated"] = True
     return result
 

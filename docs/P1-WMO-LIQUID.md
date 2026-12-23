@@ -18,3 +18,7 @@
 3. 原生 assembler 装配；独立 verifier 读回 native VERT/TRIM 及 LIQU，跨过实际 MBIH 结构，核验所有真实液体类型、corner、维度、高度、tile flags 与 raw 一致。验证结束更新路线和实测文档，后续处理 WMO doodad set/multi-group。
 
 参考本项目 `src/tools/vmap4_extractor/wmo.cpp` 与 `src/common/Collision/Maps/TileAssembler.cpp`、固定 [ForeverCore WMO](https://github.com/Karrz1/ForeverCore/blob/719197e82751d95831b72f6cc01f2d2ee14f907c/src/tools/vmap4_extractor/wmo.cpp)。不复制游戏客户端数据进 Git。
+
+## 实际验收
+
+108104 的 4,514 个 BSP 面和真实 MLIQ（20 高度、12 格 flags）已在原生 VMAP 中逐项读回；见[实测记录](verification/P1-WMO-LIQUID.md)。

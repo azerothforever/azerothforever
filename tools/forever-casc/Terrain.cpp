@@ -692,7 +692,7 @@ WmoRootReference ReadWmoRoot(Bytes data)
 }
 
 static CollisionGeometry ReadWmoGroupImpl(Bytes data, WmoGroupInventory* inventory,
-    std::vector<std::uint8_t>* rawGroup)
+    std::vector<std::uint8_t>* rawGroup, std::uint32_t liquidType = 0)
 {
     std::size_t pos = 0;
     WmoVersion(data, pos);
@@ -706,7 +706,7 @@ static CollisionGeometry ReadWmoGroupImpl(Bytes data, WmoGroupInventory* invento
     Bytes wideMaterials;
     Bytes bspNodes;
     Bytes doodads;
-    bool hasLiquid = false;
+    Bytes liquid;
     auto collect = [&](Bytes chunks)
     {
         std::size_t offset = 0;
@@ -730,7 +730,7 @@ static CollisionGeometry ReadWmoGroupImpl(Bytes data, WmoGroupInventory* invento
             else if (chunk.Is("MODR") && !chunk.Data.empty())
                 SetOnce(doodads, chunk.Data);
             else if (chunk.Is("MLIQ") && !chunk.Data.empty())
-                hasLiquid = true;
+                SetOnce(liquid, chunk.Data);
         }
     };
     collect(group.Data.subspan(68));
@@ -772,7 +772,7 @@ static CollisionGeometry ReadWmoGroupImpl(Bytes data, WmoGroupInventory* invento
         inventory->Flags = U32(group.Data, 8);
         inventory->LiquidType = U32(group.Data, 52);
         inventory->GroupId = U32(group.Data, 56);
-        inventory->HasLiquid = hasLiquid;
+        inventory->HasLiquid = !liquid.empty();
         inventory->HasWideIndices = !indices32.empty();
         inventory->HasWideMaterials = wide;
         inventory->DoodadReferences = static_cast<std::uint32_t>(doodads.size() / 2);
@@ -800,8 +800,10 @@ static CollisionGeometry ReadWmoGroupImpl(Bytes data, WmoGroupInventory* invento
     {
         Require(inventory && inventory->BspNodes && inventory->BspTriangles && !inventory->HasWideIndices,
             "unsupported WMO collision index layout");
-        Require(!inventory->HasLiquid && !inventory->LiquidType && !inventory->DoodadReferences &&
-            !(inventory->Flags & (0x80 | 0x4000000)), "WMO group requires unsupported liquid, doodad or skip handling");
+        Require(!inventory->DoodadReferences && !(inventory->Flags & (0x80 | 0x4000000)),
+            "WMO group requires unsupported doodad or skip handling");
+        Require(liquidType ? inventory->HasLiquid && inventory->LiquidType :
+            !inventory->HasLiquid && !inventory->LiquidType, "unsupported WMO liquid layout");
         for (std::size_t pos = 0; pos < bspNodes.size(); pos += 16)
         {
             for (std::size_t child : {2U, 4U})
@@ -821,7 +823,7 @@ static CollisionGeometry ReadWmoGroupImpl(Bytes data, WmoGroupInventory* invento
         Append32(bytes, inventory->GroupId);
         for (std::size_t field = 12; field < 36; field += 4)
             AppendFloat(bytes, F32(group.Data, field));
-        Append32(bytes, 0); // no liquid
+        Append32(bytes, liquidType ? 3 : 0); // Liquid type and height/flag grid
         std::vector<bool> referenced(triangles);
         for (std::size_t pos = 0; pos < bsp.size(); pos += 2)
             referenced[U16(bsp, pos)] = true;
@@ -843,6 +845,26 @@ static CollisionGeometry ReadWmoGroupImpl(Bytes data, WmoGroupInventory* invento
         Append32(bytes, 4 + static_cast<std::uint32_t>(vertices.size()));
         Append32(bytes, vertexCount);
         bytes.insert(bytes.end(), vertices.begin(), vertices.end());
+        if (liquidType)
+        {
+            Require(liquid.size() >= 30, "truncated WMO liquid header");
+            std::uint64_t xv = U32(liquid, 0), yv = U32(liquid, 4);
+            std::uint64_t xt = U32(liquid, 8), yt = U32(liquid, 12);
+            Require(xt && yt && xv == xt + 1 && yv == yt + 1, "invalid WMO liquid dimensions");
+            std::uint64_t liquidVertices = xv * yv, tileCount = xt * yt;
+            Require(liquidVertices <= (liquid.size() - 30) / 8 && 30 + liquidVertices * 8 + tileCount == liquid.size(),
+                "invalid WMO liquid payload size");
+            for (std::size_t field = 16; field < 28; field += 4)
+                F32(liquid, field);
+            FourCC(bytes, "LIQU");
+            Append32(bytes, static_cast<std::uint32_t>(34 + liquidVertices * 4 + tileCount));
+            Append32(bytes, liquidType);
+            bytes.insert(bytes.end(), liquid.begin(), liquid.begin() + 30);
+            for (std::size_t i = 0; i < liquidVertices; ++i)
+                AppendFloat(bytes, F32(liquid, 34 + i * 8));
+            auto tileData = liquid.subspan(30 + liquidVertices * 8);
+            bytes.insert(bytes.end(), tileData.begin(), tileData.end());
+        }
     }
     return {vertexCount, triangles, static_cast<std::uint32_t>(bsp.size() / 2)};
 }
@@ -852,13 +874,29 @@ CollisionGeometry ReadWmoGroup(Bytes data, WmoGroupInventory* inventory)
     return ReadWmoGroupImpl(data, inventory, nullptr);
 }
 
-std::vector<std::uint8_t> SerializeRawSingleWmo(WmoRootReference const& root, Bytes group)
+std::uint32_t ResolveWmoLiquidType(WmoRootReference const& root, WmoGroupInventory const& group)
+{
+    Require((root.Flags & 4) && group.HasLiquid && group.LiquidType, "unsupported WMO liquid ID semantics");
+    if (group.LiquidType >= 21)
+        return group.LiquidType;
+    switch ((group.LiquidType - 1) & 3)
+    {
+        case 0: return (group.Flags & 0x80000) ? 14 : 13;
+        case 1: return 14;
+        case 2: return 19;
+        case 3: return 20;
+    }
+    throw std::runtime_error("invalid WMO liquid ID");
+}
+
+std::vector<std::uint8_t> SerializeRawSingleWmo(WmoRootReference const& root, Bytes group, std::uint32_t liquidType)
 {
     Require(root.RootId && root.Groups == 1 && root.GroupIds.size() == 1 && !root.DoodadDefinitions,
         "unsupported WMO root for single-group export");
     WmoGroupInventory details;
     std::vector<std::uint8_t> rawGroup;
-    auto geometry = ReadWmoGroupImpl(group, &details, &rawGroup);
+    auto geometry = ReadWmoGroupImpl(group, &details, &rawGroup, liquidType);
+    Require(!liquidType || ResolveWmoLiquidType(root, details) == liquidType, "WMO liquid ID mismatch");
     std::vector<std::uint8_t> bytes;
     FourCC(bytes, std::string_view("VMAP048\0", 8));
     Append32(bytes, geometry.Vertices);

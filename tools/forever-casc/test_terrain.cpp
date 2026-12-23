@@ -307,6 +307,25 @@ int main()
         Reject([&]() { auto bad = dryGroup; bad[bad.size() - 14] = 1; bad[bad.size() - 13] = 0;
             SerializeRawSingleWmo(root, bad); });
 
+        Bytes wetGroup;
+        Add(wetGroup, "MVER", wmoVersion);
+        auto wetHeader = dryHeader;
+        Put(wetHeader, 52, 13);
+        Bytes liquidGrid(30 + 32 + 1);
+        Put(liquidGrid, 0, 2);
+        Put(liquidGrid, 4, 2);
+        Put(liquidGrid, 8, 1);
+        Put(liquidGrid, 12, 1);
+        Add(wetHeader, "MLIQ", liquidGrid);
+        Add(wetGroup, "MOGP", wetHeader);
+        root.Flags = 5;
+        auto wetRaw = SerializeRawSingleWmo(root, wetGroup, 13);
+        if (wetRaw.size() != wmoRaw.size() + 59 || wetRaw[52] != 3 || wetRaw[wmoRaw.size()] != 'L')
+            throw std::runtime_error("incorrect raw WMO liquid fixture");
+        Reject([&]() { SerializeRawSingleWmo(root, wetGroup); });
+        Reject([&]() { auto bad = wetGroup; bad[bad.size() - liquidGrid.size()] = 1;
+            SerializeRawSingleWmo(root, bad, 13); });
+
         Bytes emptyGroup;
         Add(emptyGroup, "MVER", wmoVersion);
         Add(emptyGroup, "MOGP", Bytes(68));

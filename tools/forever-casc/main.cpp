@@ -211,7 +211,7 @@ void ExportM2Tile(HANDLE storage, WdtTile const& tile, std::filesystem::path con
 }
 
 void ExportSingleWmo(HANDLE storage, WdtTile const& tile, std::filesystem::path const& directory,
-    std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY)
+    std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, bool liquidSample = false)
 {
     auto base = std::filesystem::canonical("build-forever-casc/verification");
     auto target = std::filesystem::canonical(directory);
@@ -236,8 +236,9 @@ void ExportSingleWmo(HANDLE storage, WdtTile const& tile, std::filesystem::path 
     std::size_t instances = 0;
     for (auto const& placement : placements)
     {
-        if (placement.FileDataId != 108106 && placement.FileDataId != 108121)
-            continue; // P1-V6 verified dry single-group sample roots only
+        if (liquidSample ? placement.FileDataId != 108104 :
+            placement.FileDataId != 108106 && placement.FileDataId != 108121)
+            continue; // Verified single-group sample roots only
         if (!seenIds.insert(placement.UniqueId).second)
             throw std::runtime_error("duplicate sample WMO placement ID");
         auto name = RawModelName(placement.FileDataId);
@@ -248,7 +249,18 @@ void ExportSingleWmo(HANDLE storage, WdtTile const& tile, std::filesystem::path 
             if (root.GroupIds.size() != 1)
                 throw std::runtime_error("sample WMO root does not have exactly one group");
             auto group = ReadTerrainFile(storage, root.GroupIds.front());
-            WriteVerificationArtifact(target / name, SerializeRawSingleWmo(root, group), ".xxx");
+            std::uint32_t liquidType = 0;
+            if (liquidSample)
+            {
+                WmoGroupInventory inventory;
+                ReadWmoGroup(group, &inventory);
+                liquidType = ResolveWmoLiquidType(root, inventory);
+                auto types = ReadTerrainFile(storage, 1371380);
+                Wdc5LiquidType type = ReadLiquidType(types, ReadWdc5(types), liquidType);
+                std::cout << "wmo_liquid_raw=" << inventory.LiquidType << " resolved=" << liquidType
+                    << " material=" << type.MaterialId << " sound_bank=" << type.SoundBank << '\n';
+            }
+            WriteVerificationArtifact(target / name, SerializeRawSingleWmo(root, group, liquidType), ".xxx");
         }
         dir.insert(dir.end(), bytes.begin(), bytes.end());
         ++instances;
@@ -552,6 +564,7 @@ int main(int argc, char** argv)
     std::filesystem::path placementOutput;
     std::filesystem::path tileOutput;
     std::filesystem::path wmoOutput;
+    std::filesystem::path wmoLiquidOutput;
     if (argc == 10)
     {
         if (std::string_view(argv[8]) == "--map-output")
@@ -570,9 +583,12 @@ int main(int argc, char** argv)
             tileOutput = argv[9];
         else if (std::string_view(argv[8]) == "--wmo-output")
             wmoOutput = argv[9];
+        else if (std::string_view(argv[8]) == "--wmo-liquid-output")
+            wmoLiquidOutput = argv[9];
         else
         {
-            std::cerr << "Expected --map-output, --m2-output, --placement-output, --m2-tile-output or --wmo-output.\n";
+            std::cerr << "Expected --map-output, --m2-output, --placement-output, --m2-tile-output, "
+                "--wmo-output or --wmo-liquid-output.\n";
             return 2;
         }
     }
@@ -741,6 +757,8 @@ int main(int argc, char** argv)
                 InventoryWmoTile(storage.get(), tile);
             if (!wmoOutput.empty())
                 ExportSingleWmo(storage.get(), tile, wmoOutput, selectedMap, tileX, tileY);
+            if (!wmoLiquidOutput.empty())
+                ExportSingleWmo(storage.get(), tile, wmoLiquidOutput, selectedMap, tileX, tileY, true);
 
         }
         else if (fileDataId == 1349477)
