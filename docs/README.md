@@ -53,3 +53,5 @@
 - [P1-V7C 内嵌 M2 原生变换](P1-WMO-EMBEDDED-TRANSFORM.md)：复用 G3D、真实父子变换与装配验证。
 
 - [P1-V7C 内嵌 M2 实测](verification/P1-WMO-EMBEDDED-TRANSFORM.md)：原生 G3D 转换与 2 个实际内嵌实例装配。
+
+- [P1-V7D 父子联合原生装配](P1-WMO-COMBINED.md)：真实 WMO 与嵌入 M2 作为混合 VMAP 数据。
