@@ -74,3 +74,5 @@ Optional root build `-DFOREVER_CASC_TOOLS=ON` reuses native G3D, enabling `--wmo
 Use native `--wmo-combined-output <empty-verification-directory>` for the actual parent WMO plus its two embedded M2 placements. `python -B tools/forever-casc/verify_vmap_mixed.py <raw> <vmaps>` compares mixed placements and exact native model geometry. See [P1-V7D](../../docs/verification/P1-WMO-COMBINED.md).
 
 Native `--wmo-multigroup-output <empty-verification-directory>` exports the actual ten-group WMO 110750 and its 64 collidable embedded M2 instances. The mixed verifier compares all group meshes. See [P1-V7E](../../docs/verification/P1-WMO-MULTIGROUP.md).
+
+Native `--wmo-dry-root-output <empty-verification-directory> <111538|7556033>` exports either verified dry multi-group root and its embedded models. The observed 7556033 flag 0x10 path is a bounded reference-backed collision experiment; game semantics remain unverified. See [P1-V7F1](../../docs/verification/P1-WMO-MODERN-DRY.md).

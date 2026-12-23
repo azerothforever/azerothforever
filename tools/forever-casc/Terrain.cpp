@@ -1116,7 +1116,9 @@ EmbeddedM2Transform ComputeEmbeddedM2Transform(WmoPlacement const& parent, WmoEm
 {
     Require((parent.Flags & 0x8) && !(parent.Flags & ~0xC) && (!(parent.Flags & 4) || parent.Scale == 1024),
         "unsupported embedded M2 parent flags or scale");
-    Require(child.FileDataId && !child.Flags && std::isfinite(child.Scale) && child.Scale > 0,
+    // P1-V7F1: only the actual 7556033 sample permits observed 0x10; its game semantics are not established.
+    std::uint32_t supportedFlags = parent.FileDataId == 7556033 ? 0x13 : 0x3;
+    Require(child.FileDataId && !(child.Flags & ~supportedFlags) && std::isfinite(child.Scale) && child.Scale > 0,
         "unsupported embedded M2 child flags or scale");
     G3D::Vector3 parentPos(parent.Position[2], parent.Position[0], parent.Position[1]);
     G3D::Matrix3 parentRot = G3D::Matrix3::fromEulerAnglesZYX(G3D::toRadians(parent.Rotation[1]),

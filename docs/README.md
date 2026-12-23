@@ -63,3 +63,5 @@
 - [P1-V7E 多 group 实测](verification/P1-WMO-MULTIGROUP.md)：10 个 WMO group、65 个混合实例原生装配与读回。
 
 - [P1-V7F1 现代干燥多组 WMO](P1-WMO-MODERN-DRY.md)：实际 MODD flags、MPY2 与多组嵌入碰撞。
+
+- [P1-V7F1 现代干燥 WMO 实测](verification/P1-WMO-MODERN-DRY.md)：两根、24 组、156 碰撞子实例原生装配。

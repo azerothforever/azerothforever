@@ -418,6 +418,19 @@ int main()
             std::abs(rotated.Position[2] - 20) > 0.001f || std::abs(rotated.Rotation[1] - 90) > 0.001f ||
             SerializeEmbeddedM2Placement(rotated, 0x80000000, 0, 32, 48, "FILE000000EA.xxx").size() != 70)
             throw std::runtime_error("incorrect native embedded rotation");
+        child.Flags = 3;
+        auto flagged = ComputeEmbeddedM2Transform(parent, child);
+        if (flagged.Position != rotated.Position || flagged.Rotation != rotated.Rotation ||
+            flagged.Scale != rotated.Scale)
+            throw std::runtime_error("known embedded render flags changed collision transform");
+        Reject([&]() { auto bad = child; bad.Flags = 4; ComputeEmbeddedM2Transform(parent, bad); });
+        child.Flags = 0x10;
+        Reject([&]() { ComputeEmbeddedM2Transform(parent, child); });
+        auto modernParent = parent;
+        modernParent.FileDataId = 7556033;
+        if (ComputeEmbeddedM2Transform(modernParent, child).Position != rotated.Position)
+            throw std::runtime_error("bounded modern sample parent transform changed");
+        child.Flags = 0;
         Reject([&]() { parent.Scale = 1536; ComputeEmbeddedM2Transform(parent, child); });
 #endif
         std::cout << "Modern object placement, M2, WMO fixtures and malformed geometry checks passed\n";

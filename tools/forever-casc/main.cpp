@@ -465,8 +465,16 @@ void InventoryWmoDoodads(HANDLE storage, WdtTile const& tile)
 
 #ifdef FOREVER_NATIVE_G3D
 void ExportEmbeddedM2Sample(HANDLE storage, WdtTile const& tile, std::filesystem::path const& directory,
-    std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, bool includeParent = false, bool multiSample = false)
+    std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, bool includeParent = false,
+    std::uint32_t sampleFile = 107202)
 {
+    struct Sample { std::uint32_t file, instance, groups, selected, collidable; };
+    constexpr std::array samples{Sample{107202, 10228, 1, 2, 2}, Sample{110750, 71448, 10, 87, 64},
+        Sample{111538, 71446, 12, 122, 76}, Sample{7556033, 10286, 12, 150, 80}};
+    auto sample = std::find_if(samples.begin(), samples.end(), [sampleFile](Sample const& entry)
+        { return entry.file == sampleFile; });
+    if (sample == samples.end())
+        throw std::runtime_error("unsupported embedded WMO sample root");
     auto base = std::filesystem::canonical("build-forever-casc/verification");
     auto target = std::filesystem::canonical(directory);
     auto relative = std::filesystem::relative(target, base);
@@ -489,8 +497,7 @@ void ExportEmbeddedM2Sample(HANDLE storage, WdtTile const& tile, std::filesystem
         for (auto const& wmo : refs.WmoPlacements)
         {
             occupied.insert(wmo.UniqueId);
-            if (wmo.FileDataId == (multiSample ? 110750 : 107202) &&
-                wmo.UniqueId == (multiSample ? 71448 : 10228))
+            if (wmo.FileDataId == sample->file && wmo.UniqueId == sample->instance)
             {
                 if (parent)
                     throw std::runtime_error("duplicate sample parent");
@@ -504,8 +511,7 @@ void ExportEmbeddedM2Sample(HANDLE storage, WdtTile const& tile, std::filesystem
     auto rootData = ReadTerrainFile(storage, parent->FileDataId);
     auto root = ReadWmoRoot(rootData);
     auto data = ReadWmoEmbeddedData(rootData);
-    std::uint32_t expectedGroups = multiSample ? 10 : 1;
-    if (root.GroupIds.size() != expectedGroups || root.Groups != expectedGroups)
+    if (root.GroupIds.size() != sample->groups || root.Groups != sample->groups)
         throw std::runtime_error("unexpected sample base group count");
     std::vector<std::vector<std::uint8_t>> groupData;
     std::vector<std::uint16_t> references;
@@ -521,8 +527,14 @@ void ExportEmbeddedM2Sample(HANDLE storage, WdtTile const& tile, std::filesystem
             << " raw_group_liquid=" << info.LiquidType << '\n';
     }
     auto selected = SelectWmoDoodads(data, parent->DoodadSet, references);
-    if (selected.size() != (multiSample ? 87 : 2))
+    if (selected.size() != sample->selected)
         throw std::runtime_error("unexpected sample embedded instance count");
+    std::uint32_t flagMask = 0;
+    for (auto index : selected)
+        flagMask |= data.Definitions[index].Flags;
+    std::cout << "embedded_definition_flag_mask=" << flagMask << " parent=" << parent->UniqueId << '\n';
+    if (flagMask & ~(sampleFile == 7556033 ? 0x13U : 0x3U))
+        throw std::runtime_error("unverified embedded definition flags");
 
     std::vector<std::uint8_t> dir;
     std::map<std::uint32_t, bool> models;
@@ -553,13 +565,13 @@ void ExportEmbeddedM2Sample(HANDLE storage, WdtTile const& tile, std::filesystem
         auto bytes = SerializeEmbeddedM2Placement(transform, uniqueId, mapId, tileX, tileY, name);
         dir.insert(dir.end(), bytes.begin(), bytes.end());
         ++collisionInstances;
-        if (!multiSample)
+        if (sample->groups == 1)
             std::cout << "embedded_sample_index=" << index << " source_model=" << id
                 << " synthetic_id=" << uniqueId << " position=" << transform.Position[0] << ','
                 << transform.Position[1] << ',' << transform.Position[2] << " rotation=" << transform.Rotation[0]
                 << ',' << transform.Rotation[1] << ',' << transform.Rotation[2] << " scale=" << transform.Scale << '\n';
     }
-    if (collisionInstances != (multiSample ? 64 : 2))
+    if (collisionInstances != sample->collidable)
         throw std::runtime_error("unexpected collision sample instance count");
     if (includeParent)
     {
@@ -721,7 +733,7 @@ int Fail(char const* message)
 
 int main(int argc, char** argv)
 {
-    if (argc != 3 && argc != 6 && argc != 8 && argc != 9 && argc != 10)
+    if (argc != 3 && argc != 6 && argc != 8 && argc != 9 && argc != 10 && argc != 11)
     {
         std::cerr << "Usage: forever_casc_probe <client root> <DB2 FileDataID> "
             "[mapId tileX tileY [worldX worldY [--map-output path]]]\n";
@@ -787,6 +799,8 @@ int main(int argc, char** argv)
     std::filesystem::path embeddedOutput;
     std::filesystem::path combinedOutput;
     std::filesystem::path multigroupOutput;
+    std::filesystem::path dryRootOutput;
+    std::uint32_t dryRootId = 0;
 #endif
     if (argc == 10)
     {
@@ -820,6 +834,20 @@ int main(int argc, char** argv)
         {
             std::cerr << "Expected --map-output, --m2-output, --placement-output, --m2-tile-output, "
                 "--wmo-output or --wmo-liquid-output.\n";
+            return 2;
+        }
+    }
+
+    if (argc == 11)
+    {
+#ifdef FOREVER_NATIVE_G3D
+        if (std::string_view(argv[8]) == "--wmo-dry-root-output" && ParseUint(argv[10], dryRootId) &&
+            (dryRootId == 111538 || dryRootId == 7556033))
+            dryRootOutput = argv[9];
+        else
+#endif
+        {
+            std::cerr << "Expected native --wmo-dry-root-output <directory> <111538|7556033>.\n";
             return 2;
         }
     }
@@ -998,7 +1026,9 @@ int main(int argc, char** argv)
             if (!combinedOutput.empty())
                 ExportEmbeddedM2Sample(storage.get(), tile, combinedOutput, selectedMap, tileX, tileY, true);
             if (!multigroupOutput.empty())
-                ExportEmbeddedM2Sample(storage.get(), tile, multigroupOutput, selectedMap, tileX, tileY, true, true);
+                ExportEmbeddedM2Sample(storage.get(), tile, multigroupOutput, selectedMap, tileX, tileY, true, 110750);
+            if (!dryRootOutput.empty())
+                ExportEmbeddedM2Sample(storage.get(), tile, dryRootOutput, selectedMap, tileX, tileY, true, dryRootId);
 #endif
 
         }

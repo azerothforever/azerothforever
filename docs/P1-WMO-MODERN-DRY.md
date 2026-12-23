@@ -20,3 +20,7 @@
 ## 实测旗标差异及限定处理
 
 111538 的实际选中定义 flags mask=0x2，已生成 77 实例/18 模型并原生验证。7556033 所有 150 条实际定义 flags mask=0x10，初次被严格未知位检查拒绝。该位的确切语义尚未建立，不能称为光照位或通用标志。固定 [ForeverCore `Doodad::ExtractSet`](https://github.com/Karrz1/ForeverCore/blob/719197e82751d95831b72f6cc01f2d2ee14f907c/src/tools/vmap4_extractor/model.cpp) 本身对被选中定义不使用 MODD 高位作为碰撞过滤，而以实际 M2 是否存在 bounding mesh 决定，随后应用原始 quaternion/scale。因此本阶段仅为实测 7556033 parent 采用参考核心同样的原始碰撞几何选择及变换，明确保留、记录 0x10，不改变其它 parent 的未知位严格拒绝条件。仍要求 150 实际选中定义中 80 碰撞、70 零碰撞及原生模型读回，不能声称 0x10 游戏运行语义已验证。
+
+## 实际验收
+
+两根均已成功原生装配，合计 24 个组、156 个碰撞子实例及两父 WMO；详见[实测记录](verification/P1-WMO-MODERN-DRY.md)。
