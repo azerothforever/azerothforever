@@ -152,7 +152,7 @@ ENTRYPOINT ["/usr/bin/env", "bash", "/azerothcore/entrypoint.sh"]
 ###############
 
 FROM runtime AS authserver
-LABEL description="AzerothCore Auth Server"
+LABEL description="AzerothForever Auth Server"
 
 ENV ACORE_COMPONENT=authserver
 # Don't run database migrations. We can leave that up to the db-import container
@@ -174,7 +174,7 @@ CMD ["authserver"]
 
 FROM runtime AS worldserver
 
-LABEL description="AzerothCore World Server"
+LABEL description="AzerothForever World Server"
 
 ENV ACORE_COMPONENT=worldserver
 # Don't run database migrations. We can leave that up to the db-import container
@@ -197,7 +197,7 @@ CMD ["worldserver"]
 
 FROM runtime AS db-import
 
-LABEL description="AzerothCore Database Import tool"
+LABEL description="AzerothForever Database Import tool"
 
 USER $DOCKER_USER
 
@@ -221,7 +221,7 @@ CMD [ "/azerothcore/env/dist/bin/dbimport" ]
 
 FROM skeleton AS client-data
 
-LABEL description="AzerothCore client-data"
+LABEL description="AzerothForever client-data"
 
 ENV DATAPATH=/azerothcore/env/dist/data
 
@@ -255,7 +255,7 @@ CMD ["bash",  "-c", "source /azerothcore/apps/installer/includes/functions.sh &&
 
 FROM runtime AS tools
 
-LABEL description="AzerothCore Tools"
+LABEL description="AzerothForever Tools"
 
 WORKDIR /azerothcore/env/dist/
 

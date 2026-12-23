@@ -1,6 +1,7 @@
 # AGENTS.md
 
-AzerothCore is a C++ MMORPG server emulator for World of Warcraft 3.3.5a (WotLK), built with CMake, backed by MySQL.
+AzerothForever is a C++ MMORPG server emulator based on the AzerothCore 3.3.5a engine, built with CMake and MySQL.
+Its modern-client target is WoW Forever 1.60.1.71619; compatibility is not yet established.
 
 ## Agent rules
 
