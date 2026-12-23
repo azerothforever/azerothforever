@@ -67,3 +67,5 @@
 - [P1-V7F1 现代干燥 WMO 实测](verification/P1-WMO-MODERN-DRY.md)：两根、24 组、156 碰撞子实例原生装配。
 
 - [P1-V7F2 大型复杂 WMO](P1-WMO-COMPLEX.md)：实际 split/skip 结构、液体材料与最终根装配验收。
+
+- [P1-V7F2A 复杂 WMO 结构实测](verification/P1-WMO-COMPLEX-INVENTORY.md)：真实 split、skip、非视觉液体与嵌入旗标数据。

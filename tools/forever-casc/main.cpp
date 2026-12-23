@@ -595,6 +595,115 @@ void ExportEmbeddedM2Sample(HANDLE storage, WdtTile const& tile, std::filesystem
 }
 #endif
 
+void InventoryComplexWmo(HANDLE storage, WdtTile const& tile)
+{
+    std::optional<WmoPlacement> placement;
+    for (auto id : {tile.Obj0Adt, tile.Obj1Adt})
+    {
+        if (!id)
+            continue;
+        auto refs = ReadObjectReferences(ReadTerrainFile(storage, id));
+        for (auto const& wmo : refs.WmoPlacements)
+            if (wmo.FileDataId == 7962574 && wmo.UniqueId == 10047)
+            {
+                if (placement)
+                    throw std::runtime_error("duplicate complex sample WMO");
+                placement = wmo;
+            }
+    }
+    if (!placement)
+        throw std::runtime_error("complex sample WMO not found");
+    auto bytes = ReadTerrainFile(storage, placement->FileDataId);
+    auto root = ReadWmoRoot(bytes);
+    auto embedded = ReadWmoEmbeddedData(bytes);
+    auto liquidTypes = ReadTerrainFile(storage, 1371380);
+    auto materials = ReadTerrainFile(storage, 1132538);
+    auto typeTable = ReadWdc5(liquidTypes);
+    auto materialTable = ReadWdc5(materials);
+    std::vector<WmoGroupInventory> groups;
+    std::vector<std::uint16_t> references;
+    std::size_t skipped = 0, flagSkipped = 0, namedSkipped = 0, splits = 0, visualLiquids = 0, actualLiquids = 0;
+    std::uint64_t vertices = 0, triangles = 0;
+    if (root.GroupIds.size() != root.Groups)
+        throw std::runtime_error("missing actual complex root groups");
+    for (auto groupId : root.GroupIds)
+    {
+        WmoGroupInventory info;
+        auto geometry = ReadWmoGroup(ReadTerrainFile(storage, groupId), &info);
+        groups.push_back(info);
+        bool skip = ShouldSkipWmoGroup(root, info);
+        for (auto index : info.DoodadIndices)
+        {
+            if (index >= embedded.Definitions.size())
+                throw std::runtime_error("complex sample reference outside actual MODD");
+            if (!skip)
+                references.push_back(index);
+        }
+        if (skip)
+        {
+            ++skipped;
+            if (info.Flags & (0x80 | 0x4000000))
+                ++flagSkipped;
+            else
+                ++namedSkipped;
+            continue;
+        }
+        vertices += geometry.Vertices;
+        triangles += info.BspTriangles;
+        if (info.LiquidType || info.HasLiquid)
+        {
+            auto type = ResolveWmoLiquidType(root, info);
+            auto material = ReadLiquidType(liquidTypes, typeTable, type).MaterialId;
+            auto flags = ReadLiquidMaterialFlags(materials, materialTable, material);
+            auto format = ReadLiquidMaterialFormat(materials, materialTable, material);
+            visualLiquids += (flags & 2) != 0;
+            actualLiquids += (flags & 2) == 0;
+            std::cout << "complex_liquid_group=" << groupId << " raw=" << info.LiquidType << " type=" << type
+                << " material=" << material << " material_flags=" << flags << " LVF=" << format
+                << " dimensions=" << info.LiquidTilesX << 'x' << info.LiquidTilesY << " heights=" << info.LiquidHeights
+                << " wet_tiles=" << info.WetTiles << '\n';
+        }
+    }
+    for (std::size_t i = 0; i < groups.size(); ++i)
+    {
+        auto const& group = groups[i];
+        if (ShouldSkipWmoGroup(root, group) || !(group.Flags2 & 0x80))
+            continue;
+        if (group.ParentGroup >= groups.size() || group.ParentGroup == i)
+            throw std::runtime_error("invalid split group parent index " + std::to_string(i));
+        auto const& parent = groups[group.ParentGroup];
+        if (parent.Flags2 & 0x80)
+            throw std::runtime_error("unsupported nested split group parent index " + std::to_string(i));
+        ++splits;
+        std::cout << "complex_split_group=" << i << " original_id=" << group.GroupId
+            << " parent_index=" << group.ParentGroup << " inherited_id=" << parent.GroupId << '\n';
+    }
+    auto selected = SelectWmoDoodads(embedded, placement->DoodadSet, references);
+    std::uint32_t flagMask = 0;
+    std::size_t collision = 0;
+    std::map<std::uint32_t, bool> models;
+    for (auto index : selected)
+    {
+        auto const& child = embedded.Definitions[index];
+        flagMask |= child.Flags;
+        auto found = models.find(child.FileDataId);
+        if (found == models.end())
+        {
+            bool hasCollision = ReadM2Collision(ReadTerrainFile(storage, child.FileDataId)).Triangles != 0;
+            found = models.emplace(child.FileDataId, hasCollision).first;
+        }
+        collision += found->second;
+    }
+    std::cout << "complex_inventory_complete=true root=" << placement->FileDataId << " parent=" << placement->UniqueId
+        << " parent_flags=" << placement->Flags << " parent_scale=" << placement->Scale << " base_groups=" << root.Groups
+        << " skipped=" << skipped << " flag_skipped=" << flagSkipped << " named_skipped=" << namedSkipped
+        << " split_children=" << splits << " vertices=" << vertices << " collision_triangles=" << triangles
+        << " liquid_groups=" << actualLiquids << " visual_liquid_groups=" << visualLiquids
+        << " selected_embedded=" << selected.size() << " model_count=" << models.size()
+        << " collidable=" << collision << " collision_free=" << selected.size() - collision
+        << " embedded_flag_mask=" << flagMask << " complete_vmap=false\n";
+}
+
 void ProbeCollision(HANDLE storage, WdtTile const& tile, std::filesystem::path const& output,
     std::filesystem::path const& placementOutput, std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY)
 {
@@ -783,7 +892,8 @@ int main(int argc, char** argv)
     bool collisionProbe = argc == 9 && std::string_view(argv[8]) == "--collision-probe";
     bool wmoInventory = argc == 9 && std::string_view(argv[8]) == "--wmo-inventory";
     bool doodadInventory = argc == 9 && std::string_view(argv[8]) == "--wmo-doodad-inventory";
-    if (argc == 9 && !collisionProbe && !wmoInventory && !doodadInventory)
+    bool complexInventory = argc == 9 && std::string_view(argv[8]) == "--wmo-complex-inventory";
+    if (argc == 9 && !collisionProbe && !wmoInventory && !doodadInventory && !complexInventory)
     {
         std::cerr << "Expected --collision-probe, --wmo-inventory or --wmo-doodad-inventory after coordinates.\n";
         return 2;
@@ -1016,6 +1126,8 @@ int main(int argc, char** argv)
                 InventoryWmoTile(storage.get(), tile);
             if (doodadInventory)
                 InventoryWmoDoodads(storage.get(), tile);
+            if (complexInventory)
+                InventoryComplexWmo(storage.get(), tile);
             if (!wmoOutput.empty())
                 ExportSingleWmo(storage.get(), tile, wmoOutput, selectedMap, tileX, tileY);
             if (!wmoLiquidOutput.empty())

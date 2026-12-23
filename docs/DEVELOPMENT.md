@@ -270,7 +270,8 @@ Validate the authenticated account and response layout.
 - [x] P1-V7D：107202 真正父 WMO、2 个嵌入 M2（3 个实例/2 模型）混合装配与精确读回。
 - [x] P1-V7E：110750 的 10 个 WMO group 与 64 个真实内嵌碰撞实例原生联合装配，精确读回。
 - [x] P1-V7F1：111538 与 7556033 的 24 个实际组、156 个碰撞子实例逐组原生装配；0x10 游戏语义仍未验收。
-- [ ] P1-V7F2：最后大型 7962574 的 parent split/skip、复杂液体与内嵌 collision；随后完整 tile。
+- [x] P1-V7F2A：7962574 的实际 273 输出组、16 skip、1 split、2 非视觉 MLIQ 与 3,785 碰撞子实例核验。
+- [ ] P1-V7F2B：大型 root 全样本原生装配、split ID 继承及两种液体检查；随后完整 tile。
 - [ ] P1 后续：现代运行时数据接入、GridTerrainData 实际加载、VMAP/MMAP 产物及必要角色创建数据。
 - [ ] 按 P0-P5 进行后续实现，逐项更新验收记录。
 

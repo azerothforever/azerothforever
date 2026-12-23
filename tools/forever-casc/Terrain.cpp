@@ -665,6 +665,7 @@ WmoRootReference ReadWmoRoot(Bytes data)
     WmoVersion(data, position);
     Bytes header;
     Bytes groupIds;
+    Bytes groupNames;
     WmoRootReference root{};
     while (position < data.size())
     {
@@ -673,6 +674,8 @@ WmoRootReference ReadWmoRoot(Bytes data)
             SetOnce(header, chunk.Data);
         else if (chunk.Is("GFID"))
             SetOnce(groupIds, chunk.Data);
+        else if (chunk.Is("MOGN") && !chunk.Data.empty())
+            SetOnce(groupNames, chunk.Data);
         else if (chunk.Is("MODS"))
             root.HasDoodadSets = true;
         else if (chunk.Is("MODD"))
@@ -685,6 +688,7 @@ WmoRootReference ReadWmoRoot(Bytes data)
     std::uint32_t groups = U32(header, 4);
     Require(groups && groupIds.size() % 4 == 0 && groups <= groupIds.size() / 4, "invalid WMO group FileDataIDs");
     root.Groups = groups;
+    root.GroupNames.assign(groupNames.begin(), groupNames.end());
     root.RootId = U32(header, 32);
     root.Flags = U16(header, 60);
     root.NumLod = U16(header, 62);
@@ -777,6 +781,39 @@ std::vector<std::uint16_t> SelectWmoDoodads(WmoEmbeddedData const& data, std::ui
     return result;
 }
 
+bool ShouldSkipWmoGroup(WmoRootReference const& root, WmoGroupInventory const& group)
+{
+    if (group.Flags & (0x80 | 0x4000000))
+        return true;
+    if (group.NameOffset >= root.GroupNames.size())
+        return false;
+    auto start = root.GroupNames.begin() + group.NameOffset;
+    auto end = std::find(start, root.GroupNames.end(), 0);
+    Require(end != root.GroupNames.end(), "unterminated WMO group name");
+    return std::string_view(reinterpret_cast<char const*>(&*start), end - start) == "antiportal";
+}
+
+static void InspectWmoLiquidGrid(Bytes liquid, WmoGroupInventory& inventory)
+{
+    Require(liquid.size() >= 30, "truncated WMO liquid header");
+    std::uint64_t xv = U32(liquid, 0), yv = U32(liquid, 4);
+    std::uint64_t xt = U32(liquid, 8), yt = U32(liquid, 12);
+    Require(xt && yt && xv == xt + 1 && yv == yt + 1, "invalid WMO liquid dimensions");
+    std::uint64_t vertices = xv * yv, tiles = xt * yt;
+    Require(vertices <= (liquid.size() - 30) / 8 && 30 + vertices * 8 + tiles == liquid.size(),
+        "invalid WMO liquid payload size");
+    for (std::size_t field = 16; field < 28; field += 4)
+        F32(liquid, field);
+    for (std::size_t i = 0; i < vertices; ++i)
+        F32(liquid, 34 + i * 8);
+    inventory.LiquidTilesX = static_cast<std::uint32_t>(xt);
+    inventory.LiquidTilesY = static_cast<std::uint32_t>(yt);
+    inventory.LiquidHeights = static_cast<std::uint32_t>(vertices);
+    auto flags = liquid.subspan(30 + vertices * 8);
+    inventory.WetTiles = static_cast<std::uint32_t>(std::count_if(flags.begin(), flags.end(),
+        [](std::uint8_t flag) { return (flag & 0xF) != 0xF; }));
+}
+
 static CollisionGeometry ReadWmoGroupImpl(Bytes data, WmoGroupInventory* inventory,
     std::vector<std::uint8_t>* rawGroup, std::uint32_t liquidType = 0, bool embeddedVerified = false,
     bool legacyDry = false)
@@ -857,9 +894,15 @@ static CollisionGeometry ReadWmoGroupImpl(Bytes data, WmoGroupInventory* invento
 
         *inventory = {};
         inventory->Flags = U32(group.Data, 8);
+        inventory->Flags2 = U32(group.Data, 60);
+        inventory->NameOffset = U32(group.Data, 0);
+        inventory->ParentGroup = U16(group.Data, 64);
+        inventory->NextSplitGroup = U16(group.Data, 66);
         inventory->LiquidType = U32(group.Data, 52);
         inventory->GroupId = U32(group.Data, 56);
         inventory->HasLiquid = !liquid.empty();
+        if (inventory->HasLiquid)
+            InspectWmoLiquidGrid(liquid, *inventory);
         inventory->HasWideIndices = !indices32.empty();
         inventory->HasWideMaterials = wide;
         inventory->DoodadReferences = static_cast<std::uint32_t>(doodads.size() / 2);
@@ -937,15 +980,8 @@ static CollisionGeometry ReadWmoGroupImpl(Bytes data, WmoGroupInventory* invento
         bytes.insert(bytes.end(), vertices.begin(), vertices.end());
         if (liquidType)
         {
-            Require(liquid.size() >= 30, "truncated WMO liquid header");
-            std::uint64_t xv = U32(liquid, 0), yv = U32(liquid, 4);
-            std::uint64_t xt = U32(liquid, 8), yt = U32(liquid, 12);
-            Require(xt && yt && xv == xt + 1 && yv == yt + 1, "invalid WMO liquid dimensions");
-            std::uint64_t liquidVertices = xv * yv, tileCount = xt * yt;
-            Require(liquidVertices <= (liquid.size() - 30) / 8 && 30 + liquidVertices * 8 + tileCount == liquid.size(),
-                "invalid WMO liquid payload size");
-            for (std::size_t field = 16; field < 28; field += 4)
-                F32(liquid, field);
+            std::uint64_t liquidVertices = inventory->LiquidHeights;
+            std::uint64_t tileCount = std::uint64_t(inventory->LiquidTilesX) * inventory->LiquidTilesY;
             FourCC(bytes, "LIQU");
             Append32(bytes, static_cast<std::uint32_t>(34 + liquidVertices * 4 + tileCount));
             Append32(bytes, liquidType);

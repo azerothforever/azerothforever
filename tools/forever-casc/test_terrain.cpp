@@ -391,6 +391,13 @@ int main()
         auto wetRaw = SerializeRawSingleWmo(root, wetGroup, 13);
         if (wetRaw.size() != wmoRaw.size() + 59 || wetRaw[52] != 3 || wetRaw[wmoRaw.size()] != 'L')
             throw std::runtime_error("incorrect raw WMO liquid fixture");
+        ReadWmoGroup(wetGroup, &details);
+        if (details.LiquidTilesX != 1 || details.LiquidTilesY != 1 || details.LiquidHeights != 4 || details.WetTiles != 1)
+            throw std::runtime_error("incorrect WMO liquid grid inventory");
+        auto namedRoot = root;
+        namedRoot.GroupNames = {'a', 'n', 't', 'i', 'p', 'o', 'r', 't', 'a', 'l', 0};
+        if (!ShouldSkipWmoGroup(namedRoot, details))
+            throw std::runtime_error("antiportal name filtering failed");
         Reject([&]() { SerializeRawSingleWmo(root, wetGroup); });
         Reject([&]() { auto bad = wetGroup; bad[bad.size() - liquidGrid.size()] = 1;
             SerializeRawSingleWmo(root, bad, 13); });

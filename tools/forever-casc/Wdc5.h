@@ -85,3 +85,5 @@ struct Wdc5LiquidType
 
 Wdc5LiquidType ReadLiquidType(std::span<std::uint8_t const> data, Wdc5Table const& table, std::uint32_t id);
 std::uint32_t ReadLiquidMaterialFormat(std::span<std::uint8_t const> data, Wdc5Table const& table, std::uint32_t id);
+
+std::uint32_t ReadLiquidMaterialFlags(std::span<std::uint8_t const> data, Wdc5Table const& table, std::uint32_t id);

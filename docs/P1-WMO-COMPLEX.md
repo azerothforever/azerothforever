@@ -15,3 +15,7 @@ Root 7962574 / MODF 10047：289 个 base groups（全部 modern MPY2），968,43
 F2A 真实数据读回后，单独补充详细真实规格：以完整 289 base group 列表索引计算 split parent ID、按已验证规则过滤组（raw header 数是实际输出组）、保留非视觉 MLIQ 的原始高度及 masks、绝不丢弃未知液体。结合真实选中子 M2，按参考碰撞模型存在性做选择，使用 G3D 严格变换；所有实际无碰撞模型单列。初始限定为单父隔离样本（不将隔离 ID 用在全 tile）。原生 assembler 精确验证全部组与模型网格、液体、父子实例及 BIH，失败报告具体 FileDataID/组与边界，不谎报覆盖。
 
 F2 完成后再设计完整 tile 的确定性跨父 ID Registry 与 785 顶层 M2 合并；世界运行时/地图查询、mmap 和现代协议仍需各自实际验证。所有游戏派生资源均放 Git 忽略的 verification 目录；代码文档按规范提交推送。
+
+## F2A 实际验收
+
+最后 root 的 273 个实际应输出 base group、1 split child、两种非视觉液体，以及 3,785 个内嵌碰撞实例再次核验成功。见[实测记录](verification/P1-WMO-COMPLEX-INVENTORY.md)。本阶段没有输出原生模型。

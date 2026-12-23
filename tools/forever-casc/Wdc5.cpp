@@ -475,3 +475,10 @@ std::uint32_t ReadLiquidMaterialFormat(Bytes data, Wdc5Table const& table, std::
     Require(format <= 5, "unsupported LiquidMaterial vertex format");
     return format;
 }
+
+std::uint32_t ReadLiquidMaterialFlags(Bytes data, Wdc5Table const& table, std::uint32_t id)
+{
+    Require(table.LayoutHash == 0x98E5D7AA && table.FieldCount == 2, "unverified LiquidMaterial layout");
+    RecordView record = FindRecord(data, table, id);
+    return ReadScalar32(data, record.Record, table, 0, record.SourceId, 1);
+}

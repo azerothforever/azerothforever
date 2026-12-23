@@ -140,6 +140,7 @@ struct WmoRootReference
 {
     std::uint32_t Groups;
     std::vector<std::uint32_t> GroupIds;
+    std::vector<std::uint8_t> GroupNames;
     std::uint32_t RootId = 0;
     std::uint32_t Flags = 0;
     std::uint32_t DoodadDefinitions = 0;
@@ -170,8 +171,16 @@ struct WmoEmbeddedData
 struct WmoGroupInventory
 {
     std::uint32_t Flags = 0;
+    std::uint32_t Flags2 = 0;
+    std::uint32_t NameOffset = 0;
+    std::uint16_t ParentGroup = 0xFFFF;
+    std::uint16_t NextSplitGroup = 0xFFFF;
     std::uint32_t GroupId = 0;
     std::uint32_t LiquidType = 0;
+    std::uint32_t LiquidTilesX = 0;
+    std::uint32_t LiquidTilesY = 0;
+    std::uint32_t LiquidHeights = 0;
+    std::uint32_t WetTiles = 0;
     std::uint32_t CollisionTriangles = 0;
     std::uint32_t BspTriangles = 0;
     std::uint32_t BspNodes = 0;
@@ -186,6 +195,7 @@ ObjectReferences ReadObjectReferences(std::span<std::uint8_t const> data);
 CollisionGeometry ReadM2Collision(std::span<std::uint8_t const> data);
 WmoRootReference ReadWmoRoot(std::span<std::uint8_t const> data);
 CollisionGeometry ReadWmoGroup(std::span<std::uint8_t const> data, WmoGroupInventory* inventory = nullptr);
+bool ShouldSkipWmoGroup(WmoRootReference const& root, WmoGroupInventory const& group);
 
 std::vector<std::uint8_t> SerializeRawM2(std::span<std::uint8_t const> data);
 
