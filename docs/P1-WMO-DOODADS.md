@@ -29,3 +29,7 @@
 首轮两种现代根的严格声明数相等检查失败：root 7556033 MOHD 声明 171，MODD=6000 字节（150 条 40 字节记录），MODI=684 字节（171 个 ID）；root 7962574 MOHD 声明 6751，MODD=244240 字节（6106 条），MODI=27004 字节（6751 个 ID）。MODS 两者均 32 字节，声明 1 set。本地实测证明不能将 MOHD 声明简单当作实际 MODD 数。参考[固定 ForeverCore wmo.cpp](https://github.com/Karrz1/ForeverCore/blob/719197e82751d95831b72f6cc01f2d2ee14f907c/src/tools/vmap4_extractor/wmo.cpp) 的实际 chunk 长度读取。
 
 仅对实测这种情形放宽：MODD 长度仍需严格整除 40，实际数少于声明且 MODI 个数等于声明时，按实际 MODD 数校验 MODS 范围及每个 MODR 索引；所有实际选中模型仍必须本地成功读取。如果其余不变量失败则拒绝，不补充占位记录。日志显式报告声明与实际数。旧根不受影响；实际 set 1 与 set 0 合并已证实 root 111538 从 31 增至 122 个选中定义。
+
+## 实验验收
+
+实际 MODD 数与 MODI 规则验证后 8/8 root 的选中定义 6,430 个、328 种 M2 均核验；其中 4,007 个有碰撞。见[实测记录](verification/P1-WMO-DOODADS.md)。

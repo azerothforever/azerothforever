@@ -366,6 +366,103 @@ void InventoryWmoTile(HANDLE storage, WdtTile const& tile)
         throw std::runtime_error("incomplete WMO inventory");
 }
 
+void InventoryWmoDoodads(HANDLE storage, WdtTile const& tile)
+{
+    std::vector<WmoPlacement> placements;
+    for (auto id : {tile.Obj0Adt, tile.Obj1Adt})
+    {
+        if (!id)
+            continue;
+        auto refs = ReadObjectReferences(ReadTerrainFile(storage, id));
+        if (refs.LegacyNameCount || refs.WmoPlacements.size() != refs.WmoCount)
+            throw std::runtime_error("unsupported WMO name reference");
+        placements.insert(placements.end(), refs.WmoPlacements.begin(), refs.WmoPlacements.end());
+    }
+
+    std::map<std::uint32_t, bool> models;
+    std::size_t totalSelected = 0, totalCollision = 0, totalEmpty = 0, successful = 0;
+    for (auto const& placement : placements)
+    {
+        try
+        {
+            auto bytes = ReadTerrainFile(storage, placement.FileDataId);
+            auto root = ReadWmoRoot(bytes);
+            auto embedded = ReadWmoEmbeddedData(bytes);
+            if (root.GroupIds.size() != root.Groups)
+                throw std::runtime_error("missing base WMO groups");
+            std::vector<std::uint16_t> references;
+            std::size_t skipped = 0;
+            if (!embedded.Definitions.empty())
+            {
+                for (auto groupId : root.GroupIds)
+                {
+                    WmoGroupInventory info;
+                    ReadWmoGroup(ReadTerrainFile(storage, groupId), &info);
+                    for (auto ref : info.DoodadIndices)
+                    {
+                        if (ref >= embedded.Definitions.size())
+                            throw std::runtime_error("doodad reference outside definitions");
+                        if (info.Flags & (0x80 | 0x4000000))
+                            ++skipped;
+                        else
+                            references.push_back(ref);
+                    }
+                }
+            }
+            auto selected = SelectWmoDoodads(embedded, placement.DoodadSet, references);
+            std::set<std::uint32_t> localModels;
+            std::size_t collision = 0, noCollision = 0, flagged = 0;
+            for (auto index : selected)
+            {
+                auto const& definition = embedded.Definitions[index];
+                auto modelId = definition.FileDataId;
+                if (!modelId)
+                    throw std::runtime_error("selected embedded WMO model has zero FileDataID");
+                auto found = models.find(modelId);
+                if (found == models.end())
+                {
+                    try
+                    {
+                        bool hasCollision = ReadM2Collision(ReadTerrainFile(storage, modelId)).Triangles != 0;
+                        found = models.emplace(modelId, hasCollision).first;
+                    }
+                    catch (std::runtime_error const& error)
+                    {
+                        throw std::runtime_error("embedded M2 FileDataID " + std::to_string(modelId) + ": " +
+                            error.what());
+                    }
+                }
+                localModels.insert(modelId);
+                flagged += definition.Flags != 0;
+                if (found->second)
+                    ++collision;
+                else
+                    ++noCollision;
+            }
+            ++successful;
+            totalSelected += selected.size();
+            totalCollision += collision;
+            totalEmpty += noCollision;
+            std::cout << "embedded_root=" << placement.FileDataId << " instance=" << placement.UniqueId
+                << " set=" << placement.DoodadSet << " declared_defs=" << root.DoodadDefinitions
+                << " definitions=" << embedded.Definitions.size()
+                << " sets=" << embedded.Sets.size() << " references=" << references.size()
+                << " skipped_refs=" << skipped << " selected=" << selected.size() << " models=" << localModels.size()
+                << " collidable_instances=" << collision << " collision_free_instances=" << noCollision
+                << " flagged_defs=" << flagged << '\n';
+        }
+        catch (std::runtime_error const& error)
+        {
+            std::cout << "embedded_root_error=" << placement.FileDataId << " reason=" << error.what() << '\n';
+        }
+    }
+    std::cout << "embedded_inventory_complete=" << (successful == placements.size()) << " roots=" << successful
+        << " selected=" << totalSelected << " unique_models=" << models.size() << " collision_instances="
+        << totalCollision << " collision_free_instances=" << totalEmpty << " complete_vmap=false\n";
+    if (successful != placements.size())
+        throw std::runtime_error("incomplete WMO embedded model inventory");
+}
+
 void ProbeCollision(HANDLE storage, WdtTile const& tile, std::filesystem::path const& output,
     std::filesystem::path const& placementOutput, std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY)
 {
@@ -553,9 +650,10 @@ int main(int argc, char** argv)
 
     bool collisionProbe = argc == 9 && std::string_view(argv[8]) == "--collision-probe";
     bool wmoInventory = argc == 9 && std::string_view(argv[8]) == "--wmo-inventory";
-    if (argc == 9 && !collisionProbe && !wmoInventory)
+    bool doodadInventory = argc == 9 && std::string_view(argv[8]) == "--wmo-doodad-inventory";
+    if (argc == 9 && !collisionProbe && !wmoInventory && !doodadInventory)
     {
-        std::cerr << "Expected --collision-probe or --wmo-inventory after sample coordinates.\n";
+        std::cerr << "Expected --collision-probe, --wmo-inventory or --wmo-doodad-inventory after coordinates.\n";
         return 2;
     }
 
@@ -755,6 +853,8 @@ int main(int argc, char** argv)
                 ExportM2Tile(storage.get(), tile, tileOutput, selectedMap, tileX, tileY);
             if (wmoInventory)
                 InventoryWmoTile(storage.get(), tile);
+            if (doodadInventory)
+                InventoryWmoDoodads(storage.get(), tile);
             if (!wmoOutput.empty())
                 ExportSingleWmo(storage.get(), tile, wmoOutput, selectedMap, tileX, tileY);
             if (!wmoLiquidOutput.empty())

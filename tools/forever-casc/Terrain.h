@@ -151,6 +151,22 @@ struct WmoRootReference
     bool HasDoodadFileIds = false;
 };
 
+struct WmoEmbeddedDefinition
+{
+    std::uint32_t FileDataId;
+    std::uint8_t Flags;
+    std::array<float, 3> Position;
+    std::array<float, 4> Rotation;
+    float Scale;
+    std::uint32_t Color;
+};
+
+struct WmoEmbeddedData
+{
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> Sets;
+    std::vector<WmoEmbeddedDefinition> Definitions;
+};
+
 struct WmoGroupInventory
 {
     std::uint32_t Flags = 0;
@@ -160,6 +176,7 @@ struct WmoGroupInventory
     std::uint32_t BspTriangles = 0;
     std::uint32_t BspNodes = 0;
     std::uint32_t DoodadReferences = 0;
+    std::vector<std::uint16_t> DoodadIndices;
     bool HasLiquid = false;
     bool HasWideIndices = false;
     bool HasWideMaterials = false;
@@ -182,3 +199,7 @@ std::vector<std::uint8_t> SerializeRawSingleWmo(WmoRootReference const& root,
     std::span<std::uint8_t const> group, std::uint32_t liquidType = 0);
 std::vector<std::uint8_t> SerializeSingleWmoPlacement(WmoPlacement const& placement,
     std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, std::string_view modelName);
+
+WmoEmbeddedData ReadWmoEmbeddedData(std::span<std::uint8_t const> data);
+std::vector<std::uint16_t> SelectWmoDoodads(WmoEmbeddedData const& data, std::uint16_t set,
+    std::span<std::uint16_t const> references);

@@ -265,7 +265,8 @@ Validate the authenticated account and response layout.
 - [x] P1-V5：8 个 WMO root、327/327 base group 核验，301 个现代 MPY2 group，1,050,165 唯一 BSP 三角形。
 - [x] P1-V6：两个无液体单 group WMO 真实 raw/实例原生装配，1,556 BSP 三角形及顶点读回。
 - [x] P1-V7A：WMO 108104 的 4,514 BSP 面、20 高度、12 格 MLIQ flags 原生装配且精确读回。
-- [ ] P1-V7B：WMO 内嵌 doodad、多组和完整 tile 装配。
+- [x] P1-V7B：实际内嵌 6,430 选中实例、328 种 M2、4,007 碰撞实例全部核验。
+- [ ] P1-V7C：内嵌实例父变换、原生装配、多组与完整 tile。
 - [ ] P1 后续：现代运行时数据接入、GridTerrainData 实际加载、VMAP/MMAP 产物及必要角色创建数据。
 - [ ] 按 P0-P5 进行后续实现，逐项更新验收记录。
 

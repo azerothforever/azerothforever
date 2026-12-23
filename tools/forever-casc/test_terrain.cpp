@@ -245,6 +245,53 @@ int main()
         if (root.Groups != 1 || root.GroupIds != std::vector<std::uint32_t>{1234})
             throw std::runtime_error("incorrect WMO group reference fixture");
 
+        Bytes embeddedRoot;
+        Add(embeddedRoot, "MVER", wmoVersion);
+        auto embeddedHeader = mohd;
+        Put(embeddedHeader, 20, 2);
+        Put(embeddedHeader, 24, 1);
+        Add(embeddedRoot, "MOHD", embeddedHeader);
+        Add(embeddedRoot, "GFID", gfid);
+        Bytes sets(32);
+        Put(sets, 20, 1);
+        Put(sets, 24, 1);
+        Add(embeddedRoot, "MODS", sets);
+        Bytes idBytes(8);
+        Put(idBytes, 0, 111);
+        Put(idBytes, 4, 222);
+        Add(embeddedRoot, "MODI", idBytes);
+        Bytes definitions(80);
+        Put(definitions, 28, 0x3F800000);
+        Put(definitions, 32, 0x3F800000);
+        Put(definitions, 40, 1);
+        Put(definitions, 68, 0x3F800000);
+        Put(definitions, 72, 0x3F800000);
+        Add(embeddedRoot, "MODD", definitions);
+        auto embedded = ReadWmoEmbeddedData(embeddedRoot);
+        std::array<std::uint16_t, 3> doodadRefs{0, 1, 1};
+        if (embedded.Definitions.at(1).FileDataId != 222 ||
+            SelectWmoDoodads(embedded, 0, doodadRefs) != std::vector<std::uint16_t>{1})
+            throw std::runtime_error("incorrect WMO embedded set selection");
+        Reject([&]() { SelectWmoDoodads(embedded, 1, doodadRefs); });
+        auto multipleSets = embedded;
+        multipleSets.Sets.emplace_back(0, 1);
+        if (SelectWmoDoodads(multipleSets, 1, doodadRefs) != std::vector<std::uint16_t>{0, 1})
+            throw std::runtime_error("modern WMO set zero union failed");
+        Reject([&]() { auto bad = doodadRefs; bad[2] = 2; SelectWmoDoodads(embedded, 0, bad); });
+        Reject([&]() { auto bad = embeddedRoot; Put(bad, bad.size() - 8, 0); ReadWmoEmbeddedData(bad); });
+        Bytes mismatchRoot;
+        Add(mismatchRoot, "MVER", wmoVersion);
+        Put(embeddedHeader, 20, 3);
+        Add(mismatchRoot, "MOHD", embeddedHeader);
+        Add(mismatchRoot, "GFID", gfid);
+        Add(mismatchRoot, "MODS", sets);
+        idBytes.resize(12);
+        Put(idBytes, 8, 333);
+        Add(mismatchRoot, "MODI", idBytes);
+        Add(mismatchRoot, "MODD", definitions);
+        if (ReadWmoEmbeddedData(mismatchRoot).Definitions.size() != 2)
+            throw std::runtime_error("incorrect actual MODD count handling");
+
         Bytes group;
         Add(group, "MVER", wmoVersion);
         Bytes mogp(68);

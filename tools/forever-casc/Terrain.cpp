@@ -11,6 +11,7 @@
 #include <limits>
 #include <map>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 
 namespace
@@ -691,6 +692,84 @@ WmoRootReference ReadWmoRoot(Bytes data)
     return root;
 }
 
+WmoEmbeddedData ReadWmoEmbeddedData(Bytes data)
+{
+    auto root = ReadWmoRoot(data);
+    std::size_t pos = 0;
+    WmoVersion(data, pos);
+    Bytes sets, definitions, ids;
+    bool legacyNames = false;
+    while (pos < data.size())
+    {
+        Chunk chunk = NextChunk(data, pos);
+        if (chunk.Is("MODS") && !chunk.Data.empty())
+            SetOnce(sets, chunk.Data);
+        else if (chunk.Is("MODD") && !chunk.Data.empty())
+            SetOnce(definitions, chunk.Data);
+        else if (chunk.Is("MODI") && !chunk.Data.empty())
+            SetOnce(ids, chunk.Data);
+        else if (chunk.Is("MODN") && !chunk.Data.empty())
+            legacyNames = true;
+    }
+    std::size_t actualCount = definitions.size() / 40;
+    bool verifiedCountMismatch = actualCount < root.DoodadDefinitions && ids.size() / 4 == root.DoodadDefinitions;
+    if (sets.size() != std::uint64_t(root.DoodadSets) * 32 || definitions.size() % 40 != 0 || ids.size() % 4 != 0 ||
+        (actualCount != root.DoodadDefinitions && !verifiedCountMismatch))
+        throw std::runtime_error("invalid embedded WMO doodad counts: MODS=" + std::to_string(sets.size()) +
+            " declared_sets=" + std::to_string(root.DoodadSets) + " MODD=" + std::to_string(definitions.size()) +
+            " declared_defs=" + std::to_string(root.DoodadDefinitions) + " MODI=" + std::to_string(ids.size()));
+    Require(definitions.empty() || (!ids.empty() && !legacyNames), "unsupported embedded WMO name references");
+
+    WmoEmbeddedData result;
+    for (std::size_t offset = 0; offset < sets.size(); offset += 32)
+    {
+        std::uint32_t start = U32(sets, offset + 20), count = U32(sets, offset + 24);
+        Require(std::uint64_t(start) + count <= actualCount, "WMO doodad set outside actual definitions");
+        result.Sets.emplace_back(start, count);
+    }
+    for (std::size_t offset = 0; offset < definitions.size(); offset += 40)
+    {
+        auto encoded = U32(definitions, offset);
+        auto index = encoded & 0xFFFFFF;
+        Require(index < ids.size() / 4, "WMO doodad name index outside MODI");
+        WmoEmbeddedDefinition item{U32(ids, index * 4), static_cast<std::uint8_t>(encoded >> 24),
+            {F32(definitions, offset + 4), F32(definitions, offset + 8), F32(definitions, offset + 12)},
+            {F32(definitions, offset + 16), F32(definitions, offset + 20),
+                F32(definitions, offset + 24), F32(definitions, offset + 28)},
+            F32(definitions, offset + 32), U32(definitions, offset + 36)};
+        double norm = 0;
+        for (float component : item.Rotation)
+            norm += double(component) * component;
+        Require(item.Scale > 0 && std::abs(norm - 1.0) < 0.01, "invalid WMO doodad transform");
+        result.Definitions.push_back(item);
+    }
+    return result;
+}
+
+std::vector<std::uint16_t> SelectWmoDoodads(WmoEmbeddedData const& data, std::uint16_t set,
+    std::span<std::uint16_t const> references)
+{
+    Require(set < data.Sets.size(), "WMO doodad set index outside MODS");
+    auto contains = [&](std::uint16_t index, std::size_t setIndex)
+    {
+        auto [start, count] = data.Sets[setIndex];
+        return index >= start && index < std::uint64_t(start) + count;
+    };
+    std::vector<bool> seen(data.Definitions.size());
+    std::vector<std::uint16_t> result;
+    for (auto index : references)
+    {
+        Require(index < data.Definitions.size(), "WMO group doodad index outside MODD");
+        if ((contains(index, 0) || contains(index, set)) && !seen[index])
+        {
+            seen[index] = true;
+            result.push_back(index);
+        }
+    }
+    std::sort(result.begin(), result.end());
+    return result;
+}
+
 static CollisionGeometry ReadWmoGroupImpl(Bytes data, WmoGroupInventory* inventory,
     std::vector<std::uint8_t>* rawGroup, std::uint32_t liquidType = 0)
 {
@@ -776,6 +855,8 @@ static CollisionGeometry ReadWmoGroupImpl(Bytes data, WmoGroupInventory* invento
         inventory->HasWideIndices = !indices32.empty();
         inventory->HasWideMaterials = wide;
         inventory->DoodadReferences = static_cast<std::uint32_t>(doodads.size() / 2);
+        for (std::size_t offset = 0; offset < doodads.size(); offset += 2)
+            inventory->DoodadIndices.push_back(U16(doodads, offset));
         inventory->BspNodes = static_cast<std::uint32_t>(bspNodes.size() / 16);
         for (std::size_t offset = 0; offset < faces.size(); offset += materialStride)
         {
