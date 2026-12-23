@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.16)
+project(forever_casc_probe LANGUAGES C CXX)
+
+include(FetchContent)
+# Independent, opt-in tool. The existing AzerothCore build does not fetch CascLib.
+set(CASC_BUILD_SHARED_LIB OFF CACHE BOOL "" FORCE)
+set(CASC_BUILD_STATIC_LIB ON CACHE BOOL "" FORCE)
+set(CASC_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(CASC_UNICODE OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(casclib
+  GIT_REPOSITORY https://github.com/ladislav-zezula/CascLib.git
+  GIT_TAG 52f2edcfad3bf8ba5d88154ae6a1b79348fbe779
+)
+FetchContent_MakeAvailable(casclib)
+
+add_executable(forever_casc_probe main.cpp)
+target_compile_features(forever_casc_probe PRIVATE cxx_std_20)
+target_link_libraries(forever_casc_probe PRIVATE casc_static)

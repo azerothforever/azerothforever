@@ -1,0 +1,34 @@
+# WoW Forever client data adapter
+
+Target: WoW Forever 1.60.1.71619, product `wowf`, CN zhCN.
+This tool is a first-stage data check, **not a compatible worldserver**.
+
+## Client preflight (read-only)
+
+```powershell
+python tools/forever-casc/preflight.py "C:\wow\World of Warcraft"
+python -m unittest discover -s tools/forever-casc -p "test_*.py"
+```
+
+It verifies the active build, executable presence, local CASC build/CDN config hashes,
+and archive/index presence. It does not report credentials or validate gameplay protocol.
+
+## Opt-in CASC probe
+
+Build only the independent tool, not AzerothCore:
+
+```powershell
+cmake -S tools/forever-casc -B build-forever-casc
+cmake --build build-forever-casc --config Release
+.\build-forever-casc\Release\forever_casc_probe.exe "C:\wow\World of Warcraft" 1349477
+```
+
+The probe uses [CascLib](https://github.com/ladislav-zezula/CascLib) (MIT, Ladislav Zezula),
+pinned to `52f2edcfad3bf8ba5d88154ae6a1b79348fbe779`, and opens only local
+storage. FileDataID 1349477 identifies Map.db2 in the reference core.
+It reports the actual CASC build, file size, and WDC magic. No asset extraction,
+server compatibility claim, client modification or authentication bypass is performed.
+
+Reference: [ForeverCore 71542 acceptance](https://github.com/Karrz1/ForeverCore/commit/f065b0df797349ac82314c88b3902a3be3a6dd1e);
+[DB2 metadata](https://github.com/Karrz1/ForeverCore/blob/719197e82751d95831b72f6cc01f2d2ee14f907c/src/server/game/DataStores/DB2Metadata.h).
+Build 71619 must be independently verified for DB2 layouts and network packet formats.
