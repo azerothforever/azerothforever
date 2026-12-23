@@ -45,3 +45,5 @@
 - [P1-V7A WMO 液体](P1-WMO-LIQUID.md)：实际 MLIQ 高度、tile flags 与原生装配。
 
 - [P1-V7A WMO 液体实测](verification/P1-WMO-LIQUID.md)：真实 20 高度、12 格液体 flags 原生读回。
+
+- [P1-V7B 内嵌 M2 清点](P1-WMO-DOODADS.md)：MODI/MODD/MODS/MODR 与真实 DoodadSet 交集。
