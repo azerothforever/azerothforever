@@ -75,3 +75,5 @@
 - [P1-V8 完整图块合并](P1-COMPLETE-VMAP-TILE.md)：实际顶层与嵌入 model、唯一实例登记及原生装配验收。
 
 - [P1-V8 完整图块原生装配实测](verification/P1-COMPLETE-VMAP-TILE.md)：4,469 碰撞实例统一登记、230 模型及 311 WMO 组验证。
+
+- [P1-V9A 核心运行时读取与查询](P1-NATIVE-RUNTIME.md)：直接使用 GridTerrainData、原生 VMAP 和实际射线。
