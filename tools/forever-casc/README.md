@@ -43,3 +43,5 @@ Verified on the installed 71619 client: Map.db2 (FileDataID 1349477), 9925 bytes
 Verified terrain: WDT 775971, ADT 778027, 256 cells, 37120 height samples,
 sample surface 83.5309, area 9. See [P1-M verification](../../docs/verification/P1-MAP.md).
 This is raw terrain surface validation, not a worldserver map artifact.
+
+Verified catalog sample IDs: 1353545 (AreaTable), 1305311 (ChrRaces), 1361031 (ChrClasses), 1371380 (LiquidType), 1132538 (LiquidMaterial). See [P1-C](../../docs/verification/P1-CATALOGS.md).

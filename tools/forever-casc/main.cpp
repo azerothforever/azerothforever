@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <vector>
@@ -280,6 +281,12 @@ int main(int argc, char** argv)
                 std::cout << "mapId=" << entry.MapId << " directory=" << entry.Directory
                     << " wdtFileDataId=" << entry.WdtFileDataId << '\n';
             }
+        }
+        else
+        {
+            std::string summary = DescribeCatalog(data, table, fileDataId);
+            if (!summary.empty())
+                std::cout << summary << '\n';
         }
     }
     catch (std::runtime_error const& error)

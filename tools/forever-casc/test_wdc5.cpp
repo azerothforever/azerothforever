@@ -99,7 +99,43 @@ int main()
             prefix.EncryptedSections != 1)
             throw std::runtime_error("partial WDC5 record accounting failed");
 
-        std::cout << "WDC5 fixture, 9 rejection cases and encrypted-tail accounting passed\n";
+        constexpr std::uint32_t inlineOffset = 204 + 40 + 43 * 4 + 43 * 24;
+        Bytes inlineData(inlineOffset + 1, 0);
+        Put(inlineData, 0, 0x35434457);
+        Put(inlineData, 4, 5);
+        Put(inlineData, 136, 1);
+        Put(inlineData, 140, 43);
+        Put(inlineData, 144, 1);
+        Put(inlineData, 156, 0xAFC9B0C2);
+        Put(inlineData, 160, 7);
+        Put(inlineData, 164, 7);
+        Put(inlineData, 172, 29U << 16);
+        Put(inlineData, 176, 43);
+        Put(inlineData, 188, 43 * 24);
+        Put(inlineData, 200, 1);
+        Put(inlineData, 212, inlineOffset);
+        Put(inlineData, 216, 1);
+        Put(inlineData, 204 + 40 + 43 * 4 + 29 * 24, 8U << 16);
+        inlineData.back() = 7;
+        Wdc5Table inlineTable = ReadWdc5(inlineData);
+        if (inlineTable.RecordIds != std::vector<std::uint32_t>{7})
+            throw std::runtime_error("inline ID fixture did not decode");
+
+        bool rejected = false;
+        Put(inlineData, 156, 0);
+        try
+        {
+            ReadWdc5(inlineData);
+        }
+        catch (std::runtime_error const&)
+        {
+            rejected = true;
+        }
+
+        if (!rejected)
+            throw std::runtime_error("unknown inline ID layout accepted");
+
+        std::cout << "WDC5 fixture, rejection cases, encrypted-tail and inline ID accounting passed\n";
         return 0;
     }
     catch (std::exception const& err)

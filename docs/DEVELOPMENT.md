@@ -257,7 +257,8 @@ Validate the authenticated account and response layout.
 - [x] 独立 CASC 探针编译通过，已读取真实 Map.db2 文件头和大小（WDC5，9,925 字节），正负向检查通过。
 - [x] P1-A/B：验证真实 Map.db2 WDC5 布局，解析 75 条可读记录并定位地图 0/1 的 WDT；6 条加密记录未读取。
 - [x] P1-M：实际 WDT→ADT 根文件、256 MCNK、37,120 高度点与出生点 83.5309 地形高度核验。
-- [ ] P1 后续：AreaTable、种族/职业数据、地图产物、液体、WMO/M2 碰撞与寻路适配。
+- [x] P1-C：AreaTable 1375/1421、ChrRaces 58/58、ChrClasses 9/9、LiquidType 57/57、LiquidMaterial 4+1 条校验，区域/种族/职业/液体样本关联核验。
+- [ ] P1 后续：地图产物、液体、WMO/M2 碰撞与寻路适配及必要角色创建数据。
 - [ ] 按 P0-P5 进行后续实现，逐项更新验收记录。
 
 首期工作尚未支持目标客户端登录或进入世界；必须达到 P4 验收后方可称为初步兼容。

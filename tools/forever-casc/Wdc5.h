@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 struct Wdc5Column
@@ -52,9 +53,10 @@ struct Wdc5Table
     std::vector<Wdc5Column> Columns;
     std::vector<Wdc5Section> Sections;
     std::vector<std::uint32_t> RecordIds;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> RecordCopies;
 };
 
-// Parses a non-sparse, unencrypted WDC5 table with an external ID table.
+// Parses non-sparse WDC5 with external IDs or a verified inline ID layout.
 // Throws std::runtime_error on unsupported or inconsistent input.
 Wdc5Table ReadWdc5(std::span<std::uint8_t const> data);
 
@@ -71,3 +73,6 @@ struct Wdc5MapReference
 
 // Only the verified Map.db2 layout (0xD43AFAC3) is accepted.
 Wdc5MapReference ReadMapReference(std::span<std::uint8_t const> data, Wdc5Table const& table, std::uint32_t mapId);
+
+// Diagnostic sample for explicitly verified 71619 catalogs.
+std::string DescribeCatalog(std::span<std::uint8_t const> data, Wdc5Table const& table, std::uint32_t fileDataId);

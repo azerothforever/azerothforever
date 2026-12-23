@@ -24,3 +24,5 @@
 ## 验收
 
 构建、运行现有 WDC5/terrain 单元测试。添加已验证 inline ID 正负 fixture，验证实际 ChrClasses 表能够解析 ID、记录数和 class token；AreaTable/ChrRaces/LiquidType 的指定记录真实可读。保留加密记录部分状态，未读取的记录不视为无效或不存在。
+
+验收结果：[P1-C 真实目录表验证](verification/P1-CATALOGS.md)。ChrClasses 9 条真实内联 ID 已通过，其余表与地图回归结果记录在验证文档。

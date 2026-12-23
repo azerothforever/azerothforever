@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstddef>
+#include <sstream>
 #include <stdexcept>
 #include <unordered_set>
 #include <utility>
@@ -17,6 +18,8 @@ using Bytes = std::span<std::uint8_t const>;
 constexpr std::size_t HeaderSize = 204;
 constexpr std::size_t SectionSize = 40;
 constexpr std::size_t ColumnSize = 24;
+
+std::uint32_t ReadBits(Bytes record, std::uint64_t offset, std::uint32_t width);
 
 void Require(bool condition, char const* reason)
 {
@@ -73,6 +76,7 @@ static Wdc5Table ReadWdc5Impl(Bytes data, std::size_t fileSize, bool allowEncryp
     std::uint32_t const minId = U32(header, 160);
     std::uint32_t const maxId = U32(header, 164);
     table.Flags = U16(header, 172);
+    std::uint16_t const indexField = U16(header, 174);
     table.TotalFieldCount = U32(header, 176);
     table.PackedOffset = U32(header, 180);
     std::uint32_t const parentCount = U32(header, 184);
@@ -80,6 +84,7 @@ static Wdc5Table ReadWdc5Impl(Bytes data, std::size_t fileSize, bool allowEncryp
     std::uint32_t const commonBytes = U32(header, 192);
     std::uint32_t const palletBytes = U32(header, 196);
     std::uint32_t const sectionCount = U32(header, 200);
+    bool const inlineClassId = table.LayoutHash == 0xAFC9B0C2 && table.FieldCount == 43 && indexField == 29;
 
     Require((table.Flags & 1) == 0, "sparse WDC5 records are not supported");
     Require(table.RecordSize && table.RecordCount && sectionCount, "empty WDC5 layout is not supported");
@@ -165,7 +170,8 @@ static Wdc5Table ReadWdc5Impl(Bytes data, std::size_t fileSize, bool allowEncryp
             U32(sectionHeaders, offset + 28), U32(sectionHeaders, offset + 36), Read(sectionHeaders, offset, 8) != 0 };
         Require(U32(sectionHeaders, offset + 32) == 0, "WDC5 sparse catalog is not supported");
         Require(section.Offset >= pos, "overlapping WDC5 section");
-        Require(section.IdBytes == std::uint64_t(section.RecordCount) * 4, "WDC5 ID count does not match record count");
+        Require(inlineClassId ? section.IdBytes == 0 : section.IdBytes == std::uint64_t(section.RecordCount) * 4,
+            "WDC5 ID mode does not match a verified record layout");
 
         std::uint64_t recordBytes = std::uint64_t(section.RecordCount) * table.RecordSize;
         Require(section.Offset <= fileSize && recordBytes <= fileSize - section.Offset,
@@ -188,7 +194,7 @@ static Wdc5Table ReadWdc5Impl(Bytes data, std::size_t fileSize, bool allowEncryp
             continue;
         }
 
-        Take(data, pos, recordBytes);
+        Bytes rawRecords = Take(data, pos, recordBytes);
         Take(data, pos, section.StringBytes);
         Bytes sectionIds = Take(data, pos, section.IdBytes);
         Bytes copyTable = Take(data, pos, std::uint64_t(section.CopyCount) * 8);
@@ -203,9 +209,32 @@ static Wdc5Table ReadWdc5Impl(Bytes data, std::size_t fileSize, bool allowEncryp
                 Require(U32(relations, relation + 4) < section.RecordCount, "relationship points outside WDC5 records");
         }
 
-        for (std::size_t idOffset = 0; idOffset < sectionIds.size(); idOffset += 4)
+        for (std::size_t recordIndex = 0; recordIndex < section.RecordCount; ++recordIndex)
         {
-            std::uint32_t id = U32(sectionIds, idOffset);
+            std::uint32_t id = 0;
+            if (inlineClassId)
+            {
+                Wdc5Column const& column = table.Columns.at(indexField);
+                Bytes record = Slice(rawRecords, recordIndex * table.RecordSize, table.RecordSize);
+                if (column.Compression == 0)
+                {
+                    Require(column.BitSize == 8 && column.BitOffset % 8 == 0, "invalid inline class ID field");
+                    id = static_cast<std::uint32_t>(Read(record, column.BitOffset / 8, 1));
+                }
+                else
+                {
+                    Require(column.Compression == 1 || column.Compression == 5,
+                        "unsupported inline class ID compression");
+                    Require(column.Parameters[1] > 0 && column.Parameters[1] <= 8, "invalid inline class ID width");
+                    id = ReadBits(record, std::uint64_t(table.PackedOffset) * 8 + column.Parameters[0],
+                        column.Parameters[1]);
+                    if (column.Compression == 5)
+                        Require(id < (1U << (column.Parameters[1] - 1)), "negative inline class ID");
+                }
+            }
+            else
+                id = U32(sectionIds, recordIndex * 4);
+
             Require(id >= minId && id <= maxId && ids.insert(id).second, "invalid or duplicate WDC5 record ID");
             table.RecordIds.push_back(id);
         }
@@ -225,6 +254,7 @@ static Wdc5Table ReadWdc5Impl(Bytes data, std::size_t fileSize, bool allowEncryp
     Require(pos == fileSize, "unexpected trailing WDC5 bytes");
     Require(!ids.empty(), "no readable WDC5 record IDs");
     table.CopyCount = static_cast<std::uint32_t>(copies.size());
+    table.RecordCopies = std::move(copies);
     auto [minimum, maximum] = std::minmax_element(ids.begin(), ids.end());
     table.MinId = *minimum;
     table.MaxId = *maximum;
@@ -256,13 +286,14 @@ std::uint32_t ReadBits(Bytes record, std::uint64_t offset, std::uint32_t width)
     return result;
 }
 
-std::uint32_t ReadScalar32(Bytes data, Bytes record, Wdc5Table const& table, std::size_t field, std::uint32_t id)
+std::uint32_t ReadScalar32(Bytes data, Bytes record, Wdc5Table const& table, std::size_t field,
+    std::uint32_t id, std::size_t width = 4)
 {
     Wdc5Column const& column = table.Columns.at(field);
     if (column.Compression == 0)
     {
-        Require(column.BitOffset % 8 == 0 && column.BitSize >= 32, "invalid direct WDC5 scalar");
-        return U32(record, column.BitOffset / 8);
+        Require(width <= 4 && column.BitOffset % 8 == 0 && column.BitSize >= width * 8, "invalid direct WDC5 scalar");
+        return static_cast<std::uint32_t>(Read(record, column.BitOffset / 8, width));
     }
 
     if (column.Compression == 2)
@@ -298,15 +329,20 @@ std::uint32_t ReadScalar32(Bytes data, Bytes record, Wdc5Table const& table, std
 }
 }
 
-Wdc5MapReference ReadMapReference(Bytes data, Wdc5Table const& table, std::uint32_t mapId)
+namespace
 {
-    Require(table.LayoutHash == 0xD43AFAC3 && table.FieldCount == 26 && table.Columns.size() == 26,
-        "unverified Map.db2 layout");
-    auto found = std::find(table.RecordIds.begin(), table.RecordIds.end(), mapId);
-    Require(found != table.RecordIds.end(), "requested map not in readable WDC5 records");
+struct RecordView
+{
+    std::uint32_t Index;
+    Bytes Record;
+};
+
+RecordView FindRecord(Bytes data, Wdc5Table const& table, std::uint32_t id)
+{
+    auto found = std::find(table.RecordIds.begin(), table.RecordIds.end(), id);
+    Require(found != table.RecordIds.end(), "requested record not in readable WDC5 records");
     std::uint32_t index = static_cast<std::uint32_t>(found - table.RecordIds.begin());
     std::uint32_t priorRecords = 0;
-    Bytes record;
     for (Wdc5Section const& section : table.Sections)
     {
         if (section.Encrypted)
@@ -315,45 +351,97 @@ Wdc5MapReference ReadMapReference(Bytes data, Wdc5Table const& table, std::uint3
         if (index - priorRecords < section.RecordCount)
         {
             std::size_t offset = section.Offset + std::size_t(index - priorRecords) * table.RecordSize;
-            record = Slice(data, offset, table.RecordSize);
-            break;
+            return {index, Slice(data, offset, table.RecordSize)};
         }
 
         priorRecords += section.RecordCount;
     }
 
-    Require(!record.empty(), "map record is unavailable");
-    Wdc5Column const& directory = table.Columns[0];
-    Require(directory.Compression == 0 && directory.BitOffset % 8 == 0,
-        "unsupported Map Directory offset representation");
-    std::uint32_t relative = ReadScalar32(data, record, table, 0, mapId);
-    Require(relative != 0, "Map Directory is empty");
+    throw std::runtime_error("record is unavailable");
+}
 
-    // WDC5 string offsets are relative to the field in the concatenated record/string address space.
+std::string ReadString(Bytes data, Wdc5Table const& table, RecordView view, std::size_t field, std::uint32_t id)
+{
+    Wdc5Column const& column = table.Columns.at(field);
+    Require(column.Compression == 0 && column.BitOffset % 8 == 0, "unsupported string offset representation");
+    std::uint32_t relative = ReadScalar32(data, view.Record, table, field, id);
+    Require(relative != 0, "requested string is empty");
+
     std::uint64_t const stringStart = std::uint64_t(table.RecordCount) * table.RecordSize;
-    std::uint64_t const target = std::uint64_t(index) * table.RecordSize + directory.BitOffset / 8 + relative;
-    Require(target >= stringStart && target < stringStart + table.StringBytes,
-        "Map Directory offset outside string table");
+    std::uint64_t const target = std::uint64_t(view.Index) * table.RecordSize + column.BitOffset / 8 + relative;
+    Require(target >= stringStart && target < stringStart + table.StringBytes, "string offset outside table");
     std::uint64_t localString = target - stringStart;
-    std::string name;
     for (Wdc5Section const& section : table.Sections)
     {
         if (localString < section.StringBytes)
         {
-            Require(!section.Encrypted, "Map Directory points to encrypted strings");
+            Require(!section.Encrypted, "string points to encrypted section");
             std::size_t start = section.Offset + std::size_t(section.RecordCount) * table.RecordSize;
             Bytes strings = Slice(data, start, section.StringBytes);
             auto first = strings.begin() + static_cast<std::size_t>(localString);
             auto last = std::find(first, strings.end(), 0);
-            Require(last != strings.end() && first != last, "Map Directory is unterminated or empty");
-            name.assign(first, last);
-            break;
+            Require(last != strings.end() && first != last, "unterminated or empty WDC5 string");
+            return std::string(first, last);
         }
 
         localString -= section.StringBytes;
     }
 
-    Require(!name.empty(), "Map Directory not readable");
-    std::int32_t wdt = std::bit_cast<std::int32_t>(ReadScalar32(data, record, table, 21, mapId));
-    return { mapId, std::move(name), wdt };
+    throw std::runtime_error("WDC5 string not readable");
+}
+}
+
+Wdc5MapReference ReadMapReference(Bytes data, Wdc5Table const& table, std::uint32_t mapId)
+{
+    Require(table.LayoutHash == 0xD43AFAC3 && table.FieldCount == 26 && table.Columns.size() == 26,
+        "unverified Map.db2 layout");
+    RecordView record = FindRecord(data, table, mapId);
+    std::string directory = ReadString(data, table, record, 0, mapId);
+    std::int32_t wdt = std::bit_cast<std::int32_t>(ReadScalar32(data, record.Record, table, 21, mapId));
+    return { mapId, std::move(directory), wdt };
+}
+
+std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fileDataId)
+{
+    std::ostringstream out;
+    if (fileDataId == 1353545)
+    {
+        Require(table.LayoutHash == 0x9995B797 && table.FieldCount == 24, "unverified AreaTable layout");
+        RecordView record = FindRecord(data, table, 9);
+        out << "areaId=9 name=" << ReadString(data, table, record, 1, 9)
+            << " continentId=" << ReadScalar32(data, record.Record, table, 2, 9, 2)
+            << " parentAreaId=" << ReadScalar32(data, record.Record, table, 3, 9, 2);
+    }
+    else if (fileDataId == 1305311)
+    {
+        Require(table.LayoutHash == 0x4F44C796 && table.FieldCount == 51, "unverified ChrRaces layout");
+        RecordView record = FindRecord(data, table, 1);
+        out << "raceId=1 clientFile=" << ReadString(data, table, record, 1, 1);
+    }
+    else if (fileDataId == 1361031)
+    {
+        Require(table.LayoutHash == 0xAFC9B0C2 && table.FieldCount == 43, "unverified ChrClasses layout");
+        RecordView record = FindRecord(data, table, 1);
+        out << "classId=1 clientFile=" << ReadString(data, table, record, 1, 1);
+    }
+    else if (fileDataId == 1371380)
+    {
+        Require(table.LayoutHash == 0xD1ECEEC9 && table.FieldCount == 21, "unverified LiquidType layout");
+        RecordView record = FindRecord(data, table, 1);
+        out << "liquidTypeId=1 name=" << ReadString(data, table, record, 0, 1)
+            << " soundBank=" << ReadScalar32(data, record.Record, table, 3, 1, 1)
+            << " materialId=" << ReadScalar32(data, record.Record, table, 14, 1, 1);
+    }
+    else if (fileDataId == 1132538)
+    {
+        Require(table.LayoutHash == 0x98E5D7AA && table.FieldCount == 2, "unverified LiquidMaterial layout");
+        out << "materialIds=";
+        for (std::uint32_t id : table.RecordIds)
+            out << id << ' ';
+
+        for (auto const& [id, source] : table.RecordCopies)
+            out << id << "(copy:" << source << ") ";
+    }
+
+    return out.str();
 }
