@@ -18,3 +18,13 @@
 在样本布局验证后，才能按现有 vmap4_extractor/assembler 使用的几何坐标、实例变换、尺度、group/collision flags、模型唯一 ID 和序列化格式迁移完整提取。对碰撞有影响的 WMO doodad set、父子 group 和全局 WMO 单独证据验证。再通过实际地图查询和寻路测试验收，不使用空模型或占位输出绕过检测。
 
 真实样本已验证，见 [P1-V 验证记录](verification/P1-VMAP.md)。
+
+## P1-V2：首个隔离 M2 raw VMAP 模型产物
+
+样本 M2 FileDataID 7549691（0x007332FB）已经读取真实 collision vertices 30、triangle 48。按当前项目 [旧 M2 raw writer](../src/tools/vmap4_extractor/model.cpp) 和 [TileAssembler raw reader](../src/common/Collision/Maps/TileAssembler.cpp) 生成一个 raw VMAP 模型样本。不能直接复用参考项目不同 VMAP 版本的产物。
+
+格式：8 字节 RAW_VMAP_MAGIC（VMAP048\0）、顶点计数、组数 1、root/group/flags=0、bbox padding 与 liquid flags=0、GRP（单分支及 index count）、INDX（uint16 三角索引，沿用当前 writer 的 winding swap）、VERT（实际有限 float XYZ 顶点）。旧 writer 的两次坐标变换在原始模型顶点上抵消，因此输出原始 vertex 坐标、交换每组三角索引的后两项，实例变换另行验证。
+
+仅写入验证目录内新文件 `build-forever-casc/verification/models/FILE007332FB.xxx`，不覆盖现有文件、不提交模型资产。随后独立读取 raw magic/section size/count/winding/index bounds/finite vertices；此结果仅证明 raw 模型布局，不证明 TileAssembler 或世界服已加载模型，更不是完整 vmtree/vmtile。后续验证真实 assembler 与实例位置。
+
+P1-V2 实测生成 VMAP048 raw 模型 744 字节，独立读回 1 group、30 顶点、48 三角形、最大索引 29 通过。未运行 native assembler。

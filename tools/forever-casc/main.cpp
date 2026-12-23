@@ -17,6 +17,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -110,8 +111,28 @@ std::vector<std::uint8_t> ReadTerrainFile(HANDLE storage, std::uint32_t fileData
     return data;
 }
 
-void ProbeCollision(HANDLE storage, WdtTile const& tile)
+void WriteVerificationArtifact(std::filesystem::path const& output, std::span<std::uint8_t const> bytes,
+    std::string_view extension)
 {
+    std::filesystem::path base = std::filesystem::canonical("build-forever-casc/verification");
+    std::filesystem::path parent = std::filesystem::canonical(output.parent_path());
+    std::filesystem::path relative = std::filesystem::relative(parent, base);
+    if (relative.empty() || *relative.begin() == ".." || output.extension().string() != extension ||
+        std::filesystem::exists(std::filesystem::symlink_status(output)))
+        throw std::runtime_error("artifact output must be new and inside the verification directory");
+
+    std::ofstream stream(output, std::ios::binary);
+    if (!stream.write(reinterpret_cast<char const*>(bytes.data()), static_cast<std::streamsize>(bytes.size())))
+        throw std::runtime_error("unable to write verification artifact");
+
+    stream.close();
+    if (!stream)
+        throw std::runtime_error("unable to finalize verification artifact");
+}
+
+void ProbeCollision(HANDLE storage, WdtTile const& tile, std::filesystem::path const& output)
+{
+    bool exported = false;
     for (std::uint32_t objId : {tile.Obj0Adt, tile.Obj1Adt})
     {
         if (!objId)
@@ -130,13 +151,28 @@ void ProbeCollision(HANDLE storage, WdtTile const& tile)
 
             try
             {
-                CollisionGeometry model = ReadM2Collision(ReadTerrainFile(storage, id));
+                std::vector<std::uint8_t> modelData = ReadTerrainFile(storage, id);
+                CollisionGeometry model = ReadM2Collision(modelData);
                 if (model.Triangles == 0)
                     continue;
 
                 std::cout << "m2_file=" << id << " collision_vertices=" << model.Vertices
                     << " collision_triangles=" << model.Triangles << '\n';
                 foundM2 = true;
+                if (!output.empty() && !exported)
+                {
+                    std::ostringstream name;
+                    name << "FILE" << std::hex << std::uppercase << std::setw(8) << std::setfill('0') << id << ".xxx";
+                    if (output.filename().string() != name.str())
+                        throw std::runtime_error("M2 output filename must match the actual FileDataID");
+
+                    std::vector<std::uint8_t> artifact = SerializeRawM2(modelData);
+                    WriteVerificationArtifact(output, artifact, ".xxx");
+                    std::cout << "m2_raw_artifact=" << output.string() << " bytes=" << artifact.size()
+                        << " magic=VMAP048 experimental=true\n";
+                    exported = true;
+                }
+
                 break;
             }
             catch (std::runtime_error const& error)
@@ -188,6 +224,9 @@ void ProbeCollision(HANDLE storage, WdtTile const& tile)
         std::cout << "collision_sample_m2=" << foundM2 << " collision_sample_wmo=" << foundWmo
             << " complete_vmap=false\n";
     }
+
+    if (!output.empty() && !exported)
+        throw std::runtime_error("no raw M2 model artifact was generated");
 }
 
 bool ParseUint(std::string_view text, std::uint32_t& value)
@@ -260,15 +299,21 @@ int main(int argc, char** argv)
     }
 
     std::filesystem::path output;
+    std::filesystem::path modelOutput;
     if (argc == 10)
     {
-        if (std::string_view(argv[8]) != "--map-output")
+        if (std::string_view(argv[8]) == "--map-output")
+            output = argv[9];
+        else if (std::string_view(argv[8]) == "--m2-output")
         {
-            std::cerr << "Expected --map-output after sample coordinates.\n";
+            collisionProbe = true;
+            modelOutput = argv[9];
+        }
+        else
+        {
+            std::cerr << "Expected --map-output or --m2-output after sample coordinates.\n";
             return 2;
         }
-
-        output = argv[9];
     }
 
     CASC_OPEN_STORAGE_ARGS args{};
@@ -418,23 +463,8 @@ int main(int argc, char** argv)
                     << " maxVertexHeight=" << liquid.MaxLiquidVertex << '\n';
                 if (grid)
                 {
-                    std::filesystem::path base = std::filesystem::canonical("build-forever-casc/verification");
-                    std::filesystem::path parent = std::filesystem::canonical(output.parent_path());
-                    std::filesystem::path relative = std::filesystem::relative(parent, base);
-                    if (relative.empty() || *relative.begin() == ".." || output.extension() != ".map" ||
-                        std::filesystem::exists(std::filesystem::symlink_status(output)))
-                        throw std::runtime_error("map output must be a new .map inside the verification directory");
-
                     auto bytes = SerializeLegacyMap(*grid, TargetBuild);
-                    std::ofstream stream(output, std::ios::binary);
-                    if (!stream.write(reinterpret_cast<char const*>(bytes.data()),
-                            static_cast<std::streamsize>(bytes.size())))
-                        throw std::runtime_error("unable to write legacy map verification artifact");
-
-                    stream.close();
-                    if (!stream)
-                        throw std::runtime_error("unable to finalize legacy map verification artifact");
-
+                    WriteVerificationArtifact(output, bytes, ".map");
                     std::cout << "map_artifact=" << output.string() << " bytes=" << bytes.size()
                         << " format_version=9 experimental=true\n";
                 }
@@ -443,7 +473,7 @@ int main(int argc, char** argv)
                 throw std::runtime_error("map export not yet validated for dry tiles");
 
             if (collisionProbe)
-                ProbeCollision(storage.get(), tile);
+                ProbeCollision(storage.get(), tile, modelOutput);
 
         }
         else if (fileDataId == 1349477)

@@ -197,6 +197,11 @@ int main()
         if (m2.Vertices != 3 || m2.Triangles != 1)
             throw std::runtime_error("incorrect M2 fixture");
 
+        Bytes raw = SerializeRawM2(model);
+        if (raw.size() != 138 || raw[0] != 'V' || raw[1] != 'M' || raw[2] != 'A' ||
+            raw[3] != 'P' || raw[4] != '0' || raw[5] != '4' || raw[6] != '8' || raw[7] != 0)
+            throw std::runtime_error("incorrect raw VMAP M2 fixture");
+
         Reject([&]() { Bytes bad = model; bad[244] = 3; ReadM2Collision(bad); });
 
         Bytes wmo;

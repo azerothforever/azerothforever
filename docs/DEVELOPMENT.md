@@ -259,7 +259,7 @@ Validate the authenticated account and response layout.
 - [x] P1-M：实际 WDT→ADT 根文件、256 MCNK、37,120 高度点与出生点 83.5309 地形高度核验。
 - [x] P1-C：AreaTable 1375/1421、ChrRaces 58/58、ChrClasses 9/9、LiquidType 57/57、LiquidMaterial 4+1 条校验，区域/种族/职业/液体样本关联核验。
 - [x] P1-M2：真实 LVF0 水域、可无损 holes、MAPS v9 隔离产物 200,540 字节生成，并独立读回高度/区域/水域/洞穴。
-- [x] P1-V：真实 ADT FileDataID、M2 碰撞网格与 WMO group/BSP 样本核验。
+- [x] P1-V：真实 ADT FileDataID、M2 碰撞网格与 WMO group/BSP 样本核验；VMAP048 raw M2 实际产物生成、独立格式读回。
 - [ ] P1 后续：现代运行时数据接入、GridTerrainData 实际加载、VMAP/MMAP 产物及必要角色创建数据。
 - [ ] 按 P0-P5 进行后续实现，逐项更新验收记录。
 

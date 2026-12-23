@@ -15,3 +15,8 @@
 两项 CTest 通过，包括模型放置、M2/WMO 合成 fixture 与坏几何拒绝检查。
 
 只核验实际几何与引用边界，未认定全部模型与组已兼容，未生成 vmaps/mmaps，也未进行世界服模型碰撞测试。
+
+## Raw M2 记录
+
+实际小样本模型 7549691 生成 `build-forever-casc/verification/models/FILE007332FB.xxx`：
+VMAP048 744 字节、1 group、30 collision vertices、48 triangles。独立 `verify_vmap_model.py` 读回验证 magic、区段长度、分支计数、索引范围（最大 29）及有限顶点。该文件位于 Git 忽略目录，未安装。两项回归 CTest 通过。下一步使用真实 core TileAssembler 验证输出，不能把 raw 文件单独视作 vmap。

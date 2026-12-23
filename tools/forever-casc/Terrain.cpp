@@ -710,3 +710,45 @@ CollisionGeometry ReadWmoGroup(Bytes data)
 
     return {vertexCount, triangles, static_cast<std::uint32_t>(bsp.size() / 2)};
 }
+
+std::vector<std::uint8_t> SerializeRawM2(Bytes data)
+{
+    CollisionGeometry geometry = ReadM2Collision(data);
+    Require(geometry.Triangles != 0 && geometry.Vertices != 0, "M2 has no collision model");
+    if (HasTag(data, "MD21"))
+        data = CheckedSlice(data, 8, U32(data, 4));
+
+    std::uint32_t indexCount = geometry.Triangles * 3;
+    Bytes indices = CheckedSlice(data, U32(data, 220), std::uint64_t(indexCount) * 2);
+    Bytes vertices = CheckedSlice(data, U32(data, 228), std::uint64_t(geometry.Vertices) * 12);
+
+    std::vector<std::uint8_t> bytes;
+    FourCC(bytes, std::string_view("VMAP048\0", 8));
+    Append32(bytes, geometry.Vertices);
+    Append32(bytes, 1);
+    for (unsigned field = 0; field < 10; ++field)
+        Append32(bytes, 0); // root, flags, group, zero M2 bounding box, liquid flags
+
+    FourCC(bytes, "GRP ");
+    Append32(bytes, 8);
+    Append32(bytes, 1);
+    Append32(bytes, indexCount);
+    FourCC(bytes, "INDX");
+    Append32(bytes, static_cast<std::uint32_t>(4 + indices.size()));
+    Append32(bytes, indexCount);
+    // Original extractor writes reversed triangle winding and the original vertex coordinate frame.
+    for (std::size_t offset = 0; offset < indices.size(); offset += 6)
+    {
+        Append16(bytes, U16(indices, offset));
+        Append16(bytes, U16(indices, offset + 4));
+        Append16(bytes, U16(indices, offset + 2));
+    }
+
+    FourCC(bytes, "VERT");
+    Append32(bytes, static_cast<std::uint32_t>(4 + vertices.size()));
+    Append32(bytes, geometry.Vertices);
+    for (std::size_t offset = 0; offset < vertices.size(); offset += 4)
+        AppendFloat(bytes, F32(vertices, offset));
+
+    return bytes;
+}

@@ -54,3 +54,5 @@ python tools/forever-casc/verify_map.py build-forever-casc/verification/maps/000
 The output directory must already exist; the file must not exist. See [verification](../../docs/verification/P1-LIQUID-MAPS.md).
 
 Use `--collision-probe` after world coordinates to inspect bounded M2/WMO samples referenced by obj0/obj1. See [P1-V](../../docs/verification/P1-VMAP.md).
+
+For a verified M2 sample, `--m2-output build-forever-casc/verification/models/FILE007332FB.xxx` writes a new raw VMAP048 file. Inspect with `python tools/forever-casc/verify_vmap_model.py <file>`. This is not an assembled vmap.

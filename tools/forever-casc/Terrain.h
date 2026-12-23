@@ -118,3 +118,5 @@ ObjectReferences ReadObjectReferences(std::span<std::uint8_t const> data);
 CollisionGeometry ReadM2Collision(std::span<std::uint8_t const> data);
 WmoRootReference ReadWmoRoot(std::span<std::uint8_t const> data);
 CollisionGeometry ReadWmoGroup(std::span<std::uint8_t const> data);
+
+std::vector<std::uint8_t> SerializeRawM2(std::span<std::uint8_t const> data);
