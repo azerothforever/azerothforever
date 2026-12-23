@@ -18,7 +18,7 @@ and archive/index presence. It does not report credentials or validate gameplay 
 Build only the independent tool, not AzerothCore:
 
 ```powershell
-cmake -S tools/forever-casc -B build-forever-casc
+cmake -S tools/forever-casc -B build-forever-casc '-DCMAKE_POLICY_VERSION_MINIMUM=3.5'
 cmake --build build-forever-casc --config Release
 .\build-forever-casc\Release\forever_casc_probe.exe "C:\wow\World of Warcraft" 1349477
 ```
@@ -31,4 +31,4 @@ server compatibility claim, client modification or authentication bypass is perf
 
 Reference: [ForeverCore 71542 acceptance](https://github.com/Karrz1/ForeverCore/commit/f065b0df797349ac82314c88b3902a3be3a6dd1e);
 [DB2 metadata](https://github.com/Karrz1/ForeverCore/blob/719197e82751d95831b72f6cc01f2d2ee14f907c/src/server/game/DataStores/DB2Metadata.h).
-Build 71619 must be independently verified for DB2 layouts and network packet formats.
+Verified on the installed 71619 client: Map.db2 (FileDataID 1349477), 9925 bytes, WDC5 magic. See [P0 verification](../../docs/verification/P0-CASC.md). Full DB2 record/layout parsing and network formats remain unverified.

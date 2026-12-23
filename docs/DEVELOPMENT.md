@@ -24,7 +24,7 @@
 | 基线 | AzerothCore 3.3.5a，C++20，CMake，MySQL |
 | 当前开发工作区 | `C:\code\azerothforever`，main |
 
-读取 manifest 不代表验证协议。未编译独立 C++ CASC 探针，未核实真实 Map.db2 的头部/布局，也未启动现代服务端或连接客户端。
+读取 manifest 不代表验证协议。独立 C++ CASC 探针已编译，并两次从 71619 本地资源读取 Map.db2，实际为 WDC5、9,925 字节。尚未核实完整记录与布局，也未启动现代服务端或连接客户端。
 
 ### 1.2 成功定义和非目标
 
@@ -93,7 +93,7 @@ WoW Forever 1.60.1.71619 / wowf
 4. 首个探针读取 Map.db2（参考 FileDataID 1349477）头部，输出真实 CASC build、FileDataID、文件大小以及 WDC magic。读取成功才进入表布局适配。
 5. 产出文件只写入独立的本地数据目录，记录 build 和工具版本，避免覆盖现有 3.3.5a 数据。
 
-现有探索性工具：`tools/forever-casc/preflight.py` 与独立 `forever_casc_probe`，固定 CascLib 提交。Python 预检已在真实客户端上成功，四项离线单元测试通过；C++ 探针尚未编译、DB2 内容未验证。
+现有探索性工具：`tools/forever-casc/preflight.py` 与独立 `forever_casc_probe`，固定 CascLib 提交。Python 预检已在真实客户端上成功，四项离线单元测试通过；C++ 探针已成功编译并从实际 CASC 读取 Map.db2 文件头（WDC5，9,925 字节，FileDataID 1349477）。两个负向输入检查通过。详见 [P0 验证记录](verification/P0-CASC.md)。完整表布局仍待 P1 验证。
 
 ### 4.2 DB2 / Hotfix：P1
 
@@ -180,7 +180,7 @@ WoW Forever 1.60.1.71619 / wowf
 
 | 阶段 | 交付物 | 必须达成的验收 | 状态 |
 |---|---|---|---|
-| P0 精确客户端定位 | preflight、CASC 读取探针 | 真实 71619；配置哈希验证；本地 Map.db2 可读 | 预检通过；C++ 探针待编译验证 |
+| P0 精确客户端定位 | preflight、CASC 读取探针 | 真实 71619；配置哈希验证；本地 Map.db2 可读 | 通过（真实 CASC / Map.db2 WDC5 文件头） |
 | P1 现代数据层 | DB2 读取与必要映射；单图提取 | 真实 WDC 布局核验；出生图数据加载、地形/碰撞/寻路正确 | 未开始 |
 | P2 登录认证 | 现代登录服务、Realm 查询、会话管理 | 本地测试账号成功认证；异常会话拒绝；客户端显示 realm | 未开始 |
 | P3 世界通信 | framing、codec、opcode、GUID、UpdateFields | 目标 build 世界连接通过；角色列表读取 | 未开始 |
@@ -254,8 +254,8 @@ Validate the authenticated account and response layout.
 - [x] 客户端真实 build 与 CASC 配置哈希核验。
 - [x] 数据预检工具与四项独立测试（本地探索提交 `55ca7ea`）。
 - [x] 制定本文作为项目开发文档。
-- [ ] 明确允许编译独立 CASC 探针并读取真实 Map.db2。
-- [ ] 根据读取结果补充 P1 表布局和地图提取规格。
+- [x] 独立 CASC 探针编译通过，已读取真实 Map.db2 文件头和大小（WDC5，9,925 字节），正负向检查通过。
+- [ ] P1：根据实际 WDC5 格式补充表布局和地图提取规格，独立验证完整记录。
 - [ ] 按 P0-P5 进行后续实现，逐项更新验收记录。
 
 首期工作尚未支持目标客户端登录或进入世界；必须达到 P4 验收后方可称为初步兼容。
