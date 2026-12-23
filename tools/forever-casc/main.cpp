@@ -110,6 +110,86 @@ std::vector<std::uint8_t> ReadTerrainFile(HANDLE storage, std::uint32_t fileData
     return data;
 }
 
+void ProbeCollision(HANDLE storage, WdtTile const& tile)
+{
+    for (std::uint32_t objId : {tile.Obj0Adt, tile.Obj1Adt})
+    {
+        if (!objId)
+            continue;
+
+        ObjectReferences refs = ReadObjectReferences(ReadTerrainFile(storage, objId));
+        std::cout << "objectAdt=" << objId << " m2Placements=" << refs.DoodadCount
+            << " wmoPlacements=" << refs.WmoCount << " uniqueM2=" << refs.M2Ids.size()
+            << " uniqueWmo=" << refs.WmoIds.size() << " legacyNameRefs=" << refs.LegacyNameCount << '\n';
+        bool foundM2 = false;
+        std::size_t checkedM2 = 0;
+        for (auto id : refs.M2Ids)
+        {
+            if (++checkedM2 > 12)
+                break;
+
+            try
+            {
+                CollisionGeometry model = ReadM2Collision(ReadTerrainFile(storage, id));
+                if (model.Triangles == 0)
+                    continue;
+
+                std::cout << "m2_file=" << id << " collision_vertices=" << model.Vertices
+                    << " collision_triangles=" << model.Triangles << '\n';
+                foundM2 = true;
+                break;
+            }
+            catch (std::runtime_error const& error)
+            {
+                std::cout << "m2_sample_unavailable=" << id << " reason=" << error.what() << '\n';
+            }
+        }
+
+        bool foundWmo = false;
+        for (auto id : refs.WmoIds)
+        {
+            try
+            {
+                WmoRootReference root = ReadWmoRoot(ReadTerrainFile(storage, id));
+                std::cout << "wmo_root=" << id << " groups_declared=" << root.Groups
+                    << " group_refs=" << root.GroupIds.size() << '\n';
+                std::size_t checkedGroups = 0;
+                for (auto groupId : root.GroupIds)
+                {
+                    if (++checkedGroups > 4)
+                        break;
+
+                    try
+                    {
+                        CollisionGeometry group = ReadWmoGroup(ReadTerrainFile(storage, groupId));
+                        std::cout << "wmo_group=" << groupId << " vertices=" << group.Vertices
+                            << " triangles=" << group.Triangles << " bsp_refs=" << group.BspReferences << '\n';
+                        if (group.BspReferences)
+                        {
+                            foundWmo = true;
+                            break;
+                        }
+                    }
+                    catch (std::runtime_error const& error)
+                    {
+                        std::cout << "wmo_group_unavailable=" << groupId << " reason=" << error.what() << '\n';
+                    }
+                }
+
+                break; // One root WMO sample per object ADT.
+            }
+            catch (std::runtime_error const& error)
+            {
+                std::cout << "wmo_root_unavailable=" << id << " reason=" << error.what() << '\n';
+                break;
+            }
+        }
+
+        std::cout << "collision_sample_m2=" << foundM2 << " collision_sample_wmo=" << foundWmo
+            << " complete_vmap=false\n";
+    }
+}
+
 bool ParseUint(std::string_view text, std::uint32_t& value)
 {
     auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
@@ -125,7 +205,7 @@ int Fail(char const* message)
 
 int main(int argc, char** argv)
 {
-    if (argc != 3 && argc != 6 && argc != 8 && argc != 10)
+    if (argc != 3 && argc != 6 && argc != 8 && argc != 9 && argc != 10)
     {
         std::cerr << "Usage: forever_casc_probe <client root> <DB2 FileDataID> "
             "[mapId tileX tileY [worldX worldY [--map-output path]]]\n";
@@ -170,6 +250,13 @@ int main(int argc, char** argv)
         point = TerrainSamplePoint{
             static_cast<float>((32.0 - worldX / GridSize - tileY) * 128),
             static_cast<float>((32.0 - worldY / GridSize - tileX) * 128) };
+    }
+
+    bool collisionProbe = argc == 9 && std::string_view(argv[8]) == "--collision-probe";
+    if (argc == 9 && !collisionProbe)
+    {
+        std::cerr << "Expected --collision-probe after sample coordinates.\n";
+        return 2;
     }
 
     std::filesystem::path output;
@@ -354,6 +441,9 @@ int main(int argc, char** argv)
             }
             else if (!output.empty())
                 throw std::runtime_error("map export not yet validated for dry tiles");
+
+            if (collisionProbe)
+                ProbeCollision(storage.get(), tile);
 
         }
         else if (fileDataId == 1349477)

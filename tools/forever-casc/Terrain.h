@@ -91,3 +91,30 @@ AdtTerrain ReadAdtTerrain(std::span<std::uint8_t const> data,
     std::span<LiquidFormatResolution const> resolutions = {}, TerrainGrid* grid = nullptr);
 
 std::vector<std::uint8_t> SerializeLegacyMap(TerrainGrid const& grid, std::uint32_t build);
+
+struct ObjectReferences
+{
+    std::uint32_t DoodadCount = 0;
+    std::uint32_t WmoCount = 0;
+    std::uint32_t LegacyNameCount = 0;
+    std::vector<std::uint32_t> M2Ids;
+    std::vector<std::uint32_t> WmoIds;
+};
+
+struct CollisionGeometry
+{
+    std::uint32_t Vertices;
+    std::uint32_t Triangles;
+    std::uint32_t BspReferences;
+};
+
+struct WmoRootReference
+{
+    std::uint32_t Groups;
+    std::vector<std::uint32_t> GroupIds;
+};
+
+ObjectReferences ReadObjectReferences(std::span<std::uint8_t const> data);
+CollisionGeometry ReadM2Collision(std::span<std::uint8_t const> data);
+WmoRootReference ReadWmoRoot(std::span<std::uint8_t const> data);
+CollisionGeometry ReadWmoGroup(std::span<std::uint8_t const> data);

@@ -537,3 +537,176 @@ std::vector<std::uint8_t> SerializeLegacyMap(TerrainGrid const& grid, std::uint3
     Require(out.size() == pos, "bad legacy map output size");
     return out;
 }
+
+namespace
+{
+void AddUnique(std::vector<std::uint32_t>& ids, std::uint32_t id)
+{
+    Require(id != 0, "zero object FileDataID");
+    if (std::find(ids.begin(), ids.end(), id) == ids.end())
+        ids.push_back(id);
+}
+
+Bytes CheckedSlice(Bytes data, std::size_t offset, std::uint64_t size)
+{
+    Require(offset <= data.size() && size <= data.size() - offset, "model data outside file");
+    return data.subspan(offset, static_cast<std::size_t>(size));
+}
+
+bool HasTag(Bytes data, std::string_view tag)
+{
+    return data.size() >= tag.size() && std::equal(tag.begin(), tag.end(), data.begin());
+}
+
+std::uint32_t WmoVersion(Bytes data, std::size_t& offset)
+{
+    Chunk version = NextChunk(data, offset);
+    Require(version.Is("MVER") && version.Data.size() == 4, "missing WMO version");
+    std::uint32_t value = U32(version.Data, 0);
+    Require(value == 17, "unsupported WMO version");
+    return value;
+}
+}
+
+ObjectReferences ReadObjectReferences(Bytes data)
+{
+    std::size_t pos = 0;
+    Version(data, pos);
+    ObjectReferences references;
+    while (pos < data.size())
+    {
+        Chunk chunk = NextChunk(data, pos);
+        bool m2 = chunk.Is("MDDF");
+        if (!m2 && !chunk.Is("MODF"))
+            continue;
+
+        std::size_t stride = m2 ? 36 : 64;
+        Require(chunk.Data.size() % stride == 0, "invalid model placement record length");
+        for (std::size_t offset = 0; offset < chunk.Data.size(); offset += stride)
+        {
+            for (std::size_t coordinate = 8; coordinate < 32; coordinate += 4)
+                F32(chunk.Data, offset + coordinate);
+
+            if (m2)
+                ++references.DoodadCount;
+            else
+            {
+                ++references.WmoCount;
+                for (std::size_t coordinate = 32; coordinate < 56; coordinate += 4)
+                    F32(chunk.Data, offset + coordinate);
+            }
+
+            std::uint16_t flags = U16(chunk.Data, offset + (m2 ? 34 : 56));
+            if (flags & (m2 ? 0x40 : 0x8))
+                AddUnique(m2 ? references.M2Ids : references.WmoIds, U32(chunk.Data, offset));
+            else
+                ++references.LegacyNameCount;
+        }
+    }
+
+    return references;
+}
+
+CollisionGeometry ReadM2Collision(Bytes data)
+{
+    if (HasTag(data, "MD21"))
+        data = CheckedSlice(data, 8, U32(data, 4));
+
+    Require(data.size() >= 240 && HasTag(data, "MD20"), "unsupported M2 header");
+    std::uint32_t indexCount = U32(data, 216);
+    std::uint32_t vertexCount = U32(data, 224);
+    Require(indexCount % 3 == 0, "M2 indices are not triangles");
+    for (std::size_t position = 188; position < 212; position += 4)
+        F32(data, position);
+
+    if (indexCount == 0)
+        return {0, 0, 0};
+
+    Bytes indices = CheckedSlice(data, U32(data, 220), std::uint64_t(indexCount) * 2);
+    Bytes vertices = CheckedSlice(data, U32(data, 228), std::uint64_t(vertexCount) * 12);
+    Require(vertexCount != 0, "M2 collision indices have no vertices");
+    for (std::size_t offset = 0; offset < indices.size(); offset += 2)
+        Require(U16(indices, offset) < vertexCount, "M2 collision index outside vertices");
+
+    for (std::size_t offset = 0; offset < vertices.size(); offset += 4)
+        F32(vertices, offset);
+
+    return {vertexCount, indexCount / 3, 0};
+}
+
+WmoRootReference ReadWmoRoot(Bytes data)
+{
+    std::size_t position = 0;
+    WmoVersion(data, position);
+    Bytes header;
+    Bytes groupIds;
+    while (position < data.size())
+    {
+        Chunk chunk = NextChunk(data, position);
+        if (chunk.Is("MOHD"))
+            SetOnce(header, chunk.Data);
+        else if (chunk.Is("GFID"))
+            SetOnce(groupIds, chunk.Data);
+    }
+
+    Require(header.size() >= 64, "missing WMO MOHD");
+    std::uint32_t groups = U32(header, 4);
+    Require(groups && groupIds.size() % 4 == 0 && groups <= groupIds.size() / 4, "invalid WMO group FileDataIDs");
+    WmoRootReference root{groups, {}};
+    for (std::uint32_t index = 0; index < groups; ++index)
+        if (std::uint32_t id = U32(groupIds, index * 4))
+            root.GroupIds.push_back(id);
+
+    Require(!root.GroupIds.empty(), "no readable WMO group references");
+    return root;
+}
+
+CollisionGeometry ReadWmoGroup(Bytes data)
+{
+    std::size_t pos = 0;
+    WmoVersion(data, pos);
+    Chunk group = NextChunk(data, pos);
+    Require(group.Is("MOGP") && group.Data.size() >= 68, "missing WMO MOGP header");
+    Bytes vertices;
+    Bytes indices;
+    Bytes indices32;
+    Bytes bsp;
+    auto collect = [&](Bytes chunks)
+    {
+        std::size_t offset = 0;
+        while (offset < chunks.size())
+        {
+            Chunk chunk = NextChunk(chunks, offset);
+            if (chunk.Is("MOVT"))
+                SetOnce(vertices, chunk.Data);
+            else if (chunk.Is("MOVI") && !chunk.Data.empty())
+                SetOnce(indices, chunk.Data);
+            else if (chunk.Is("MOVX") && !chunk.Data.empty())
+                SetOnce(indices32, chunk.Data);
+            else if (chunk.Is("MOBR") && !chunk.Data.empty())
+                SetOnce(bsp, chunk.Data);
+        }
+    };
+    collect(group.Data.subspan(68));
+    collect(data.subspan(pos));
+
+    Require(!vertices.empty() && vertices.size() % 12 == 0, "invalid WMO vertex data");
+    Require(indices.empty() != indices32.empty(), "missing or ambiguous WMO indices");
+    std::size_t stride = indices32.empty() ? 2 : 4;
+    Bytes selected = indices32.empty() ? indices : indices32;
+    Require(selected.size() % (stride * 3) == 0 && bsp.size() % 2 == 0, "invalid WMO triangle or BSP size");
+    std::uint32_t vertexCount = static_cast<std::uint32_t>(vertices.size() / 12);
+    std::uint32_t triangles = static_cast<std::uint32_t>(selected.size() / (stride * 3));
+
+    for (std::size_t offset = 0; offset < vertices.size(); offset += 4)
+        F32(vertices, offset);
+
+    for (std::size_t offset = 0; offset < selected.size(); offset += stride)
+        Require((stride == 2 ? U16(selected, offset) : U32(selected, offset)) < vertexCount,
+            "WMO triangle index outside vertices");
+
+    for (std::size_t offset = 0; offset < bsp.size(); offset += 2)
+        Require(U16(bsp, offset) < triangles, "WMO BSP index outside triangles");
+
+    return {vertexCount, triangles, static_cast<std::uint32_t>(bsp.size() / 2)};
+}

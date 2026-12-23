@@ -52,3 +52,5 @@ Verified experimental MAPS v9 output (do not install into a live server):
 python tools/forever-casc/verify_map.py build-forever-casc/verification/maps/0004832.map 32 48 '-8949.95' '-132.493'
 ```
 The output directory must already exist; the file must not exist. See [verification](../../docs/verification/P1-LIQUID-MAPS.md).
+
+Use `--collision-probe` after world coordinates to inspect bounded M2/WMO samples referenced by obj0/obj1. See [P1-V](../../docs/verification/P1-VMAP.md).

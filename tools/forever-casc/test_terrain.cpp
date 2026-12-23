@@ -167,6 +167,65 @@ int main()
             throw std::runtime_error("legacy MAPS serialization fixture failed");
 
         Reject([&]() { Bytes bad = adt; Put(mh2o, 0, 4000); Add(bad, "MH2O", mh2o); ReadAdtTerrain(bad); });
+        Bytes obj = Header();
+        Bytes mddf(36);
+        Put(mddf, 0, 234);
+        mddf[34] = 0x40;
+        Add(obj, "MDDF", mddf);
+        Bytes modf(64);
+        Put(modf, 0, 567);
+        modf[56] = 0x8;
+        Add(obj, "MODF", modf);
+        ObjectReferences refs = ReadObjectReferences(obj);
+        if (refs.DoodadCount != 1 || refs.WmoCount != 1 || refs.LegacyNameCount ||
+            refs.M2Ids != std::vector<std::uint32_t>{234} || refs.WmoIds != std::vector<std::uint32_t>{567})
+            throw std::runtime_error("incorrect modern placement fixture");
+
+        Reject([&]() { Bytes bad = obj; bad.pop_back(); ReadObjectReferences(bad); });
+        Bytes model(282);
+        model[0] = 'M';
+        model[1] = 'D';
+        model[2] = '2';
+        model[3] = '0';
+        Put(model, 216, 3);
+        Put(model, 220, 240);
+        Put(model, 224, 3);
+        Put(model, 228, 246);
+        model[242] = 1;
+        model[244] = 2;
+        CollisionGeometry m2 = ReadM2Collision(model);
+        if (m2.Vertices != 3 || m2.Triangles != 1)
+            throw std::runtime_error("incorrect M2 fixture");
+
+        Reject([&]() { Bytes bad = model; bad[244] = 3; ReadM2Collision(bad); });
+
+        Bytes wmo;
+        Bytes wmoVersion(4);
+        Put(wmoVersion, 0, 17);
+        Add(wmo, "MVER", wmoVersion);
+        Bytes mohd(64);
+        Put(mohd, 4, 1);
+        Add(wmo, "MOHD", mohd);
+        Bytes gfid(4);
+        Put(gfid, 0, 1234);
+        Add(wmo, "GFID", gfid);
+        WmoRootReference root = ReadWmoRoot(wmo);
+        if (root.Groups != 1 || root.GroupIds != std::vector<std::uint32_t>{1234})
+            throw std::runtime_error("incorrect WMO group reference fixture");
+
+        Bytes group;
+        Add(group, "MVER", wmoVersion);
+        Bytes mogp(68);
+        Add(mogp, "MOVT", Bytes(36));
+        Add(mogp, "MOVI", Bytes{0, 0, 1, 0, 2, 0});
+        Add(mogp, "MOBR", Bytes{0, 0});
+        Add(group, "MOGP", mogp);
+        CollisionGeometry wmoGeometry = ReadWmoGroup(group);
+        if (wmoGeometry.Vertices != 3 || wmoGeometry.Triangles != 1 || wmoGeometry.BspReferences != 1)
+            throw std::runtime_error("incorrect WMO group geometry fixture");
+
+        Reject([&]() { Bytes bad = group; bad[bad.size() - 2] = 1; ReadWmoGroup(bad); });
+        std::cout << "Modern object placement, M2, WMO fixtures and malformed geometry checks passed\n";
         std::cout << "WDT/ADT fixtures and seven malformed input cases and terrain sampling passed\n";
         return 0;
     }

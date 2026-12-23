@@ -16,3 +16,5 @@
 ## 后续核心 VMAP 接入
 
 在样本布局验证后，才能按现有 vmap4_extractor/assembler 使用的几何坐标、实例变换、尺度、group/collision flags、模型唯一 ID 和序列化格式迁移完整提取。对碰撞有影响的 WMO doodad set、父子 group 和全局 WMO 单独证据验证。再通过实际地图查询和寻路测试验收，不使用空模型或占位输出绕过检测。
+
+真实样本已验证，见 [P1-V 验证记录](verification/P1-VMAP.md)。
