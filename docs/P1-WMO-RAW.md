@@ -19,3 +19,7 @@
 4. 更新 docs/verification 与 DEVELOPMENT；后续增加多组、MLIQ、内嵌模型、完整图块与 runtime query，仍须分别实测。
 
 参考：[固定 ForeverCore WMO 源文件](https://github.com/Karrz1/ForeverCore/blob/719197e82751d95831b72f6cc01f2d2ee14f907c/src/tools/vmap4_extractor/wmo.cpp)，本项目 src/tools/vmap4_extractor/wmo.cpp、src/common/Collision/Maps/TileAssembler.cpp。只适配其数据机制，不搬用现代 VMAP 轮廓或协议。
+
+## 实际验收
+
+两种单组 WMO 的 1,556 个真实 BSP 三角形已通过原生 VMAP 装配并确认顶点与三角索引一致；详见[实测记录](verification/P1-WMO-RAW.md)。

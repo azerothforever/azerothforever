@@ -607,6 +607,14 @@ ObjectReferences ReadObjectReferences(Bytes data)
                         {F32(chunk.Data, offset + 8), F32(chunk.Data, offset + 12), F32(chunk.Data, offset + 16)},
                         {F32(chunk.Data, offset + 20), F32(chunk.Data, offset + 24), F32(chunk.Data, offset + 28)},
                         U16(chunk.Data, offset + 32)});
+                else
+                    references.WmoPlacements.push_back({id, U32(chunk.Data, offset + 4),
+                        {F32(chunk.Data, offset + 8), F32(chunk.Data, offset + 12), F32(chunk.Data, offset + 16)},
+                        {F32(chunk.Data, offset + 20), F32(chunk.Data, offset + 24), F32(chunk.Data, offset + 28)},
+                        {F32(chunk.Data, offset + 32), F32(chunk.Data, offset + 36), F32(chunk.Data, offset + 40)},
+                        {F32(chunk.Data, offset + 44), F32(chunk.Data, offset + 48), F32(chunk.Data, offset + 52)},
+                        flags, U16(chunk.Data, offset + 58), U16(chunk.Data, offset + 60),
+                        U16(chunk.Data, offset + 62)});
             }
             else
                 ++references.LegacyNameCount;
@@ -683,7 +691,8 @@ WmoRootReference ReadWmoRoot(Bytes data)
     return root;
 }
 
-CollisionGeometry ReadWmoGroup(Bytes data, WmoGroupInventory* inventory)
+static CollisionGeometry ReadWmoGroupImpl(Bytes data, WmoGroupInventory* inventory,
+    std::vector<std::uint8_t>* rawGroup)
 {
     std::size_t pos = 0;
     WmoVersion(data, pos);
@@ -787,7 +796,76 @@ CollisionGeometry ReadWmoGroup(Bytes data, WmoGroupInventory* inventory)
             }
         }
     }
+    if (rawGroup)
+    {
+        Require(inventory && inventory->BspNodes && inventory->BspTriangles && !inventory->HasWideIndices,
+            "unsupported WMO collision index layout");
+        Require(!inventory->HasLiquid && !inventory->LiquidType && !inventory->DoodadReferences &&
+            !(inventory->Flags & (0x80 | 0x4000000)), "WMO group requires unsupported liquid, doodad or skip handling");
+        for (std::size_t pos = 0; pos < bspNodes.size(); pos += 16)
+        {
+            for (std::size_t child : {2U, 4U})
+            {
+                std::uint16_t index = U16(bspNodes, pos + child);
+                Require(index == 0xFFFF || index < inventory->BspNodes, "WMO BSP child outside nodes");
+            }
+            Require(std::uint64_t(U32(bspNodes, pos + 8)) + U16(bspNodes, pos + 6) <= bsp.size() / 2,
+                "WMO BSP node face range outside references");
+            F32(bspNodes, pos + 12);
+        }
+        for (std::size_t axis = 0; axis < 3; ++axis)
+            Require(F32(group.Data, 12 + axis * 4) <= F32(group.Data, 24 + axis * 4), "invalid WMO group bounds");
+
+        auto& bytes = *rawGroup;
+        Append32(bytes, inventory->Flags);
+        Append32(bytes, inventory->GroupId);
+        for (std::size_t field = 12; field < 36; field += 4)
+            AppendFloat(bytes, F32(group.Data, field));
+        Append32(bytes, 0); // no liquid
+        std::vector<bool> referenced(triangles);
+        for (std::size_t pos = 0; pos < bsp.size(); pos += 2)
+            referenced[U16(bsp, pos)] = true;
+
+        std::uint32_t indexCount = inventory->BspTriangles * 3;
+        FourCC(bytes, "GRP ");
+        Append32(bytes, 8);
+        Append32(bytes, 1);
+        Append32(bytes, indexCount);
+        FourCC(bytes, "INDX");
+        Append32(bytes, 4 + indexCount * 2);
+        Append32(bytes, indexCount);
+        for (std::size_t tri = 0; tri < referenced.size(); ++tri)
+            if (referenced[tri])
+                for (std::size_t i = 0; i < 3; ++i)
+                    Append16(bytes, U16(indices, (tri * 3 + i) * 2));
+
+        FourCC(bytes, "VERT");
+        Append32(bytes, 4 + static_cast<std::uint32_t>(vertices.size()));
+        Append32(bytes, vertexCount);
+        bytes.insert(bytes.end(), vertices.begin(), vertices.end());
+    }
     return {vertexCount, triangles, static_cast<std::uint32_t>(bsp.size() / 2)};
+}
+
+CollisionGeometry ReadWmoGroup(Bytes data, WmoGroupInventory* inventory)
+{
+    return ReadWmoGroupImpl(data, inventory, nullptr);
+}
+
+std::vector<std::uint8_t> SerializeRawSingleWmo(WmoRootReference const& root, Bytes group)
+{
+    Require(root.RootId && root.Groups == 1 && root.GroupIds.size() == 1 && !root.DoodadDefinitions,
+        "unsupported WMO root for single-group export");
+    WmoGroupInventory details;
+    std::vector<std::uint8_t> rawGroup;
+    auto geometry = ReadWmoGroupImpl(group, &details, &rawGroup);
+    std::vector<std::uint8_t> bytes;
+    FourCC(bytes, std::string_view("VMAP048\0", 8));
+    Append32(bytes, geometry.Vertices);
+    Append32(bytes, 1);
+    Append32(bytes, root.RootId);
+    bytes.insert(bytes.end(), rawGroup.begin(), rawGroup.end());
+    return bytes;
 }
 
 std::vector<std::uint8_t> SerializeRawM2(Bytes data)
@@ -871,6 +949,38 @@ std::vector<std::uint8_t> SerializeSingleM2Placement(M2Placement const& placemen
         AppendFloat(bytes, value);
 
     AppendFloat(bytes, float(placement.Scale) / 1024.0f);
+    Append32(bytes, static_cast<std::uint32_t>(modelName.size()));
+    bytes.insert(bytes.end(), modelName.begin(), modelName.end());
+    return bytes;
+}
+
+std::vector<std::uint8_t> SerializeSingleWmoPlacement(WmoPlacement const& placement,
+    std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, std::string_view modelName)
+{
+    Require(placement.FileDataId && placement.UniqueId && tileX < 64 && tileY < 64 &&
+        (placement.Flags & 0x8) && !(placement.Flags & ~0xC) && !((placement.Flags & 4) && !placement.Scale),
+        "unsupported WMO placement flags or scale");
+    Require(!modelName.empty() && modelName.size() <= 500 && modelName.find_first_of("/\\") == std::string_view::npos,
+        "invalid raw model name");
+    for (std::size_t axis = 0; axis < 3; ++axis)
+        Require(placement.Lower[axis] <= placement.Upper[axis], "invalid WMO placement bounds");
+
+    std::vector<std::uint8_t> bytes;
+    Append32(bytes, mapId);
+    Append32(bytes, tileX);
+    Append32(bytes, tileY);
+    Append32(bytes, 4); // MOD_HAS_BOUND, not MOD_M2
+    Append16(bytes, placement.NameSet);
+    Append32(bytes, placement.UniqueId);
+    for (auto axis : {2U, 0U, 1U})
+        AppendFloat(bytes, placement.Position[axis]);
+    for (auto rotation : placement.Rotation)
+        AppendFloat(bytes, rotation);
+    AppendFloat(bytes, placement.Flags & 4 ? float(placement.Scale) / 1024.0f : 1.0f);
+    for (auto axis : {2U, 0U, 1U})
+        AppendFloat(bytes, placement.Lower[axis]);
+    for (auto axis : {2U, 0U, 1U})
+        AppendFloat(bytes, placement.Upper[axis]);
     Append32(bytes, static_cast<std::uint32_t>(modelName.size()));
     bytes.insert(bytes.end(), modelName.begin(), modelName.end());
     return bytes;

@@ -133,7 +133,7 @@ void WriteVerificationArtifact(std::filesystem::path const& output, std::span<st
         throw std::runtime_error("unable to finalize verification artifact");
 }
 
-std::string RawM2Name(std::uint32_t id)
+std::string RawModelName(std::uint32_t id)
 {
     std::ostringstream name;
     name << "FILE" << std::hex << std::uppercase << std::setw(8) << std::setfill('0') << id << ".xxx";
@@ -184,7 +184,7 @@ void ExportM2Tile(HANDLE storage, WdtTile const& tile, std::filesystem::path con
                 continue;
             }
 
-            std::string name = RawM2Name(id);
+            std::string name = RawModelName(id);
             WriteVerificationArtifact(target / name, SerializeRawM2(data), ".xxx");
             ++collisionModels;
             for (auto const* placement : instances)
@@ -208,6 +208,59 @@ void ExportM2Tile(HANDLE storage, WdtTile const& tile, std::filesystem::path con
         << " duplicate_instances=" << placements.size() - unique.size() << " collision_models=" << collisionModels
         << " collision_instances=" << collisionInstances << " empty_models=" << emptyModels
         << " empty_instances=" << emptyInstances << " omitted_wmo_instances=" << wmoCount << " complete_vmap=false\n";
+}
+
+void ExportSingleWmo(HANDLE storage, WdtTile const& tile, std::filesystem::path const& directory,
+    std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY)
+{
+    auto base = std::filesystem::canonical("build-forever-casc/verification");
+    auto target = std::filesystem::canonical(directory);
+    auto relative = std::filesystem::relative(target, base);
+    if (relative.empty() || relative == "." || *relative.begin() == ".." ||
+        !std::filesystem::is_directory(target) || !std::filesystem::is_empty(target))
+        throw std::runtime_error("WMO output must be an empty verification subdirectory");
+
+    std::vector<WmoPlacement> placements;
+    for (auto id : {tile.Obj0Adt, tile.Obj1Adt})
+    {
+        if (!id)
+            continue;
+        auto refs = ReadObjectReferences(ReadTerrainFile(storage, id));
+        if (refs.LegacyNameCount || refs.WmoPlacements.size() != refs.WmoCount)
+            throw std::runtime_error("unsupported WMO name reference");
+        placements.insert(placements.end(), refs.WmoPlacements.begin(), refs.WmoPlacements.end());
+    }
+
+    std::vector<std::uint8_t> dir;
+    std::set<std::uint32_t> seenIds, exported;
+    std::size_t instances = 0;
+    for (auto const& placement : placements)
+    {
+        if (placement.FileDataId != 108106 && placement.FileDataId != 108121)
+            continue; // P1-V6 verified dry single-group sample roots only
+        if (!seenIds.insert(placement.UniqueId).second)
+            throw std::runtime_error("duplicate sample WMO placement ID");
+        auto name = RawModelName(placement.FileDataId);
+        auto bytes = SerializeSingleWmoPlacement(placement, mapId, tileX, tileY, name);
+        if (exported.insert(placement.FileDataId).second)
+        {
+            auto root = ReadWmoRoot(ReadTerrainFile(storage, placement.FileDataId));
+            if (root.GroupIds.size() != 1)
+                throw std::runtime_error("sample WMO root does not have exactly one group");
+            auto group = ReadTerrainFile(storage, root.GroupIds.front());
+            WriteVerificationArtifact(target / name, SerializeRawSingleWmo(root, group), ".xxx");
+        }
+        dir.insert(dir.end(), bytes.begin(), bytes.end());
+        ++instances;
+        std::cout << "wmo_instance=" << placement.UniqueId << " file=" << placement.FileDataId
+            << " flags=" << placement.Flags << " name_set=" << placement.NameSet << " scale=" << placement.Scale
+            << " doodad_set=" << placement.DoodadSet << '\n';
+    }
+    if (instances == 0)
+        throw std::runtime_error("no verified WMO sample placements in tile");
+    WriteVerificationArtifact(target / "dir_bin", dir, "");
+    std::cout << "wmo_sample_exported=true models=" << exported.size() << " instances=" << instances
+        << " omitted=" << placements.size() - instances << " complete_vmap=false\n";
 }
 
 void InventoryWmoTile(HANDLE storage, WdtTile const& tile)
@@ -334,7 +387,7 @@ void ProbeCollision(HANDLE storage, WdtTile const& tile, std::filesystem::path c
                 foundM2 = true;
                 if (!output.empty() && !exported)
                 {
-                    std::string name = RawM2Name(id);
+                    std::string name = RawModelName(id);
                     if (output.filename().string() != name)
                         throw std::runtime_error("M2 output filename must match the actual FileDataID");
 
@@ -347,7 +400,7 @@ void ProbeCollision(HANDLE storage, WdtTile const& tile, std::filesystem::path c
 
                 if (!placementOutput.empty() && !placementExported)
                 {
-                    std::string name = RawM2Name(id);
+                    std::string name = RawModelName(id);
                     if (placementOutput.filename() != "dir_bin" ||
                         !std::filesystem::is_regular_file(placementOutput.parent_path() / name))
                         throw std::runtime_error("placement needs matching raw model next to dir_bin");
@@ -498,6 +551,7 @@ int main(int argc, char** argv)
     std::filesystem::path modelOutput;
     std::filesystem::path placementOutput;
     std::filesystem::path tileOutput;
+    std::filesystem::path wmoOutput;
     if (argc == 10)
     {
         if (std::string_view(argv[8]) == "--map-output")
@@ -514,9 +568,11 @@ int main(int argc, char** argv)
         }
         else if (std::string_view(argv[8]) == "--m2-tile-output")
             tileOutput = argv[9];
+        else if (std::string_view(argv[8]) == "--wmo-output")
+            wmoOutput = argv[9];
         else
         {
-            std::cerr << "Expected --map-output, --m2-output, --placement-output or --m2-tile-output.\n";
+            std::cerr << "Expected --map-output, --m2-output, --placement-output, --m2-tile-output or --wmo-output.\n";
             return 2;
         }
     }
@@ -683,6 +739,8 @@ int main(int argc, char** argv)
                 ExportM2Tile(storage.get(), tile, tileOutput, selectedMap, tileX, tileY);
             if (wmoInventory)
                 InventoryWmoTile(storage.get(), tile);
+            if (!wmoOutput.empty())
+                ExportSingleWmo(storage.get(), tile, wmoOutput, selectedMap, tileX, tileY);
 
         }
         else if (fileDataId == 1349477)

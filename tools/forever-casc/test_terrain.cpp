@@ -176,7 +176,11 @@ int main()
         Add(obj, "MDDF", mddf);
         Bytes modf(64);
         Put(modf, 0, 567);
-        modf[56] = 0x8;
+        Put(modf, 4, 43);
+        modf[56] = 0xC;
+        modf[60] = 7;
+        modf[62] = 0;
+        modf[63] = 6;
         Add(obj, "MODF", modf);
         ObjectReferences refs = ReadObjectReferences(obj);
         if (refs.DoodadCount != 1 || refs.WmoCount != 1 || refs.LegacyNameCount ||
@@ -187,6 +191,14 @@ int main()
         if (placement.size() != 70 || placement[4] != 32 || placement[8] != 48 || placement[12] != 1 ||
             placement[18] != 42)
             throw std::runtime_error("incorrect single placement serialization");
+
+        auto wmoPlacement = refs.WmoPlacements.at(0);
+        Bytes wmoDir = SerializeSingleWmoPlacement(wmoPlacement, 0, 32, 48, "FILE00000237.xxx");
+        if (wmoDir.size() != 94 || wmoDir[12] != 4 || wmoDir[16] != 7 || wmoDir[18] != 43 ||
+            wmoPlacement.Scale != 1536)
+            throw std::runtime_error("incorrect single WMO placement serialization");
+        Reject([&]() { auto invalid = wmoPlacement; invalid.Flags |= 1;
+            SerializeSingleWmoPlacement(invalid, 0, 32, 48, "FILE00000237.xxx"); });
 
         M2Placement instance = refs.M2Placements.at(0);
         auto other = instance;
@@ -273,6 +285,27 @@ int main()
 
         Reject([&]() { Bytes bad; Add(bad, "MVER", wmoVersion); auto both = modernHeader;
             Add(both, "MOPY", Bytes{0, 0, 0, 0}); Add(bad, "MOGP", both); ReadWmoGroup(bad, &details); });
+
+        Bytes dryGroup;
+        Add(dryGroup, "MVER", wmoVersion);
+        Bytes dryHeader(68);
+        Put(dryHeader, 56, 99);
+        Add(dryHeader, "MOVT", Bytes(36));
+        Add(dryHeader, "MOVI", Bytes{0, 0, 1, 0, 2, 0, 0, 0, 1, 0, 2, 0});
+        Add(dryHeader, "MOPY", Bytes{0, 0, 0, 0});
+        Add(dryHeader, "MOBR", Bytes{0, 0, 0, 0});
+        Bytes node(16);
+        node[2] = node[3] = node[4] = node[5] = 255;
+        node[6] = 2;
+        Add(dryHeader, "MOBN", node);
+        Add(dryGroup, "MOGP", dryHeader);
+        root.RootId = 64;
+        auto wmoRaw = SerializeRawSingleWmo(root, dryGroup);
+        if (wmoRaw.size() != 138 || wmoRaw[16] != 64 || wmoRaw[24] != 99 || wmoRaw[80] != 3)
+            throw std::runtime_error("incorrect raw single WMO fixture");
+        Reject([&]() { auto bad = dryGroup; bad[bad.size() - 10] = 3; SerializeRawSingleWmo(root, bad); });
+        Reject([&]() { auto bad = dryGroup; bad[bad.size() - 14] = 1; bad[bad.size() - 13] = 0;
+            SerializeRawSingleWmo(root, bad); });
 
         Bytes emptyGroup;
         Add(emptyGroup, "MVER", wmoVersion);

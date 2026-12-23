@@ -104,6 +104,20 @@ struct M2Placement
     bool operator==(M2Placement const&) const = default;
 };
 
+struct WmoPlacement
+{
+    std::uint32_t FileDataId;
+    std::uint32_t UniqueId;
+    std::array<float, 3> Position;
+    std::array<float, 3> Rotation;
+    std::array<float, 3> Lower;
+    std::array<float, 3> Upper;
+    std::uint16_t Flags;
+    std::uint16_t DoodadSet;
+    std::uint16_t NameSet;
+    std::uint16_t Scale;
+};
+
 struct ObjectReferences
 {
     std::uint32_t DoodadCount = 0;
@@ -112,6 +126,7 @@ struct ObjectReferences
     std::vector<std::uint32_t> M2Ids;
     std::vector<M2Placement> M2Placements;
     std::vector<std::uint32_t> WmoIds;
+    std::vector<WmoPlacement> WmoPlacements;
 };
 
 struct CollisionGeometry
@@ -160,4 +175,8 @@ std::vector<std::uint8_t> SerializeRawM2(std::span<std::uint8_t const> data);
 std::vector<M2Placement> DeduplicateM2Placements(std::span<M2Placement const> placements);
 
 std::vector<std::uint8_t> SerializeSingleM2Placement(M2Placement const& placement,
+    std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, std::string_view modelName);
+
+std::vector<std::uint8_t> SerializeRawSingleWmo(WmoRootReference const& root, std::span<std::uint8_t const> group);
+std::vector<std::uint8_t> SerializeSingleWmoPlacement(WmoPlacement const& placement,
     std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, std::string_view modelName);
