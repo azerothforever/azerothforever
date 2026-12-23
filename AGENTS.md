@@ -12,8 +12,11 @@ AzerothCore is a C++ MMORPG server emulator for World of Warcraft 3.3.5a (WotLK)
 - **Do not write live-stack e2e tests unless the user explicitly asks**, nor `e2e/local/` scratch tests to validate a
   fix; don't mention missing coverage unless asked. Existing `e2e/` tests that break after a change may be updated.
   Before writing or changing any `e2e/` test, read `e2e/README.md` and `.agents/docs/e2e-policy.md`.
-- Planning docs go in `.agents/plans/<task-slug>/` (gitignored), named `<task-slug>.<TYPE>.md` (`PLAN`, `REQUIREMENTS`,
-  `ANALYSIS`, …).
+- **Documentation first.** Before implementing a feature, create or update its detailed development specification in
+  `docs/`, including scope, architecture, dependencies, migration steps, risks, and acceptance criteria.
+  Keep `docs/DEVELOPMENT.md` current for the modern-client roadmap.
+- Develop directly on `main`. Commit messages follow Angular conventions with Gitmoji after the colon,
+  an English subject, and an English and Chinese body. Example: `feat(protocol): ✨ add verified character enumeration`.
 - **Credit upstream authors.** Code, a mechanism, or data mirrored from another core (TrinityCore, cMaNGOS, …) is
   committed with `--author` naming the original commit's author (extra sources as `Co-authored-by`), even when rewritten
   against AC or confirmed by own sniffs; find them in the upstream file's commit history.
