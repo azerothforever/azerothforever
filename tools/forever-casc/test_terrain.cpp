@@ -380,6 +380,24 @@ int main()
             throw std::runtime_error("incorrect empty WMO group inventory");
 
         Reject([&]() { ReadWmoGroup(group, &details); }); // no MOPY for nonempty mesh
+#ifdef FOREVER_NATIVE_G3D
+        auto parent = wmoPlacement;
+        parent.Scale = 1024;
+        WmoEmbeddedDefinition child{234, 0, {1, 2, 3}, {0, 0, 0, 1}, 1.25f, 0};
+        auto transform = ComputeEmbeddedM2Transform(parent, child);
+        if (transform.Position != child.Position || transform.Rotation != std::array<float, 3>{} ||
+            transform.Scale != child.Scale)
+            throw std::runtime_error("incorrect embedded identity transform");
+        parent.Position = {10, 20, 30};
+        parent.Rotation = {0, 90, 0};
+        child.Position = {1, 0, 0};
+        auto rotated = ComputeEmbeddedM2Transform(parent, child);
+        if (std::abs(rotated.Position[0] - 30) > 0.001f || std::abs(rotated.Position[1] - 11) > 0.001f ||
+            std::abs(rotated.Position[2] - 20) > 0.001f || std::abs(rotated.Rotation[1] - 90) > 0.001f ||
+            SerializeEmbeddedM2Placement(rotated, 0x80000000, 0, 32, 48, "FILE000000EA.xxx").size() != 70)
+            throw std::runtime_error("incorrect native embedded rotation");
+        Reject([&]() { parent.Scale = 1536; ComputeEmbeddedM2Transform(parent, child); });
+#endif
         std::cout << "Modern object placement, M2, WMO fixtures and malformed geometry checks passed\n";
         std::cout << "WDT/ADT fixtures and seven malformed input cases and terrain sampling passed\n";
         return 0;

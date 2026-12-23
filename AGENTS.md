@@ -18,6 +18,9 @@ Its modern-client target is WoW Forever 1.60.1.71619; compatibility is not yet e
   Keep `docs/DEVELOPMENT.md` current for the modern-client roadmap.
 - Develop directly on `main`. Commit messages follow Angular conventions with Gitmoji after the colon,
   an English subject, and an English and Chinese body. Example: `feat(protocol): ✨ add verified character enumeration`.
+- After each successful commit, push `main` normally to `origin`
+  (`https://github.com/azerothforever/azerothforever.git`).
+  Verify the remote and branch first; never force-push or commit game assets, credentials, or local configuration.
 - **Credit upstream authors.** Code, a mechanism, or data mirrored from another core (TrinityCore, cMaNGOS, …) is
   committed with `--author` naming the original commit's author (extra sources as `Co-authored-by`), even when rewritten
   against AC or confirmed by own sniffs; find them in the upstream file's commit history.

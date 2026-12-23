@@ -14,6 +14,12 @@
 #include <string>
 #include <string_view>
 
+#ifdef FOREVER_NATIVE_G3D
+#include <G3D/Matrix3.h>
+#include <G3D/Quat.h>
+#include <G3D/g3dmath.h>
+#endif
+
 namespace
 {
 using Bytes = std::span<std::uint8_t const>;
@@ -1047,11 +1053,11 @@ std::vector<M2Placement> DeduplicateM2Placements(std::span<M2Placement const> pl
     return result;
 }
 
-std::vector<std::uint8_t> SerializeSingleM2Placement(M2Placement const& placement,
-    std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, std::string_view modelName)
+static std::vector<std::uint8_t> SerializeM2Transform(std::uint32_t uniqueId, std::array<float, 3> const& position,
+    std::array<float, 3> const& rotation, float scale, std::uint32_t mapId, std::uint32_t tileX,
+    std::uint32_t tileY, std::string_view modelName)
 {
-    Require(placement.FileDataId && placement.UniqueId && placement.Scale && tileX < 64 && tileY < 64,
-        "invalid M2 placement");
+    Require(uniqueId && std::isfinite(scale) && scale > 0 && tileX < 64 && tileY < 64, "invalid M2 placement");
     Require(!modelName.empty() && modelName.size() <= 500 && modelName.find_first_of("/\\") == std::string_view::npos,
         "invalid raw model name");
     std::vector<std::uint8_t> bytes;
@@ -1060,18 +1066,57 @@ std::vector<std::uint8_t> SerializeSingleM2Placement(M2Placement const& placemen
     Append32(bytes, tileY);
     Append32(bytes, 1); // MOD_M2, no baked bound or global spawn
     Append16(bytes, 0);
-    Append32(bytes, placement.UniqueId);
-    AppendFloat(bytes, placement.Position[2]);
-    AppendFloat(bytes, placement.Position[0]);
-    AppendFloat(bytes, placement.Position[1]);
-    for (float value : placement.Rotation)
+    Append32(bytes, uniqueId);
+    for (float value : position)
+    {
+        Require(std::isfinite(value), "nonfinite M2 position");
         AppendFloat(bytes, value);
-
-    AppendFloat(bytes, float(placement.Scale) / 1024.0f);
+    }
+    for (float value : rotation)
+    {
+        Require(std::isfinite(value), "nonfinite M2 rotation");
+        AppendFloat(bytes, value);
+    }
+    AppendFloat(bytes, scale);
     Append32(bytes, static_cast<std::uint32_t>(modelName.size()));
     bytes.insert(bytes.end(), modelName.begin(), modelName.end());
     return bytes;
 }
+
+std::vector<std::uint8_t> SerializeSingleM2Placement(M2Placement const& placement,
+    std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, std::string_view modelName)
+{
+    Require(placement.FileDataId && placement.Scale, "invalid M2 source placement");
+    return SerializeM2Transform(placement.UniqueId,
+        {placement.Position[2], placement.Position[0], placement.Position[1]}, placement.Rotation,
+        float(placement.Scale) / 1024.0f, mapId, tileX, tileY, modelName);
+}
+
+#ifdef FOREVER_NATIVE_G3D
+EmbeddedM2Transform ComputeEmbeddedM2Transform(WmoPlacement const& parent, WmoEmbeddedDefinition const& child)
+{
+    Require((parent.Flags & 0x8) && !(parent.Flags & ~0xC) && (!(parent.Flags & 4) || parent.Scale == 1024),
+        "unsupported embedded M2 parent flags or scale");
+    Require(child.FileDataId && !child.Flags && std::isfinite(child.Scale) && child.Scale > 0,
+        "unsupported embedded M2 child flags or scale");
+    G3D::Vector3 parentPos(parent.Position[2], parent.Position[0], parent.Position[1]);
+    G3D::Matrix3 parentRot = G3D::Matrix3::fromEulerAnglesZYX(G3D::toRadians(parent.Rotation[1]),
+        G3D::toRadians(parent.Rotation[0]), G3D::toRadians(parent.Rotation[2]));
+    G3D::Vector3 pos = parentPos + parentRot * G3D::Vector3(child.Position[0], child.Position[1], child.Position[2]);
+    G3D::Matrix3 rotation = G3D::Quat(child.Rotation[0], child.Rotation[1], child.Rotation[2], child.Rotation[3])
+        .toRotationMatrix() * parentRot;
+    float x, y, z;
+    rotation.toEulerAnglesXYZ(z, x, y);
+    return {{pos.x, pos.y, pos.z}, {G3D::toDegrees(x), G3D::toDegrees(y), G3D::toDegrees(z)}, child.Scale};
+}
+
+std::vector<std::uint8_t> SerializeEmbeddedM2Placement(EmbeddedM2Transform const& transform, std::uint32_t uniqueId,
+    std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, std::string_view modelName)
+{
+    return SerializeM2Transform(uniqueId, transform.Position, transform.Rotation, transform.Scale,
+        mapId, tileX, tileY, modelName);
+}
+#endif
 
 std::vector<std::uint8_t> SerializeSingleWmoPlacement(WmoPlacement const& placement,
     std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, std::string_view modelName)

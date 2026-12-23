@@ -20,3 +20,7 @@ P1-V7B 已核验 6,430 个实际选中内嵌实例，共 328 种 M2、4,007 个�
 3. 用现有 `vmap4_assembler.exe` 及 `verify_vmap_tile.py` 核验实际内嵌 M2；结果明确不含 WMO 父几何，后续再整合 parent 和完整 tile，完善 ID registry 与 runtime query。
 
 参考项目自身旧 `Doodad::ExtractSet` 与用户指定 [ForeverCore model.cpp](https://github.com/Karrz1/ForeverCore/blob/719197e82751d95831b72f6cc01f2d2ee14f907c/src/tools/vmap4_extractor/model.cpp)。
+
+## 真实验收
+
+根项目原生 G3D 构建、独立构建均通过。107202 的 2 个实际内嵌实例已转换并原生装配，详见[实测记录](verification/P1-WMO-EMBEDDED-TRANSFORM.md)。

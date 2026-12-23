@@ -131,6 +131,12 @@ include(src/cmake/showoptions.cmake)
 add_subdirectory(deps)
 add_subdirectory(src/common)
 
+option(FOREVER_CASC_TOOLS "Build opt-in modern CASC extraction tools with native G3D" OFF)
+if (FOREVER_CASC_TOOLS)
+    enable_testing()
+    add_subdirectory(tools/forever-casc)
+endif()
+
 #
 # Loading application sources
 #

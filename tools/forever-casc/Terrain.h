@@ -203,3 +203,16 @@ std::vector<std::uint8_t> SerializeSingleWmoPlacement(WmoPlacement const& placem
 WmoEmbeddedData ReadWmoEmbeddedData(std::span<std::uint8_t const> data);
 std::vector<std::uint16_t> SelectWmoDoodads(WmoEmbeddedData const& data, std::uint16_t set,
     std::span<std::uint16_t const> references);
+
+#ifdef FOREVER_NATIVE_G3D
+struct EmbeddedM2Transform
+{
+    std::array<float, 3> Position;
+    std::array<float, 3> Rotation;
+    float Scale;
+};
+
+EmbeddedM2Transform ComputeEmbeddedM2Transform(WmoPlacement const& parent, WmoEmbeddedDefinition const& child);
+std::vector<std::uint8_t> SerializeEmbeddedM2Placement(EmbeddedM2Transform const& transform, std::uint32_t uniqueId,
+    std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, std::string_view modelName);
+#endif

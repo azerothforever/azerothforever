@@ -463,6 +463,84 @@ void InventoryWmoDoodads(HANDLE storage, WdtTile const& tile)
         throw std::runtime_error("incomplete WMO embedded model inventory");
 }
 
+#ifdef FOREVER_NATIVE_G3D
+void ExportEmbeddedM2Sample(HANDLE storage, WdtTile const& tile, std::filesystem::path const& directory,
+    std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY)
+{
+    auto base = std::filesystem::canonical("build-forever-casc/verification");
+    auto target = std::filesystem::canonical(directory);
+    auto relative = std::filesystem::relative(target, base);
+    if (relative.empty() || relative == "." || *relative.begin() == ".." ||
+        !std::filesystem::is_directory(target) || !std::filesystem::is_empty(target))
+        throw std::runtime_error("embedded M2 output must be an empty verification subdirectory");
+
+    std::set<std::uint32_t> occupied;
+    std::optional<WmoPlacement> parent;
+    for (auto id : {tile.Obj0Adt, tile.Obj1Adt})
+    {
+        if (!id)
+            continue;
+        auto refs = ReadObjectReferences(ReadTerrainFile(storage, id));
+        if (refs.LegacyNameCount || refs.WmoPlacements.size() != refs.WmoCount ||
+            refs.M2Placements.size() != refs.DoodadCount)
+            throw std::runtime_error("unsupported object name reference");
+        for (auto const& m2 : refs.M2Placements)
+            occupied.insert(m2.UniqueId);
+        for (auto const& wmo : refs.WmoPlacements)
+        {
+            occupied.insert(wmo.UniqueId);
+            if (wmo.FileDataId == 107202 && wmo.UniqueId == 10228)
+            {
+                if (parent)
+                    throw std::runtime_error("duplicate sample parent");
+                parent = wmo;
+            }
+        }
+    }
+    if (!parent)
+        throw std::runtime_error("sample WMO parent not found");
+
+    auto rootData = ReadTerrainFile(storage, parent->FileDataId);
+    auto root = ReadWmoRoot(rootData);
+    auto data = ReadWmoEmbeddedData(rootData);
+    if (root.GroupIds.size() != 1 || root.Groups != 1)
+        throw std::runtime_error("sample parent does not have one group");
+    WmoGroupInventory info;
+    ReadWmoGroup(ReadTerrainFile(storage, root.GroupIds.front()), &info);
+    if (info.Flags & (0x80 | 0x4000000))
+        throw std::runtime_error("sample WMO group is excluded");
+    auto selected = SelectWmoDoodads(data, parent->DoodadSet, info.DoodadIndices);
+    if (selected.size() != 2)
+        throw std::runtime_error("unexpected sample embedded instance count");
+
+    std::vector<std::uint8_t> dir;
+    std::set<std::uint32_t> models;
+    for (auto index : selected)
+    {
+        auto const& definition = data.Definitions[index];
+        auto transform = ComputeEmbeddedM2Transform(*parent, definition);
+        std::uint32_t uniqueId = 0x80000000U + index;
+        if (!occupied.insert(uniqueId).second)
+            throw std::runtime_error("sample embedded unique ID collision");
+        auto name = RawModelName(definition.FileDataId);
+        if (models.insert(definition.FileDataId).second)
+        {
+            auto model = ReadTerrainFile(storage, definition.FileDataId);
+            WriteVerificationArtifact(target / name, SerializeRawM2(model), ".xxx");
+        }
+        auto bytes = SerializeEmbeddedM2Placement(transform, uniqueId, mapId, tileX, tileY, name);
+        dir.insert(dir.end(), bytes.begin(), bytes.end());
+        std::cout << "embedded_sample_index=" << index << " source_model=" << definition.FileDataId
+            << " synthetic_id=" << uniqueId << " position=" << transform.Position[0] << ','
+            << transform.Position[1] << ',' << transform.Position[2] << " rotation=" << transform.Rotation[0]
+            << ',' << transform.Rotation[1] << ',' << transform.Rotation[2] << " scale=" << transform.Scale << '\n';
+    }
+    WriteVerificationArtifact(target / "dir_bin", dir, "");
+    std::cout << "embedded_sample_exported=true parent=" << parent->UniqueId << " instances=" << selected.size()
+        << " models=" << models.size() << " parent_geometry_omitted=true complete_vmap=false\n";
+}
+#endif
+
 void ProbeCollision(HANDLE storage, WdtTile const& tile, std::filesystem::path const& output,
     std::filesystem::path const& placementOutput, std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY)
 {
@@ -663,6 +741,9 @@ int main(int argc, char** argv)
     std::filesystem::path tileOutput;
     std::filesystem::path wmoOutput;
     std::filesystem::path wmoLiquidOutput;
+#ifdef FOREVER_NATIVE_G3D
+    std::filesystem::path embeddedOutput;
+#endif
     if (argc == 10)
     {
         if (std::string_view(argv[8]) == "--map-output")
@@ -683,6 +764,10 @@ int main(int argc, char** argv)
             wmoOutput = argv[9];
         else if (std::string_view(argv[8]) == "--wmo-liquid-output")
             wmoLiquidOutput = argv[9];
+#ifdef FOREVER_NATIVE_G3D
+        else if (std::string_view(argv[8]) == "--wmo-embedded-output")
+            embeddedOutput = argv[9];
+#endif
         else
         {
             std::cerr << "Expected --map-output, --m2-output, --placement-output, --m2-tile-output, "
@@ -859,6 +944,10 @@ int main(int argc, char** argv)
                 ExportSingleWmo(storage.get(), tile, wmoOutput, selectedMap, tileX, tileY);
             if (!wmoLiquidOutput.empty())
                 ExportSingleWmo(storage.get(), tile, wmoLiquidOutput, selectedMap, tileX, tileY, true);
+#ifdef FOREVER_NATIVE_G3D
+            if (!embeddedOutput.empty())
+                ExportEmbeddedM2Sample(storage.get(), tile, embeddedOutput, selectedMap, tileX, tileY);
+#endif
 
         }
         else if (fileDataId == 1349477)
