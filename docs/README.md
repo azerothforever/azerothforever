@@ -33,3 +33,5 @@
 - [P1-V3 原生 VMAP 单实例实测](verification/P1-NATIVE-VMAP.md)：真实 MDDF 实例经原生装配后的三类产物。
 
 - [P1-V4 单 tile 全量 M2 实测](verification/P1-M2-TILE.md)：785 真实实例覆盖及原生装配。
+
+- [P1-V5 WMO 完整结构清点](P1-WMO-INVENTORY.md)：多 group、碰撞分类、液体、内嵌模型的实测边界。
