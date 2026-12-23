@@ -3,10 +3,12 @@
  * AzerothForever local CASC probe.
  */
 
+#include "Terrain.h"
 #include "Wdc5.h"
 #include <CascLib.h>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <cstdint>
 #include <iomanip>
 #include <iostream>
@@ -85,6 +87,32 @@ std::optional<std::size_t> ReportReadableMetadata(HANDLE file, ULONGLONG size)
     return firstEncrypted;
 }
 
+std::vector<std::uint8_t> ReadTerrainFile(HANDLE storage, std::uint32_t fileDataId)
+{
+    HANDLE raw = nullptr;
+    if (!CascOpenFile(storage, CASC_FILE_DATA_ID(fileDataId), CASC_LOCALE_ZHCN,
+            CASC_OPEN_BY_FILEID | CASC_STRICT_DATA_CHECK, &raw))
+        throw std::runtime_error("unable to open local terrain FileDataID");
+
+    std::unique_ptr<void, decltype(&CascCloseFile)> file(raw, &CascCloseFile);
+    ULONGLONG size = 0;
+    if (!CascGetFileSize64(file.get(), &size) || size == 0 || size > 128ULL * 1024 * 1024)
+        throw std::runtime_error("invalid local terrain file size");
+
+    std::vector<std::uint8_t> data(static_cast<std::size_t>(size));
+    DWORD read = 0;
+    if (!CascReadFile(file.get(), data.data(), static_cast<DWORD>(data.size()), &read) || read != data.size())
+        throw std::runtime_error("unable to read complete local terrain data");
+
+    return data;
+}
+
+bool ParseUint(std::string_view text, std::uint32_t& value)
+{
+    auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    return error == std::errc{} && end == text.data() + text.size();
+}
+
 int Fail(char const* message)
 {
     std::cerr << message << " (CascLib error " << GetCascError() << ")\n";
@@ -94,19 +122,50 @@ int Fail(char const* message)
 
 int main(int argc, char** argv)
 {
-    if (argc != 3)
+    if (argc != 3 && argc != 6 && argc != 8)
     {
-        std::cerr << "Usage: forever_casc_probe <client root> <DB2 FileDataID>\n";
+        std::cerr << "Usage: forever_casc_probe <client root> <DB2 FileDataID> [mapId tileX tileY [worldX worldY]]\n";
         return 2;
     }
 
     std::string_view idText(argv[2]);
     std::uint32_t fileDataId = 0;
-    auto [end, error] = std::from_chars(idText.data(), idText.data() + idText.size(), fileDataId);
-    if (error != std::errc{} || end != idText.data() + idText.size() || fileDataId == 0)
+    if (!ParseUint(idText, fileDataId) || fileDataId == 0)
     {
         std::cerr << "FileDataID must be a positive uint32.\n";
         return 2;
+    }
+
+    std::uint32_t selectedMap = 0;
+    std::uint32_t tileX = 0;
+    std::uint32_t tileY = 0;
+    if (argc >= 6 && (fileDataId != 1349477 || !ParseUint(argv[3], selectedMap) ||
+        !ParseUint(argv[4], tileX) || !ParseUint(argv[5], tileY) || tileX >= 64 || tileY >= 64))
+    {
+        std::cerr << "Terrain selection requires Map.db2 and valid mapId/tileX/tileY.\n";
+        return 2;
+    }
+
+    std::optional<TerrainSamplePoint> point;
+    if (argc == 8)
+    {
+        std::string_view xText(argv[6]);
+        std::string_view yText(argv[7]);
+        float worldX = 0;
+        float worldY = 0;
+        auto [xEnd, xError] = std::from_chars(xText.data(), xText.data() + xText.size(), worldX);
+        auto [yEnd, yError] = std::from_chars(yText.data(), yText.data() + yText.size(), worldY);
+        if (xError != std::errc{} || yError != std::errc{} || xEnd != xText.data() + xText.size() ||
+            yEnd != yText.data() + yText.size() || !std::isfinite(worldX) || !std::isfinite(worldY))
+        {
+            std::cerr << "World coordinates must be finite numbers.\n";
+            return 2;
+        }
+
+        constexpr double GridSize = 533.33333;
+        point = TerrainSamplePoint{
+            static_cast<float>((32.0 - worldX / GridSize - tileY) * 128),
+            static_cast<float>((32.0 - worldY / GridSize - tileX) * 128) };
     }
 
     CASC_OPEN_STORAGE_ARGS args{};
@@ -190,7 +249,30 @@ int main(int argc, char** argv)
         std::cout << "compression none=" << counts[0] << " immediate=" << counts[1]
             << " common=" << counts[2] << " pallet=" << counts[3] << " palletArray=" << counts[4]
             << " signedImmediate=" << counts[5] << '\n';
-        if (fileDataId == 1349477)
+        if (argc >= 6)
+        {
+            Wdc5MapReference entry = ReadMapReference(data, table, selectedMap);
+            if (entry.WdtFileDataId <= 0)
+                throw std::runtime_error("selected map has no valid WDT FileDataID");
+
+            std::vector<std::uint8_t> wdt = ReadTerrainFile(storage.get(),
+                static_cast<std::uint32_t>(entry.WdtFileDataId));
+            WdtTile tile = ReadWdtTile(wdt, tileX, tileY);
+            std::cout << "mapId=" << entry.MapId << " directory=" << entry.Directory << " wdtFileDataId="
+                << entry.WdtFileDataId << " wdtVersion=" << tile.Version << " presentTiles=" << tile.PresentTiles
+                << " tilesWithRootId=" << tile.TilesWithRootId << " tileX=" << tileX << " tileY=" << tileY
+                << " rootAdt=" << tile.RootAdt << " obj0Adt=" << tile.Obj0Adt << " obj1Adt=" << tile.Obj1Adt
+                << " tex0Adt=" << tile.Tex0Adt << '\n';
+            std::vector<std::uint8_t> adt = ReadTerrainFile(storage.get(), tile.RootAdt);
+            AdtTerrain terrain = ReadAdtTerrain(adt, point);
+            std::cout << "terrain_validated=true adtVersion=" << terrain.Version << " adtBytes=" << adt.size()
+                << " MCNK=" << terrain.Cells << " heightSamples=" << terrain.HeightSamples
+                << " minHeight=" << terrain.MinHeight << " maxHeight=" << terrain.MaxHeight << '\n';
+            if (terrain.Sample)
+                std::cout << "sample_height=" << terrain.Sample->Height << " areaId=" << terrain.Sample->AreaId
+                    << " terrain_hole=" << terrain.Sample->Hole << '\n';
+        }
+        else if (fileDataId == 1349477)
         {
             for (std::uint32_t mapId : {0U, 1U})
             {
@@ -202,7 +284,7 @@ int main(int argc, char** argv)
     }
     catch (std::runtime_error const& error)
     {
-        std::cerr << "WDC5 validation failed: " << error.what() << '\n';
+        std::cerr << "Client data validation failed: " << error.what() << '\n';
         return 1;
     }
 

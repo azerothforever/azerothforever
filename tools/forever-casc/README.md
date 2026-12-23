@@ -33,3 +33,13 @@ server compatibility claim, client modification or authentication bypass is perf
 Reference: [ForeverCore 71542 acceptance](https://github.com/Karrz1/ForeverCore/commit/f065b0df797349ac82314c88b3902a3be3a6dd1e);
 [DB2 metadata](https://github.com/Karrz1/ForeverCore/blob/719197e82751d95831b72f6cc01f2d2ee14f907c/src/server/game/DataStores/DB2Metadata.h).
 Verified on the installed 71619 client: Map.db2 (FileDataID 1349477), 9925 bytes, WDC5 magic. See [P0 verification](../../docs/verification/P0-CASC.md). Map.db2 layout 0xD43AFAC3 and 75 of 81 records have been verified; see [P1 verification](../../docs/verification/P1-WDC5.md). Full-table and network compatibility remain unverified.
+
+## Terrain sample
+
+```powershell
+.\build-forever-casc\Release\forever_casc_probe.exe "C:\wow\World of Warcraft" 1349477 0 32 48 '-8949.95' '-132.493'
+```
+
+Verified terrain: WDT 775971, ADT 778027, 256 cells, 37120 height samples,
+sample surface 83.5309, area 9. See [P1-M verification](../../docs/verification/P1-MAP.md).
+This is raw terrain surface validation, not a worldserver map artifact.
