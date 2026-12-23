@@ -18,3 +18,11 @@ P1-V4 已完成北郡谷 tile (32,48) 全量 M2，尚余 8 个 MODF WMO 实例/8
 3. 增加 C++ fixture 覆盖 MOPY 过滤、材质 255、detail、无几何、错误三角数；既有 CTest 通过。
 4. 对真实 tile 运行统计，核验 root/组总数、碰撞候选、液体、doodad；若存在不支持 group，不可声称覆盖完整，下一阶段优先解决具体结构。
 5. 实测后写入 `docs/verification/`；后续再实现 WMO raw group、MODF bounds/scale/name-set、跨组液体与 doodad 适配，并由已成功构建的原生 assembler 输出、独立读取及查询验证。
+
+## 首轮实测与现代结构补充
+
+首次清点通过 6 个传统 WMO 根的 26 个 group，但另两个现代根（7556033、7962574）的 301 个 group 均因材质记录数量校验不匹配被拒绝；禁止按旧格式继续装配。对照用户指定参考核心固定提交 [ForeverCore wmo.cpp](https://github.com/Karrz1/ForeverCore/blob/719197e82751d95831b72f6cc01f2d2ee14f907c/src/tools/vmap4_extractor/wmo.cpp)，现代材质 chunk 为 MPY2：每个三角形两个 uint16（flags、material），非旧 MOPY 的两个 uint8。MOHD 尾部也是两个独立 uint16（flags、numLod），不得合并为单个 flags。
+
+- 根据 [Shauren 的 MPY2 修改](https://github.com/TrinityCore/TrinityCore/commit/f22be111ae) 增加 MPY2 记录，保持 MOPY 兼容并拒绝歧义。分别统计两种布局。
+- 参考 [Karrz1 的同步提交](https://github.com/Karrz1/ForeverCore/commit/ff699fb5cf) 的 BSP 思路，在现有 MOBR 索引边界校验基础上统计唯一三角形，区分多叶重复引用，同时记录 MOBN 节点数量。新读回不仅统计旧材质启发式，还需报告 BSP 唯一三角形与两者差异；本阶段不自行决定无 BSP group 的最终碰撞行为。
+- 测试 MPY2、MOPY、双材质 chunk 拒绝、重复 BSP 引用去重；实测重新遍历 327 个 base group，只有结构全部通过才标记 inventory complete。
