@@ -61,3 +61,5 @@
 - [P1-V7E 多 group WMO 规格](P1-WMO-MULTIGROUP.md)：真实多组 root、内嵌实例与原生装配验收。
 
 - [P1-V7E 多 group 实测](verification/P1-WMO-MULTIGROUP.md)：10 个 WMO group、65 个混合实例原生装配与读回。
+
+- [P1-V7F1 现代干燥多组 WMO](P1-WMO-MODERN-DRY.md)：实际 MODD flags、MPY2 与多组嵌入碰撞。
