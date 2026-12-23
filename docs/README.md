@@ -57,3 +57,5 @@
 - [P1-V7D 父子联合原生装配](P1-WMO-COMBINED.md)：真实 WMO 与嵌入 M2 作为混合 VMAP 数据。
 
 - [P1-V7D 父子联合原生实测](verification/P1-WMO-COMBINED.md)：3 个真实关联实例混合 VMAP 装配与模型核验。
+
+- [P1-V7E 多 group WMO 规格](P1-WMO-MULTIGROUP.md)：真实多组 root、内嵌实例与原生装配验收。
