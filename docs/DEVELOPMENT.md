@@ -262,6 +262,8 @@ Validate the authenticated account and response layout.
 - [x] P1-V：真实 ADT FileDataID、M2 碰撞网格与 WMO group/BSP 样本核验；VMAP048 raw M2 实际产物生成、独立格式读回。
 - [x] P1-V3：实际 M2 单实例通过原生 vmap4_assembler，生成并独立校验 `.vmo/.vmtree/.vmtile`。
 - [x] P1-V4：tile (32,48) 全量 785 M2 实例、76 模型核验，454 碰撞实例和 51 模型原生装配及读回。
+- [x] P1-V5：8 个 WMO root、327/327 base group 核验，301 个现代 MPY2 group，1,050,165 唯一 BSP 三角形。
+- [ ] P1-V6：单 group WMO 原生 raw/实例装配，再扩展复杂 WMO 液体与 doodad。
 - [ ] P1 后续：现代运行时数据接入、GridTerrainData 实际加载、VMAP/MMAP 产物及必要角色创建数据。
 - [ ] 按 P0-P5 进行后续实现，逐项更新验收记录。
 

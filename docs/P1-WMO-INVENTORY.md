@@ -26,3 +26,7 @@ P1-V4 已完成北郡谷 tile (32,48) 全量 M2，尚余 8 个 MODF WMO 实例/8
 - 根据 [Shauren 的 MPY2 修改](https://github.com/TrinityCore/TrinityCore/commit/f22be111ae) 增加 MPY2 记录，保持 MOPY 兼容并拒绝歧义。分别统计两种布局。
 - 参考 [Karrz1 的同步提交](https://github.com/Karrz1/ForeverCore/commit/ff699fb5cf) 的 BSP 思路，在现有 MOBR 索引边界校验基础上统计唯一三角形，区分多叶重复引用，同时记录 MOBN 节点数量。新读回不仅统计旧材质启发式，还需报告 BSP 唯一三角形与两者差异；本阶段不自行决定无 BSP group 的最终碰撞行为。
 - 测试 MPY2、MOPY、双材质 chunk 拒绝、重复 BSP 引用去重；实测重新遍历 327 个 base group，只有结构全部通过才标记 inventory complete。
+
+## 实际验收
+
+修正 MPY2 及 MOHD 后 327/327 组通过结构检查；见[实测记录](verification/P1-WMO-INVENTORY.md)。下一阶段先转换无液体、无内嵌 doodad 的单 group WMO 108106 或 108121，验证原生链路。

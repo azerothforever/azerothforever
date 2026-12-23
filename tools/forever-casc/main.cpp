@@ -19,6 +19,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -209,6 +210,97 @@ void ExportM2Tile(HANDLE storage, WdtTile const& tile, std::filesystem::path con
         << " empty_instances=" << emptyInstances << " omitted_wmo_instances=" << wmoCount << " complete_vmap=false\n";
 }
 
+void InventoryWmoTile(HANDLE storage, WdtTile const& tile)
+{
+    std::set<std::uint32_t> roots;
+    std::size_t instances = 0;
+    bool complete = true;
+    for (auto id : {tile.Obj0Adt, tile.Obj1Adt})
+    {
+        if (!id)
+            continue;
+
+        auto refs = ReadObjectReferences(ReadTerrainFile(storage, id));
+        if (refs.LegacyNameCount)
+            throw std::runtime_error("unsupported object name reference in tile");
+
+        instances += refs.WmoCount;
+        roots.insert(refs.WmoIds.begin(), refs.WmoIds.end());
+    }
+
+    std::uint64_t totalDeclared = 0, totalRead = 0, totalCollision = 0, totalBsp = 0;
+    for (auto rootId : roots)
+    {
+        try
+        {
+            auto root = ReadWmoRoot(ReadTerrainFile(storage, rootId));
+            totalDeclared += root.Groups;
+            std::set<std::uint32_t> groups(root.GroupIds.begin(), root.GroupIds.end());
+            std::uint64_t count = 0, triangles = 0, collision = 0, bsp = 0, vertices = 0, doodads = 0;
+            std::uint64_t liquidChunks = 0, liquidTypes = 0, wide = 0, skip = 0, empty = 0;
+            std::uint64_t mpy2 = 0, bspNodes = 0, uniqueBsp = 0, noBsp = 0;
+            for (auto groupId : groups)
+            {
+                try
+                {
+                    WmoGroupInventory details;
+                    auto geometry = ReadWmoGroup(ReadTerrainFile(storage, groupId), &details);
+                    ++count;
+                    vertices += geometry.Vertices;
+                    triangles += geometry.Triangles;
+                    collision += details.CollisionTriangles;
+                    bsp += geometry.BspReferences;
+                    doodads += details.DoodadReferences;
+                    liquidChunks += details.HasLiquid;
+                    liquidTypes += details.LiquidType != 0;
+                    wide += details.HasWideIndices;
+                    mpy2 += details.HasWideMaterials;
+                    bspNodes += details.BspNodes;
+                    uniqueBsp += details.BspTriangles;
+                    noBsp += details.BspNodes == 0;
+                    skip += (details.Flags & (0x80 | 0x4000000)) != 0;
+                    empty += geometry.Triangles == 0;
+                }
+                catch (std::runtime_error const& error)
+                {
+                    std::cout << "wmo_group_error=" << groupId << " root=" << rootId
+                        << " reason=" << error.what() << '\n';
+                }
+            }
+
+            complete &= count == root.Groups;
+            totalRead += count;
+            totalCollision += collision;
+            totalBsp += uniqueBsp;
+            std::cout << "wmo_inventory_root=" << rootId << " root_id=" << root.RootId << " flags=" << root.Flags
+                << " declared=" << root.Groups << " readable=" << count << " lod_slots=" << root.LodGroupSlots
+                << " num_lod=" << root.NumLod
+                << " zero_refs=" << root.Groups - root.GroupIds.size()
+                << " duplicate_refs=" << root.GroupIds.size() - groups.size() << " vertices=" << vertices
+                << " triangles=" << triangles << " collision_candidates=" << collision << " bsp_refs=" << bsp
+                << " wide_index_groups=" << wide << " mpy2_groups=" << mpy2 << " bsp_nodes=" << bspNodes
+                << " unique_bsp_triangles=" << uniqueBsp << " no_bsp_nodes_groups=" << noBsp
+                << " empty_groups=" << empty << " skip_flag_groups=" << skip
+                << " mliq_groups=" << liquidChunks << " liquid_type_groups=" << liquidTypes
+                << " doodad_refs=" << doodads << " root_doodad_defs=" << root.DoodadDefinitions
+                << " root_doodad_sets=" << root.DoodadSets << " MODS=" << root.HasDoodadSets
+                << " MODD=" << root.HasDoodadDefinitions << " MODI=" << root.HasDoodadFileIds << '\n';
+        }
+        catch (std::runtime_error const& error)
+        {
+            complete = false;
+            std::cout << "wmo_root_error=" << rootId << " reason=" << error.what() << '\n';
+        }
+    }
+
+    std::cout << "wmo_inventory_complete=" << complete << " instances=" << instances << " roots=" << roots.size()
+        << " declared_groups=" << totalDeclared << " readable_groups=" << totalRead
+        << " collision_candidates=" << totalCollision << " unique_bsp_triangles=" << totalBsp
+        << " complete_vmap=false\n";
+    if (!complete)
+        throw std::runtime_error("incomplete WMO inventory");
+}
+
 void ProbeCollision(HANDLE storage, WdtTile const& tile, std::filesystem::path const& output,
     std::filesystem::path const& placementOutput, std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY)
 {
@@ -395,9 +487,10 @@ int main(int argc, char** argv)
     }
 
     bool collisionProbe = argc == 9 && std::string_view(argv[8]) == "--collision-probe";
-    if (argc == 9 && !collisionProbe)
+    bool wmoInventory = argc == 9 && std::string_view(argv[8]) == "--wmo-inventory";
+    if (argc == 9 && !collisionProbe && !wmoInventory)
     {
-        std::cerr << "Expected --collision-probe after sample coordinates.\n";
+        std::cerr << "Expected --collision-probe or --wmo-inventory after sample coordinates.\n";
         return 2;
     }
 
@@ -588,6 +681,8 @@ int main(int argc, char** argv)
                 ProbeCollision(storage.get(), tile, modelOutput, placementOutput, selectedMap, tileX, tileY);
             if (!tileOutput.empty())
                 ExportM2Tile(storage.get(), tile, tileOutput, selectedMap, tileX, tileY);
+            if (wmoInventory)
+                InventoryWmoTile(storage.get(), tile);
 
         }
         else if (fileDataId == 1349477)

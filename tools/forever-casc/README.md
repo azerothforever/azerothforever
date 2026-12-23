@@ -60,3 +60,5 @@ For a verified M2 sample, `--m2-output build-forever-casc/verification/models/FI
 Use `--placement-output build-forever-casc/verification/models/dir_bin` with the verified raw model in that directory. The native assembler generated and validated three final VMAP files for one real instance; see [P1-V3](../../docs/verification/P1-NATIVE-VMAP.md).
 
 For an M2-only tile export, use `--m2-tile-output build-forever-casc/verification/m2-tile` with a new empty directory. Verify raw and assembled files with `python -B tools/forever-casc/verify_vmap_tile.py <raw> --native <vmaps>`. See [P1-V4](../../docs/verification/P1-M2-TILE.md). WMO and navigation remain out of scope.
+
+Use `--wmo-inventory` after world coordinates for a read-only inventory of every referenced WMO base group. Verified 327/327 groups on the test tile, including 301 MPY2 groups; see [P1-V5](../../docs/verification/P1-WMO-INVENTORY.md). Inventory is not WMO collision export.

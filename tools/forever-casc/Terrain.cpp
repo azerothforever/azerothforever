@@ -649,6 +649,7 @@ WmoRootReference ReadWmoRoot(Bytes data)
     WmoVersion(data, position);
     Bytes header;
     Bytes groupIds;
+    WmoRootReference root{};
     while (position < data.size())
     {
         Chunk chunk = NextChunk(data, position);
@@ -656,12 +657,24 @@ WmoRootReference ReadWmoRoot(Bytes data)
             SetOnce(header, chunk.Data);
         else if (chunk.Is("GFID"))
             SetOnce(groupIds, chunk.Data);
+        else if (chunk.Is("MODS"))
+            root.HasDoodadSets = true;
+        else if (chunk.Is("MODD"))
+            root.HasDoodadDefinitions = true;
+        else if (chunk.Is("MODI"))
+            root.HasDoodadFileIds = true;
     }
 
     Require(header.size() >= 64, "missing WMO MOHD");
     std::uint32_t groups = U32(header, 4);
     Require(groups && groupIds.size() % 4 == 0 && groups <= groupIds.size() / 4, "invalid WMO group FileDataIDs");
-    WmoRootReference root{groups, {}};
+    root.Groups = groups;
+    root.RootId = U32(header, 32);
+    root.Flags = U16(header, 60);
+    root.NumLod = U16(header, 62);
+    root.DoodadDefinitions = U32(header, 20);
+    root.DoodadSets = U32(header, 24);
+    root.LodGroupSlots = static_cast<std::uint32_t>(groupIds.size() / 4 - groups);
     for (std::uint32_t index = 0; index < groups; ++index)
         if (std::uint32_t id = U32(groupIds, index * 4))
             root.GroupIds.push_back(id);
@@ -670,7 +683,7 @@ WmoRootReference ReadWmoRoot(Bytes data)
     return root;
 }
 
-CollisionGeometry ReadWmoGroup(Bytes data)
+CollisionGeometry ReadWmoGroup(Bytes data, WmoGroupInventory* inventory)
 {
     std::size_t pos = 0;
     WmoVersion(data, pos);
@@ -680,6 +693,11 @@ CollisionGeometry ReadWmoGroup(Bytes data)
     Bytes indices;
     Bytes indices32;
     Bytes bsp;
+    Bytes materials;
+    Bytes wideMaterials;
+    Bytes bspNodes;
+    Bytes doodads;
+    bool hasLiquid = false;
     auto collect = [&](Bytes chunks)
     {
         std::size_t offset = 0;
@@ -694,13 +712,25 @@ CollisionGeometry ReadWmoGroup(Bytes data)
                 SetOnce(indices32, chunk.Data);
             else if (chunk.Is("MOBR") && !chunk.Data.empty())
                 SetOnce(bsp, chunk.Data);
+            else if (chunk.Is("MOPY") && !chunk.Data.empty())
+                SetOnce(materials, chunk.Data);
+            else if (chunk.Is("MPY2") && !chunk.Data.empty())
+                SetOnce(wideMaterials, chunk.Data);
+            else if (chunk.Is("MOBN") && !chunk.Data.empty())
+                SetOnce(bspNodes, chunk.Data);
+            else if (chunk.Is("MODR") && !chunk.Data.empty())
+                SetOnce(doodads, chunk.Data);
+            else if (chunk.Is("MLIQ") && !chunk.Data.empty())
+                hasLiquid = true;
         }
     };
     collect(group.Data.subspan(68));
     collect(data.subspan(pos));
 
-    Require(!vertices.empty() && vertices.size() % 12 == 0, "invalid WMO vertex data");
-    Require(indices.empty() != indices32.empty(), "missing or ambiguous WMO indices");
+    Require(vertices.size() % 12 == 0, "invalid WMO vertex data");
+    Require(indices.empty() || indices32.empty(), "ambiguous WMO indices");
+    Require(inventory || (!vertices.empty() && (!indices.empty() || !indices32.empty())),
+        "missing WMO geometry");
     std::size_t stride = indices32.empty() ? 2 : 4;
     Bytes selected = indices32.empty() ? indices : indices32;
     Require(selected.size() % (stride * 3) == 0 && bsp.size() % 2 == 0, "invalid WMO triangle or BSP size");
@@ -717,6 +747,46 @@ CollisionGeometry ReadWmoGroup(Bytes data)
     for (std::size_t offset = 0; offset < bsp.size(); offset += 2)
         Require(U16(bsp, offset) < triangles, "WMO BSP index outside triangles");
 
+    if (inventory)
+    {
+        Require(materials.empty() || wideMaterials.empty(), "ambiguous WMO material records");
+        bool wide = !wideMaterials.empty();
+        Bytes faces = wide ? wideMaterials : materials;
+        std::size_t materialStride = wide ? 4 : 2;
+        Require(faces.size() == std::uint64_t(triangles) * materialStride, "invalid WMO triangle material count");
+        Require(doodads.size() % 2 == 0 && bspNodes.size() % 16 == 0,
+            "invalid WMO doodad reference or BSP node count");
+        for (std::size_t field = 12; field < 36; field += 4)
+            F32(group.Data, field);
+
+        *inventory = {};
+        inventory->Flags = U32(group.Data, 8);
+        inventory->LiquidType = U32(group.Data, 52);
+        inventory->GroupId = U32(group.Data, 56);
+        inventory->HasLiquid = hasLiquid;
+        inventory->HasWideIndices = !indices32.empty();
+        inventory->HasWideMaterials = wide;
+        inventory->DoodadReferences = static_cast<std::uint32_t>(doodads.size() / 2);
+        inventory->BspNodes = static_cast<std::uint32_t>(bspNodes.size() / 16);
+        for (std::size_t offset = 0; offset < faces.size(); offset += materialStride)
+        {
+            std::uint16_t flags = wide ? U16(faces, offset) : faces[offset];
+            std::uint16_t material = wide ? U16(faces, offset + 2) : faces[offset + 1];
+            if ((flags & 0x08) || ((flags & 0x20) && !(flags & 0x04)) || material == 255)
+                ++inventory->CollisionTriangles;
+        }
+
+        std::vector<bool> referenced(triangles);
+        for (std::size_t offset = 0; offset < bsp.size(); offset += 2)
+        {
+            auto id = U16(bsp, offset);
+            if (!referenced[id])
+            {
+                referenced[id] = true;
+                ++inventory->BspTriangles;
+            }
+        }
+    }
     return {vertexCount, triangles, static_cast<std::uint32_t>(bsp.size() / 2)};
 }
 

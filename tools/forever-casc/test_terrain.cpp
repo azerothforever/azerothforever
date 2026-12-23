@@ -245,6 +245,42 @@ int main()
             throw std::runtime_error("incorrect WMO group geometry fixture");
 
         Reject([&]() { Bytes bad = group; bad[bad.size() - 2] = 1; ReadWmoGroup(bad); });
+        Bytes classified;
+        Add(classified, "MVER", wmoVersion);
+        Bytes classifiedHeader(68);
+        Add(classifiedHeader, "MOVT", Bytes(36));
+        Add(classifiedHeader, "MOVI", Bytes{0, 0, 1, 0, 2, 0, 0, 0, 1, 0, 2, 0, 0, 0, 1, 0, 2, 0});
+        Add(classifiedHeader, "MOPY", Bytes{0x08, 1, 0x24, 1, 0, 255});
+        Add(classifiedHeader, "MODR", Bytes{2, 0});
+        Add(classified, "MOGP", classifiedHeader);
+        WmoGroupInventory details;
+        if (ReadWmoGroup(classified, &details).Triangles != 3 || details.CollisionTriangles != 2 ||
+            details.DoodadReferences != 1)
+            throw std::runtime_error("incorrect WMO collision candidate classification");
+
+        Bytes modern;
+        Add(modern, "MVER", wmoVersion);
+        Bytes modernHeader(68);
+        Add(modernHeader, "MOVT", Bytes(36));
+        Add(modernHeader, "MOVI", Bytes{0, 0, 1, 0, 2, 0, 0, 0, 1, 0, 2, 0});
+        Add(modernHeader, "MPY2", Bytes{0x08, 0, 1, 0, 0x24, 0, 0, 1});
+        Add(modernHeader, "MOBR", Bytes{0, 0, 0, 0, 1, 0});
+        Add(modernHeader, "MOBN", Bytes(16));
+        Add(modern, "MOGP", modernHeader);
+        if (ReadWmoGroup(modern, &details).BspReferences != 3 || !details.HasWideMaterials ||
+            details.CollisionTriangles != 1 || details.BspTriangles != 2 || details.BspNodes != 1)
+            throw std::runtime_error("incorrect modern WMO MPY2 and unique BSP triangle count");
+
+        Reject([&]() { Bytes bad; Add(bad, "MVER", wmoVersion); auto both = modernHeader;
+            Add(both, "MOPY", Bytes{0, 0, 0, 0}); Add(bad, "MOGP", both); ReadWmoGroup(bad, &details); });
+
+        Bytes emptyGroup;
+        Add(emptyGroup, "MVER", wmoVersion);
+        Add(emptyGroup, "MOGP", Bytes(68));
+        if (ReadWmoGroup(emptyGroup, &details).Triangles != 0 || details.CollisionTriangles)
+            throw std::runtime_error("incorrect empty WMO group inventory");
+
+        Reject([&]() { ReadWmoGroup(group, &details); }); // no MOPY for nonempty mesh
         std::cout << "Modern object placement, M2, WMO fixtures and malformed geometry checks passed\n";
         std::cout << "WDT/ADT fixtures and seven malformed input cases and terrain sampling passed\n";
         return 0;
