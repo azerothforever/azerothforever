@@ -41,3 +41,5 @@
 - [P1-V6 单 group WMO 原生装配](P1-WMO-RAW.md)：真实 BSP 几何、MODF 变换与旧 VMAP048 验收。
 
 - [P1-V6 单 group WMO 实测](verification/P1-WMO-RAW.md)：实际 1,556 三角形原生装配及逐项核验。
+
+- [P1-V7A WMO 液体](P1-WMO-LIQUID.md)：实际 MLIQ 高度、tile flags 与原生装配。
