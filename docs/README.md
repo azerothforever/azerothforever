@@ -31,3 +31,5 @@
 - [P1-V4 单 tile 全量 M2 碰撞导出](P1-M2-TILE.md)：实例去重、真实模型覆盖与原生装配验证。
 
 - [P1-V3 原生 VMAP 单实例实测](verification/P1-NATIVE-VMAP.md)：真实 MDDF 实例经原生装配后的三类产物。
+
+- [P1-V4 单 tile 全量 M2 实测](verification/P1-M2-TILE.md)：785 真实实例覆盖及原生装配。

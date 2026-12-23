@@ -188,6 +188,14 @@ int main()
             placement[18] != 42)
             throw std::runtime_error("incorrect single placement serialization");
 
+        M2Placement instance = refs.M2Placements.at(0);
+        auto other = instance;
+        other.UniqueId += 1;
+        std::array repeated{instance, other, instance};
+        if (DeduplicateM2Placements(repeated) != std::vector<M2Placement>{instance, other})
+            throw std::runtime_error("M2 placement deduplication failed");
+
+        Reject([&]() { auto conflicting = repeated; conflicting[2].Scale += 1; DeduplicateM2Placements(conflicting); });
         Reject([&]() { Bytes bad = obj; bad.pop_back(); ReadObjectReferences(bad); });
         Bytes model(282);
         model[0] = 'M';

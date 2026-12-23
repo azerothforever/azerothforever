@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <map>
 #include <stdexcept>
 #include <string_view>
 
@@ -759,6 +760,24 @@ std::vector<std::uint8_t> SerializeRawM2(Bytes data)
         AppendFloat(bytes, F32(vertices, offset));
 
     return bytes;
+}
+
+std::vector<M2Placement> DeduplicateM2Placements(std::span<M2Placement const> placements)
+{
+    std::map<std::uint32_t, M2Placement> unique;
+    for (M2Placement const& placement : placements)
+    {
+        Require(placement.FileDataId && placement.UniqueId && placement.Scale, "invalid M2 placement");
+        auto [entry, inserted] = unique.emplace(placement.UniqueId, placement);
+        Require(inserted || entry->second == placement, "conflicting M2 UniqueId");
+    }
+
+    std::vector<M2Placement> result;
+    result.reserve(unique.size());
+    for (auto const& entry : unique)
+        result.push_back(entry.second);
+
+    return result;
 }
 
 std::vector<std::uint8_t> SerializeSingleM2Placement(M2Placement const& placement,

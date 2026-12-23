@@ -15,6 +15,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -131,6 +132,83 @@ void WriteVerificationArtifact(std::filesystem::path const& output, std::span<st
         throw std::runtime_error("unable to finalize verification artifact");
 }
 
+std::string RawM2Name(std::uint32_t id)
+{
+    std::ostringstream name;
+    name << "FILE" << std::hex << std::uppercase << std::setw(8) << std::setfill('0') << id << ".xxx";
+    return name.str();
+}
+
+void ExportM2Tile(HANDLE storage, WdtTile const& tile, std::filesystem::path const& directory,
+    std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY)
+{
+    auto base = std::filesystem::canonical("build-forever-casc/verification");
+    auto target = std::filesystem::canonical(directory);
+    auto relative = std::filesystem::relative(target, base);
+    if (relative.empty() || relative == "." || *relative.begin() == ".." ||
+        !std::filesystem::is_directory(target) || !std::filesystem::is_empty(target))
+        throw std::runtime_error("M2 tile output must be an empty verification subdirectory");
+
+    std::vector<M2Placement> placements;
+    std::size_t wmoCount = 0;
+    for (auto id : {tile.Obj0Adt, tile.Obj1Adt})
+    {
+        if (!id)
+            continue;
+
+        ObjectReferences refs = ReadObjectReferences(ReadTerrainFile(storage, id));
+        if (refs.LegacyNameCount || refs.M2Placements.size() != refs.DoodadCount)
+            throw std::runtime_error("unsupported object name reference in tile");
+
+        placements.insert(placements.end(), refs.M2Placements.begin(), refs.M2Placements.end());
+        wmoCount += refs.WmoCount;
+    }
+
+    auto unique = DeduplicateM2Placements(placements);
+    std::map<std::uint32_t, std::vector<M2Placement const*>> models;
+    for (auto const& placement : unique)
+        models[placement.FileDataId].push_back(&placement);
+
+    std::vector<std::uint8_t> placementBytes;
+    std::size_t collisionModels = 0, collisionInstances = 0, emptyModels = 0, emptyInstances = 0;
+    for (auto const& [id, instances] : models)
+    {
+        try
+        {
+            auto data = ReadTerrainFile(storage, id);
+            if (!ReadM2Collision(data).Triangles)
+            {
+                ++emptyModels;
+                emptyInstances += instances.size();
+                continue;
+            }
+
+            std::string name = RawM2Name(id);
+            WriteVerificationArtifact(target / name, SerializeRawM2(data), ".xxx");
+            ++collisionModels;
+            for (auto const* placement : instances)
+            {
+                auto bytes = SerializeSingleM2Placement(*placement, mapId, tileX, tileY, name);
+                placementBytes.insert(placementBytes.end(), bytes.begin(), bytes.end());
+                ++collisionInstances;
+            }
+        }
+        catch (std::runtime_error const& error)
+        {
+            throw std::runtime_error("M2 FileDataID " + std::to_string(id) + ": " + error.what());
+        }
+    }
+
+    if (placementBytes.empty())
+        throw std::runtime_error("tile has no M2 collision instances to export");
+
+    WriteVerificationArtifact(target / "dir_bin", placementBytes, "");
+    std::cout << "m2_tile_exported=true source_instances=" << placements.size() << " unique_models=" << models.size()
+        << " duplicate_instances=" << placements.size() - unique.size() << " collision_models=" << collisionModels
+        << " collision_instances=" << collisionInstances << " empty_models=" << emptyModels
+        << " empty_instances=" << emptyInstances << " omitted_wmo_instances=" << wmoCount << " complete_vmap=false\n";
+}
+
 void ProbeCollision(HANDLE storage, WdtTile const& tile, std::filesystem::path const& output,
     std::filesystem::path const& placementOutput, std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY)
 {
@@ -164,9 +242,8 @@ void ProbeCollision(HANDLE storage, WdtTile const& tile, std::filesystem::path c
                 foundM2 = true;
                 if (!output.empty() && !exported)
                 {
-                    std::ostringstream name;
-                    name << "FILE" << std::hex << std::uppercase << std::setw(8) << std::setfill('0') << id << ".xxx";
-                    if (output.filename().string() != name.str())
+                    std::string name = RawM2Name(id);
+                    if (output.filename().string() != name)
                         throw std::runtime_error("M2 output filename must match the actual FileDataID");
 
                     std::vector<std::uint8_t> artifact = SerializeRawM2(modelData);
@@ -178,10 +255,9 @@ void ProbeCollision(HANDLE storage, WdtTile const& tile, std::filesystem::path c
 
                 if (!placementOutput.empty() && !placementExported)
                 {
-                    std::ostringstream name;
-                    name << "FILE" << std::hex << std::uppercase << std::setw(8) << std::setfill('0') << id << ".xxx";
+                    std::string name = RawM2Name(id);
                     if (placementOutput.filename() != "dir_bin" ||
-                        !std::filesystem::is_regular_file(placementOutput.parent_path() / name.str()))
+                        !std::filesystem::is_regular_file(placementOutput.parent_path() / name))
                         throw std::runtime_error("placement needs matching raw model next to dir_bin");
 
                     auto found = std::find_if(refs.M2Placements.begin(), refs.M2Placements.end(),
@@ -189,7 +265,7 @@ void ProbeCollision(HANDLE storage, WdtTile const& tile, std::filesystem::path c
                     if (found == refs.M2Placements.end())
                         throw std::runtime_error("no real model placement available");
 
-                    auto bytes = SerializeSingleM2Placement(*found, mapId, tileX, tileY, name.str());
+                    auto bytes = SerializeSingleM2Placement(*found, mapId, tileX, tileY, name);
                     WriteVerificationArtifact(placementOutput, bytes, "");
                     std::cout << "placement_artifact=" << placementOutput.string() << " bytes=" << bytes.size()
                         << " unique_id=" << found->UniqueId << " scale=" << float(found->Scale) / 1024.0f
@@ -328,6 +404,7 @@ int main(int argc, char** argv)
     std::filesystem::path output;
     std::filesystem::path modelOutput;
     std::filesystem::path placementOutput;
+    std::filesystem::path tileOutput;
     if (argc == 10)
     {
         if (std::string_view(argv[8]) == "--map-output")
@@ -342,9 +419,11 @@ int main(int argc, char** argv)
             collisionProbe = true;
             placementOutput = argv[9];
         }
+        else if (std::string_view(argv[8]) == "--m2-tile-output")
+            tileOutput = argv[9];
         else
         {
-            std::cerr << "Expected --map-output, --m2-output or --placement-output.\n";
+            std::cerr << "Expected --map-output, --m2-output, --placement-output or --m2-tile-output.\n";
             return 2;
         }
     }
@@ -507,6 +586,8 @@ int main(int argc, char** argv)
 
             if (collisionProbe)
                 ProbeCollision(storage.get(), tile, modelOutput, placementOutput, selectedMap, tileX, tileY);
+            if (!tileOutput.empty())
+                ExportM2Tile(storage.get(), tile, tileOutput, selectedMap, tileX, tileY);
 
         }
         else if (fileDataId == 1349477)

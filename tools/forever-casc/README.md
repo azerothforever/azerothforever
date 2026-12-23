@@ -58,3 +58,5 @@ Use `--collision-probe` after world coordinates to inspect bounded M2/WMO sample
 For a verified M2 sample, `--m2-output build-forever-casc/verification/models/FILE007332FB.xxx` writes a new raw VMAP048 file. Inspect with `python tools/forever-casc/verify_vmap_model.py <file>`. This is not an assembled vmap.
 
 Use `--placement-output build-forever-casc/verification/models/dir_bin` with the verified raw model in that directory. The native assembler generated and validated three final VMAP files for one real instance; see [P1-V3](../../docs/verification/P1-NATIVE-VMAP.md).
+
+For an M2-only tile export, use `--m2-tile-output build-forever-casc/verification/m2-tile` with a new empty directory. Verify raw and assembled files with `python -B tools/forever-casc/verify_vmap_tile.py <raw> --native <vmaps>`. See [P1-V4](../../docs/verification/P1-M2-TILE.md). WMO and navigation remain out of scope.

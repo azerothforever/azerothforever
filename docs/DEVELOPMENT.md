@@ -261,7 +261,7 @@ Validate the authenticated account and response layout.
 - [x] P1-M2：真实 LVF0 水域、可无损 holes、MAPS v9 隔离产物 200,540 字节生成，并独立读回高度/区域/水域/洞穴。
 - [x] P1-V：真实 ADT FileDataID、M2 碰撞网格与 WMO group/BSP 样本核验；VMAP048 raw M2 实际产物生成、独立格式读回。
 - [x] P1-V3：实际 M2 单实例通过原生 vmap4_assembler，生成并独立校验 `.vmo/.vmtree/.vmtile`。
-- [ ] P1-V4：单 tile 全量 M2、真实实例覆盖及原生装配。
+- [x] P1-V4：tile (32,48) 全量 785 M2 实例、76 模型核验，454 碰撞实例和 51 模型原生装配及读回。
 - [ ] P1 后续：现代运行时数据接入、GridTerrainData 实际加载、VMAP/MMAP 产物及必要角色创建数据。
 - [ ] 按 P0-P5 进行后续实现，逐项更新验收记录。
 

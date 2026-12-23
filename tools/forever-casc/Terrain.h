@@ -100,6 +100,8 @@ struct M2Placement
     std::array<float, 3> Position;
     std::array<float, 3> Rotation;
     std::uint16_t Scale;
+
+    bool operator==(M2Placement const&) const = default;
 };
 
 struct ObjectReferences
@@ -131,6 +133,8 @@ WmoRootReference ReadWmoRoot(std::span<std::uint8_t const> data);
 CollisionGeometry ReadWmoGroup(std::span<std::uint8_t const> data);
 
 std::vector<std::uint8_t> SerializeRawM2(std::span<std::uint8_t const> data);
+
+std::vector<M2Placement> DeduplicateM2Placements(std::span<M2Placement const> placements);
 
 std::vector<std::uint8_t> SerializeSingleM2Placement(M2Placement const& placement,
     std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, std::string_view modelName);
