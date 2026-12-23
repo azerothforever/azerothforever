@@ -212,7 +212,7 @@ struct WmoRawGroupInput
 };
 
 std::vector<std::uint8_t> SerializeRawWmo(WmoRootReference const& root, std::span<WmoRawGroupInput const> groups,
-    bool embeddedVerified = false);
+    bool embeddedVerified = false, bool complexVerified = false);
 std::vector<std::uint8_t> SerializeRawSingleWmo(WmoRootReference const& root,
     std::span<std::uint8_t const> group, std::uint32_t liquidType = 0, bool embeddedVerified = false);
 std::vector<std::uint8_t> SerializeSingleWmoPlacement(WmoPlacement const& placement,

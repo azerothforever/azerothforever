@@ -69,3 +69,5 @@
 - [P1-V7F2 大型复杂 WMO](P1-WMO-COMPLEX.md)：实际 split/skip 结构、液体材料与最终根装配验收。
 
 - [P1-V7F2A 复杂 WMO 结构实测](verification/P1-WMO-COMPLEX-INVENTORY.md)：真实 split、skip、非视觉液体与嵌入旗标数据。
+
+- [P1-V7F2B 复杂 WMO 原生实测](verification/P1-WMO-COMPLEX-ASSEMBLY.md)：273 group、3786 实例、双 MLIQ 与原生逐项验证。

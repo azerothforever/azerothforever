@@ -27,3 +27,7 @@ F2 完成后再设计完整 tile 的确定性跨父 ID Registry 与 785 顶层 M
 - 6069 选中定义 / 307 种 M2，3,785 碰撞、2,284 零碰撞。真实 MODD flags mask=0x30，其游戏语义未建立；仅 7962574 样本参照固定 ForeverCore `ExtractSet` 对所有实际选中非零 bounding mesh 做碰撞转换，无其它未知位放宽。使用已验证 G3D 原始父+子变换、隔离 ID=0x80000000+MODD index（只测试该 parent）。
 - Native-only `--wmo-complex-output <empty-verification-directory>`；全 289 group 严格读取，实际有效组过滤规则与 F2A 一致，校验真实 LiquidMaterial ID 后写 raw LIQU。`SerializeRawWmo` 仅在明确复杂样本模式启用 skip/split 修复；之前单组/干多组验证路径不变。独立 mixed verifier 比较所有原生组/顶点/三角索引/BIH/liquid 与 raw，额外确认 273 组、3,786 实例、955,905 父三角形、split 85904 的继承和两份真实液体数据。
 - CTest 增加 synthetic skip + split 继承（保留 base index）测试，无效 parent 拒绝测试；此前 7 root 样本仍可用。装配与精确读回成功后再标记 8/8 root；全 tile 的 ID registry、地图 runtime 与现代协议继续独立验收。
+
+## F2B 实际验收
+
+最后大型 root 已真实装配，273 组、3,786 实例、179 模型及两个非视觉 MLIQ 精确读回。见[实测记录](verification/P1-WMO-COMPLEX-ASSEMBLY.md)，下一阶段完整 tile 合并与运行时验收。

@@ -363,6 +363,31 @@ int main()
             throw std::runtime_error("incorrect multi-group WMO raw geometry");
         Reject([&]() { SerializeRawWmo(multiRoot, std::span(groupInputs).first(1)); });
 
+        auto splitRoot = multiRoot;
+        splitRoot.Groups = 3;
+        splitRoot.GroupIds.push_back(1236);
+        auto splitHeader = dryHeader;
+        Put(splitHeader, 56, 0);
+        Put(splitHeader, 60, 0x80);
+        Put(splitHeader, 64, 0);
+        Bytes splitGroup;
+        Add(splitGroup, "MVER", wmoVersion);
+        Add(splitGroup, "MOGP", splitHeader);
+        auto skippedHeader = dryHeader;
+        Put(skippedHeader, 8, 0x80);
+        Bytes skippedGroup;
+        Add(skippedGroup, "MVER", wmoVersion);
+        Add(skippedGroup, "MOGP", skippedHeader);
+        std::array complexInputs{WmoRawGroupInput{dryGroup, 0}, WmoRawGroupInput{splitGroup, 0},
+            WmoRawGroupInput{skippedGroup, 0}};
+        auto complexRaw = SerializeRawWmo(splitRoot, complexInputs, true, true);
+        if (complexRaw.size() != multiRaw.size() || complexRaw[12] != 2 || complexRaw[wmoRaw.size() + 4] != 99)
+            throw std::runtime_error("incorrect complex WMO split/skip serialization");
+        Reject([&]() { auto invalidHeader = splitHeader; Put(invalidHeader, 64, 3); Bytes invalidGroup;
+            Add(invalidGroup, "MVER", wmoVersion); Add(invalidGroup, "MOGP", invalidHeader);
+            auto invalidInputs = complexInputs; invalidInputs[1].Data = invalidGroup;
+            SerializeRawWmo(splitRoot, invalidInputs, true, true); });
+
         Bytes parentGroup;
         Add(parentGroup, "MVER", wmoVersion);
         auto parentHeader = dryHeader;
@@ -392,7 +417,8 @@ int main()
         if (wetRaw.size() != wmoRaw.size() + 59 || wetRaw[52] != 3 || wetRaw[wmoRaw.size()] != 'L')
             throw std::runtime_error("incorrect raw WMO liquid fixture");
         ReadWmoGroup(wetGroup, &details);
-        if (details.LiquidTilesX != 1 || details.LiquidTilesY != 1 || details.LiquidHeights != 4 || details.WetTiles != 1)
+        if (details.LiquidTilesX != 1 || details.LiquidTilesY != 1 || details.LiquidHeights != 4
+            || details.WetTiles != 1)
             throw std::runtime_error("incorrect WMO liquid grid inventory");
         auto namedRoot = root;
         namedRoot.GroupNames = {'a', 'n', 't', 'i', 'p', 'o', 'r', 't', 'a', 'l', 0};

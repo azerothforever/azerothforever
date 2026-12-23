@@ -816,7 +816,7 @@ static void InspectWmoLiquidGrid(Bytes liquid, WmoGroupInventory& inventory)
 
 static CollisionGeometry ReadWmoGroupImpl(Bytes data, WmoGroupInventory* inventory,
     std::vector<std::uint8_t>* rawGroup, std::uint32_t liquidType = 0, bool embeddedVerified = false,
-    bool legacyDry = false)
+    bool legacyDry = false, WmoRootReference const* complexRoot = nullptr)
 {
     std::size_t pos = 0;
     WmoVersion(data, pos);
@@ -928,9 +928,10 @@ static CollisionGeometry ReadWmoGroupImpl(Bytes data, WmoGroupInventory* invento
             }
         }
     }
-    if (rawGroup)
+    Require(!rawGroup || inventory, "missing WMO export inventory");
+    if (rawGroup && (!complexRoot || !ShouldSkipWmoGroup(*complexRoot, *inventory)))
     {
-        Require(inventory && inventory->BspNodes && inventory->BspTriangles && !inventory->HasWideIndices,
+        Require(inventory->BspNodes && inventory->BspTriangles && !inventory->HasWideIndices,
             "unsupported WMO collision index layout");
         Require((embeddedVerified || !inventory->DoodadReferences) && !(inventory->Flags & (0x80 | 0x4000000)),
             "WMO group requires unsupported doodad or skip handling");
@@ -1016,28 +1017,57 @@ std::uint32_t ResolveWmoLiquidType(WmoRootReference const& root, WmoGroupInvento
 }
 
 std::vector<std::uint8_t> SerializeRawWmo(WmoRootReference const& root, std::span<WmoRawGroupInput const> groups,
-    bool embeddedVerified)
+    bool embeddedVerified, bool complexVerified)
 {
     Require(root.RootId && root.Groups && groups.size() == root.Groups && root.GroupIds.size() == root.Groups &&
         std::set<std::uint32_t>(root.GroupIds.begin(), root.GroupIds.end()).size() == root.Groups &&
         (embeddedVerified || !root.DoodadDefinitions), "unsupported WMO root for group export");
     std::vector<std::uint8_t> bytes;
     FourCC(bytes, std::string_view("VMAP048\0", 8));
-    Append32(bytes, 0); // filled with actual total vertices below
-    Append32(bytes, root.Groups);
+    Append32(bytes, 0); // actual total vertices
+    Append32(bytes, 0); // actual output groups
     Append32(bytes, root.RootId);
     std::uint64_t totalVertices = 0;
+    std::uint32_t outputGroups = 0;
+    std::vector<WmoGroupInventory> details;
+    std::vector<std::size_t> offsets;
     for (auto const& input : groups)
     {
-        WmoGroupInventory details;
-        auto geometry = ReadWmoGroupImpl(input.Data, &details, &bytes, input.LiquidType, embeddedVerified,
-            !(root.Flags & 4));
-        Require(!input.LiquidType || ResolveWmoLiquidType(root, details) == input.LiquidType, "WMO liquid ID mismatch");
+        std::size_t offset = bytes.size();
+        WmoGroupInventory info;
+        auto geometry = ReadWmoGroupImpl(input.Data, &info, &bytes, input.LiquidType, embeddedVerified,
+            !(root.Flags & 4), complexVerified ? &root : nullptr);
+        details.push_back(std::move(info));
+        bool emitted = bytes.size() != offset;
+        offsets.push_back(emitted ? offset : 0);
+        if (!emitted)
+            continue;
+        Require(!input.LiquidType || ResolveWmoLiquidType(root, details.back()) == input.LiquidType,
+            "WMO liquid ID mismatch");
         totalVertices += geometry.Vertices;
+        ++outputGroups;
     }
-    Require(totalVertices <= std::numeric_limits<std::uint32_t>::max(), "WMO total vertices outside raw format");
-    for (std::size_t i = 0; i < 4; ++i)
-        bytes[8 + i] = static_cast<std::uint8_t>(totalVertices >> (8 * i));
+    Require(outputGroups && totalVertices <= std::numeric_limits<std::uint32_t>::max(), "invalid WMO output counts");
+    auto overwrite32 = [&](std::size_t offset, std::uint32_t value)
+    {
+        for (std::size_t i = 0; i < 4; ++i)
+            bytes[offset + i] = static_cast<std::uint8_t>(value >> (8 * i));
+    };
+    if (complexVerified)
+    {
+        for (std::size_t i = 0; i < details.size(); ++i)
+        {
+            auto const& info = details[i];
+            if (!offsets[i] || !(info.Flags2 & 0x80))
+                continue;
+            Require(info.ParentGroup < details.size() && info.ParentGroup != i &&
+                !(details[info.ParentGroup].Flags2 & 0x80) && details[info.ParentGroup].GroupId,
+                "invalid or nested WMO split parent");
+            overwrite32(offsets[i] + 4, details[info.ParentGroup].GroupId);
+        }
+    }
+    overwrite32(8, static_cast<std::uint32_t>(totalVertices));
+    overwrite32(12, outputGroups);
     return bytes;
 }
 
@@ -1153,7 +1183,7 @@ EmbeddedM2Transform ComputeEmbeddedM2Transform(WmoPlacement const& parent, WmoEm
     Require((parent.Flags & 0x8) && !(parent.Flags & ~0xC) && (!(parent.Flags & 4) || parent.Scale == 1024),
         "unsupported embedded M2 parent flags or scale");
     // P1-V7F1: only the actual 7556033 sample permits observed 0x10; its game semantics are not established.
-    std::uint32_t supportedFlags = parent.FileDataId == 7556033 ? 0x13 : 0x3;
+    std::uint32_t supportedFlags = parent.FileDataId == 7962574 ? 0x33 : parent.FileDataId == 7556033 ? 0x13 : 0x3;
     Require(child.FileDataId && !(child.Flags & ~supportedFlags) && std::isfinite(child.Scale) && child.Scale > 0,
         "unsupported embedded M2 child flags or scale");
     G3D::Vector3 parentPos(parent.Position[2], parent.Position[0], parent.Position[1]);

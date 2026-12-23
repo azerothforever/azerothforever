@@ -78,3 +78,5 @@ Native `--wmo-multigroup-output <empty-verification-directory>` exports the actu
 Native `--wmo-dry-root-output <empty-verification-directory> <111538|7556033>` exports either verified dry multi-group root and its embedded models. The observed 7556033 flag 0x10 path is a bounded reference-backed collision experiment; game semantics remain unverified. See [P1-V7F1](../../docs/verification/P1-WMO-MODERN-DRY.md).
 
 Use `--wmo-complex-inventory` for the actual final complex root: group names/skip, split parent IDs, liquid material flags, and selected embedded model coverage. See [P1-V7F2A](../../docs/verification/P1-WMO-COMPLEX-INVENTORY.md). No complex model is exported by this read-only command.
+
+Native `--wmo-complex-output <empty-verification-directory>` exports the last verified complex WMO with split-group inheritance, two real non-visual liquids, and all 3,785 collidable embedded placements. The mixed verifier confirms exact native meshes. See [P1-V7F2B](../../docs/verification/P1-WMO-COMPLEX-ASSEMBLY.md). Isolation IDs are not a complete-map registry.

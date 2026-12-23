@@ -470,7 +470,8 @@ void ExportEmbeddedM2Sample(HANDLE storage, WdtTile const& tile, std::filesystem
 {
     struct Sample { std::uint32_t file, instance, groups, selected, collidable; };
     constexpr std::array samples{Sample{107202, 10228, 1, 2, 2}, Sample{110750, 71448, 10, 87, 64},
-        Sample{111538, 71446, 12, 122, 76}, Sample{7556033, 10286, 12, 150, 80}};
+        Sample{111538, 71446, 12, 122, 76}, Sample{7556033, 10286, 12, 150, 80},
+        Sample{7962574, 10047, 289, 6069, 3785}};
     auto sample = std::find_if(samples.begin(), samples.end(), [sampleFile](Sample const& entry)
         { return entry.file == sampleFile; });
     if (sample == samples.end())
@@ -513,19 +514,53 @@ void ExportEmbeddedM2Sample(HANDLE storage, WdtTile const& tile, std::filesystem
     auto data = ReadWmoEmbeddedData(rootData);
     if (root.GroupIds.size() != sample->groups || root.Groups != sample->groups)
         throw std::runtime_error("unexpected sample base group count");
+    bool complexSample = sampleFile == 7962574;
     std::vector<std::vector<std::uint8_t>> groupData;
+    std::vector<std::uint32_t> groupLiquids;
     std::vector<std::uint16_t> references;
+    std::size_t skipped = 0, wetGroups = 0;
+    std::uint64_t totalVertices = 0, totalTriangles = 0;
     for (auto groupId : root.GroupIds)
     {
         groupData.push_back(ReadTerrainFile(storage, groupId));
         WmoGroupInventory info;
-        ReadWmoGroup(groupData.back(), &info);
-        if (info.Flags & (0x80 | 0x4000000))
-            throw std::runtime_error("sample WMO group is excluded");
+        auto geometry = ReadWmoGroup(groupData.back(), &info);
+        if (ShouldSkipWmoGroup(root, info))
+        {
+            if (!complexSample)
+                throw std::runtime_error("sample WMO group is excluded");
+            ++skipped;
+            groupLiquids.push_back(0);
+            continue;
+        }
+        totalVertices += geometry.Vertices;
+        totalTriangles += info.BspTriangles;
         references.insert(references.end(), info.DoodadIndices.begin(), info.DoodadIndices.end());
-        std::cout << "sample_group=" << groupId << " group_id=" << info.GroupId
-            << " raw_group_liquid=" << info.LiquidType << '\n';
+        std::uint32_t liquidType = 0;
+        if (complexSample && (info.HasLiquid || info.LiquidType))
+        {
+            liquidType = ResolveWmoLiquidType(root, info);
+            auto types = ReadTerrainFile(storage, 1371380);
+            auto materials = ReadTerrainFile(storage, 1132538);
+            auto material = ReadLiquidType(types, ReadWdc5(types), liquidType).MaterialId;
+            auto flags = ReadLiquidMaterialFlags(materials, ReadWdc5(materials), material);
+            bool expected = (groupId == 7964807 && liquidType == 13 && info.LiquidHeights == 36 &&
+                info.LiquidTilesX == 5 && info.LiquidTilesY == 5) ||
+                (groupId == 7964878 && liquidType == 1344 && info.LiquidHeights == 14014 &&
+                info.LiquidTilesX == 97 && info.LiquidTilesY == 142);
+            if (!expected || flags != 1)
+                throw std::runtime_error("unexpected complex sample liquid evidence");
+            ++wetGroups;
+            std::cout << "complex_export_liquid=" << groupId << " type=" << liquidType
+                << " heights=" << info.LiquidHeights << " wet_tiles=" << info.WetTiles << '\n';
+        }
+        groupLiquids.push_back(liquidType);
+        if (!complexSample)
+            std::cout << "sample_group=" << groupId << " group_id=" << info.GroupId
+                << " raw_group_liquid=" << info.LiquidType << '\n';
     }
+    if (complexSample && (skipped != 16 || wetGroups != 2 || totalVertices != 864177 || totalTriangles != 955905))
+        throw std::runtime_error("complex sample group counts differ from verification evidence");
     auto selected = SelectWmoDoodads(data, parent->DoodadSet, references);
     if (selected.size() != sample->selected)
         throw std::runtime_error("unexpected sample embedded instance count");
@@ -533,7 +568,7 @@ void ExportEmbeddedM2Sample(HANDLE storage, WdtTile const& tile, std::filesystem
     for (auto index : selected)
         flagMask |= data.Definitions[index].Flags;
     std::cout << "embedded_definition_flag_mask=" << flagMask << " parent=" << parent->UniqueId << '\n';
-    if (flagMask & ~(sampleFile == 7556033 ? 0x13U : 0x3U))
+    if (flagMask & ~(sampleFile == 7962574 ? 0x33U : sampleFile == 7556033 ? 0x13U : 0x3U))
         throw std::runtime_error("unverified embedded definition flags");
 
     std::vector<std::uint8_t> dir;
@@ -580,9 +615,9 @@ void ExportEmbeddedM2Sample(HANDLE storage, WdtTile const& tile, std::filesystem
         auto name = RawModelName(parent->FileDataId);
         auto bytes = SerializeSingleWmoPlacement(*parent, mapId, tileX, tileY, name);
         std::vector<WmoRawGroupInput> inputs;
-        for (auto const& group : groupData)
-            inputs.push_back({group, 0}); // dry-only samples
-        WriteVerificationArtifact(target / name, SerializeRawWmo(root, inputs, true), ".xxx");
+        for (std::size_t i = 0; i < groupData.size(); ++i)
+            inputs.push_back({groupData[i], groupLiquids[i]});
+        WriteVerificationArtifact(target / name, SerializeRawWmo(root, inputs, true, complexSample), ".xxx");
         dir.insert(dir.end(), bytes.begin(), bytes.end());
         std::cout << "combined_wmo=" << parent->FileDataId << " root_flags=" << root.Flags
             << " groups=" << root.Groups << " parent=" << parent->UniqueId << '\n';
@@ -695,7 +730,8 @@ void InventoryComplexWmo(HANDLE storage, WdtTile const& tile)
         collision += found->second;
     }
     std::cout << "complex_inventory_complete=true root=" << placement->FileDataId << " parent=" << placement->UniqueId
-        << " parent_flags=" << placement->Flags << " parent_scale=" << placement->Scale << " base_groups=" << root.Groups
+        << " parent_flags=" << placement->Flags << " parent_scale=" << placement->Scale << " base_groups="
+            << root.Groups
         << " skipped=" << skipped << " flag_skipped=" << flagSkipped << " named_skipped=" << namedSkipped
         << " split_children=" << splits << " vertices=" << vertices << " collision_triangles=" << triangles
         << " liquid_groups=" << actualLiquids << " visual_liquid_groups=" << visualLiquids
@@ -910,6 +946,7 @@ int main(int argc, char** argv)
     std::filesystem::path combinedOutput;
     std::filesystem::path multigroupOutput;
     std::filesystem::path dryRootOutput;
+    std::filesystem::path complexOutput;
     std::uint32_t dryRootId = 0;
 #endif
     if (argc == 10)
@@ -939,6 +976,8 @@ int main(int argc, char** argv)
             combinedOutput = argv[9];
         else if (std::string_view(argv[8]) == "--wmo-multigroup-output")
             multigroupOutput = argv[9];
+        else if (std::string_view(argv[8]) == "--wmo-complex-output")
+            complexOutput = argv[9];
 #endif
         else
         {
@@ -1141,6 +1180,8 @@ int main(int argc, char** argv)
                 ExportEmbeddedM2Sample(storage.get(), tile, multigroupOutput, selectedMap, tileX, tileY, true, 110750);
             if (!dryRootOutput.empty())
                 ExportEmbeddedM2Sample(storage.get(), tile, dryRootOutput, selectedMap, tileX, tileY, true, dryRootId);
+            if (!complexOutput.empty())
+                ExportEmbeddedM2Sample(storage.get(), tile, complexOutput, selectedMap, tileX, tileY, true, 7962574);
 #endif
 
         }
