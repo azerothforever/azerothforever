@@ -37,3 +37,5 @@
 - [P1-V5 WMO 完整结构清点](P1-WMO-INVENTORY.md)：多 group、碰撞分类、液体、内嵌模型的实测边界。
 
 - [P1-V5 WMO 完整清点实测](verification/P1-WMO-INVENTORY.md)：327 个基础组、现代材质和 BSP 实测。
+
+- [P1-V6 单 group WMO 原生装配](P1-WMO-RAW.md)：真实 BSP 几何、MODF 变换与旧 VMAP048 验收。
