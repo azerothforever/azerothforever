@@ -25,7 +25,8 @@ public:
     using Handler = std::function<std::optional<Bytes>(WorldIdentity, std::span<std::uint8_t const>)>;
 
     // Handler receives the authenticated identity copy and GCM plaintext (including opcode); nullopt closes,
-    // engaged empty means no reply. Production handlers must enqueue bounded gameplay work.
+    // engaged empty means no reply. The handler executes on bounded worker, never the IO strand.
+    // An active job may finish after cancellation; its response is discarded. Writes need their own transaction policy.
     ModernWorldConnection(boost::asio::ip::tcp::socket socket, std::unique_ptr<ModernWorldAuthGate> gate,
         Bnet::BoundedDispatch& worker, Handler handler,
         std::chrono::steady_clock::duration timeout = std::chrono::seconds(10));
@@ -42,6 +43,7 @@ private:
     void ReadFrame();
     void DispatchFrame();
     void CompleteAuth(std::optional<Bytes> reply);
+    void CompleteGameplay(std::optional<Bytes> reply);
     void Close();
 
     boost::asio::ip::tcp::socket _socket;

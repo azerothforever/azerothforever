@@ -24,6 +24,16 @@ void Wipe(RecordCipher::Bytes& bytes)
         OPENSSL_cleanse(bytes.data(), bytes.size());
     bytes.clear();
 }
+
+struct GameplayBuffer
+{
+    std::optional<RecordCipher::Bytes> Data;
+    ~GameplayBuffer()
+    {
+        if (Data)
+            Wipe(*Data);
+    }
+};
 }
 
 ModernWorldConnection::ModernWorldConnection(asio::ip::tcp::socket socket,
@@ -184,18 +194,57 @@ void ModernWorldConnection::DispatchFrame()
         Wipe(*plaintext);
         return Close();
     }
-    std::optional<Bytes> response;
-    try { response = _handler(*identity, *plaintext); }
-    catch (...) { }
-    Wipe(*plaintext);
-    if (!response)
+    std::shared_ptr<GameplayBuffer> buffer;
+    try
+    {
+        buffer = std::make_shared<GameplayBuffer>();
+        buffer->Data = std::move(plaintext);
+    }
+    catch (...)
+    {
+        if (plaintext)
+            Wipe(*plaintext);
         return Close();
+    }
+
+    // Only the worker owns and reads the authenticated payload while dispatch is pending.
+    // A closed connection may outlive a bounded read job, but it cannot send that job's reply.
+    ArmDeadline();
+    if (!_worker.TryPost([self = shared_from_this(), scope = *identity, buffer]
+    {
+        std::optional<Bytes> response;
+        try
+        {
+            if (!self->_cancelled.load())
+                response = self->_handler(scope, *buffer->Data);
+        }
+        catch (...) { }
+        Wipe(*buffer->Data);
+        buffer->Data = std::move(response);
+        asio::post(self->_strand, [self, buffer]
+        {
+            self->CompleteGameplay(std::move(buffer->Data));
+        });
+    }))
+        Close();
+}
+
+void ModernWorldConnection::CompleteGameplay(std::optional<Bytes> response)
+{
+    if (_closed || std::chrono::steady_clock::now() >= _deadline.expiry() || !response)
+    {
+        if (response)
+            Wipe(*response);
+        return Close();
+    }
     if (response->empty())
         return ReadFrame();
+
     auto encrypted = _gate->Seal(*response);
     Wipe(*response);
     if (!encrypted)
         return Close();
+
     Write(std::move(*encrypted));
 }
 

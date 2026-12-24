@@ -2,7 +2,7 @@
 import secrets
 
 
-def prepare_roster(db, env):
+def prepare_roster(db, env, bound_account, bound_game):
     database = "af_modern_characters_test"
     user = "af_roster_readonly"
     password = secrets.token_hex(24)
@@ -33,6 +33,9 @@ def prepare_roster(db, env):
               row(302, 402, realm, 2, 10, bytes([0xED, 0xA0, 0x80]), 1),
               row(303, 403, realm, 2, 11, bytes([0xF4, 0x90, 0x80, 0x80]), 1)]
     values += [row(200, 300, realm, 2, 1000 + i, f"Overflow{i}", i) for i in range(65)]
+    values += [row(bound_account, bound_game, realm, 2, 90001, "AuthorizedRoster", 1),
+               row(bound_account, bound_game, realm + 1, 2, 90002, "ForeignRealmRoster", 1),
+               row(bound_account + 10000, bound_game, realm, 2, 90003, "ForeignAccountRoster", 1)]
     prefix = ("INSERT INTO forever_character_roster(realm_address,bnet_account_id,game_account_id,game_region,"
               "guid,name,race,character_class,sex,level,slot_position) VALUES ")
     db.run(prefix + ",".join(values) + ";", database)

@@ -14,3 +14,7 @@ P4-B2 已把身份绑定交接到 ACK 后 GCM handler；P4-B3 只读库通过真
 ## 验收
 
 原有 20 项协议回归继续通过；真实合成 TCP workflow 和只读 repository 值匹配、拒绝错误账号 payload、队列满/queued timeout 跳过、running timeout 不产生响应，C++ 样式检查。未完成实际客户端 opcode、合法认证、完整 roster 编码或角色进入世界；继续按 P4/P5 数据和协议计划。
+
+## P4-B4 验收
+
+复用 BoundedDispatch：ACK 后认证身份与 GCM plaintext 由 worker 处理，strand 只接收完成结果并加密；每连接保序，满载拒绝、queued timeout 跳过、active timeout 关闭并丢弃结果。真实 TCP local fixture 新增三种 gameplay 超时/容量回归（2.62s）；独立 MySQL durable grant 两连接竞争唯一胜者，使用 SELECT-only characters repository 按其完整身份查询并在 GCM 中得到精确合成 roster（排除其他账号和 Realm）；插入客户端额外 account bytes 触发拒绝且 query count 保持 1，重放亦拒绝。全量 CTest 20/20（51.86 秒），C++ codestyle 通过，临时 MySQL 正常停止。专用测试字节 opcode/result，不真实 71619 列表/认证。

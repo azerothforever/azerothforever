@@ -325,7 +325,7 @@ def verify(db, adapter_test=None, server_test=None, world_test=None):
                    AF_AUTH_TEST_DISABLED_GAME=str(disabled_game), AF_AUTH_TEST_LOCKED_GAME=str(locked_game))
         env["PATH"] = os.pathsep.join((str(db.basedir / "lib"), str(db.basedir / "bin"), env.get("PATH", "")))
         from test_roster_fixture import prepare_roster
-        prepare_roster(db, env)
+        prepare_roster(db, env, account, game)
         result = subprocess.run([str(adapter_test)], env=env, text=True, encoding="utf-8", capture_output=True,
                                 timeout=60, creationflags=db.flags)
         if result.returncode != 0:
