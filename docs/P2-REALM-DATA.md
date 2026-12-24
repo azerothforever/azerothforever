@@ -1,0 +1,20 @@
+# P2-D2 — 目标 71619 Realm 配置数据证据
+
+## 2026-12-24 本地只读发现
+
+客户端预检确认 `wowf / cn / 1.60.1.71619`，实际配置哈希一致。使用已有固定 CascLib 只读 probe，不修改客户端、不导出原始 DB2/游戏资产。文件 ID 与字段布局依据公开 [WoWDBDefs manifest](https://github.com/wowdev/WoWDBDefs/blob/master/manifest.json) 和 [Cfg_SuperDistrict.dbd](https://github.com/wowdev/WoWDBDefs/blob/master/definitions/Cfg_SuperDistrict.dbd) 等定义，以实际目标表头为准。
+
+| 表 | FileDataID | table hash | layout hash | 可读原始行 / copy | 加密不可读 |
+|---|---:|---|---|---:|---:|
+| Cfg_SuperDistrict | 7929271 | FFD9D676 | 71CA0374 | 8 / 0 | 0 |
+| Cfg_Configs | 1080949 | 091F6599 | E7594137 | 4 / 10 | 0 |
+| Cfg_Regions | 1082876 | A77E7F0D | 66694D4D | 249 / 0 | 0 |
+| Cfg_Categories | 1068162 | C7ED797D | 8710BE94 | 90 / 10 | 0 |
+
+各实际 probe 均退出 0，Map.db2 基线保持原有 75/81 可读、6 加密不可读（退出 3），不恢复缺失数据。Cfg_SuperDistrict 的公共 DBD 明确包含 **1.60.1.71619**，layout 71CA0374，外置 ID + 两个 32 位整数 ContentSetID 与未知字段（Field_1_60_1_69876_001）。实际 8 行、ID 1..15、两列 signed immediate；不得用参考 71542 只覆盖 1..4 的静态映射，不给未知字段赋予猜测含义。
+
+## 实现方案与验收
+
+- 先扩展已有有界 WDC5 reader，精确约束 table/layout、字段数、未缺失/未加密、行数；复用 validated RecordIds 和 ReadScalar32，signed immediate 做实际符号扩展。遍历全部已验证 ID，输出数字 ID/contentSet/未知字段作为只读诊断，未知不解释，保留负/零 sentinel，不创建虚构映射。synthetic fixture 验证外置 ID、字段顺序、signed 值及拒绝错误 layout；真实 CASC 8/8 实测为第二验收。不得把原始 DB2 资产入库。
+- 后续 Cfg_Configs/Regions/Categories 按独立 71619 DBD 与实际 layout/字段顺序建读者，解析 copy 与压缩，区分账号授权 region 和 Realm packed region；不要把已验证的 FileDataID 或表头当作已解析字段。Cfg_Languages / Cfg_ContentSet 尚无明确独立 FileDataID 证据，不猜测不存在的表。
+- 只有明确来自目标数据的 cfg id/content set/super district 映射才进入可配置只读 Realm catalog；数据不足时保留 empty/offline；授权数据库另采用 additive migration 或明确 read-only query，生产不自动迁移。真正 World online 状态要以合法认证、实际监听与健康状态为准。
