@@ -33,3 +33,8 @@
 ## B1c 可恢复数值清单
 
 `--map-inventory --inventory-output <new .tsv>` 保存数值 Map/WDT/ADT ID、坐标/缺失状态、固定 build/layout header 和完成计数 footer，严格限制新文件位于 ignored verification 目录，禁止覆盖。真实 `build-forever-casc/verification/map-inventory-71619-v1.tsv` 220909 bytes、75 map rows / 3322 tile rows / 3322 root refs / 6 encrypted unavailable，独立 Python 验证器检查 target、列、唯一 tile、对应 WDT、root 状态和 footer，2/2 unittest（含截断、重复、错 root、错 WDT、错版本/计数拒绝）及实际 manifest 校验通过。SHA256 `2262cf5e168115da38e8f0e6d73a5e625f820d8796ef963a09e9706e6f2a2943`。清单是本地元数据，未上传，也不是 ADT 已解包/已生成 MAPS 的证明。下一步 B2 仅对已校验 root 引用做容量受限小批转换。
+
+
+## B2a 确定性小批计划（尚不导出）
+
+`plan_map_batch.py` 独立校验整个 TSV，再按 map/y/x 排序挑选有 root 引用的图块；已完成的经过验证 ledger key 可过滤（CLI 当前不把未验证已有输出当作完成）。默认8、最多32 tiles，1–64 MiB 显式预算，预留至少1 GiB，按每 tile 1 MiB 临时 MAPS-only 上限计划；后续实际转换必须测量并强制预算。Python 2/2 测试验证选择、去重过滤、错误预算和空间不足。实际 local 71619 manifest 在可用约5.60GB时按4 tiles/4MiB计划 Map0 (35–38,20)，root IDs 778497、778692、778882、779067；尚未提取，未来逐 tile verify/atomic artifact/ledger 后才称已完成。
