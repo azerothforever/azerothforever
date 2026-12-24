@@ -372,3 +372,5 @@ Validate the authenticated account and response layout.
 - [x] P1-D7a：第五图块 Map1(30,12) WMO root111098 的 4 个湿组全来自 uniform MLIQ 湿码0，150湿格/56干格/265高度，候选 type13、Material1/Flags1/LVF0/SoundBank0，451/451实际定义引用覆盖；源951572 bytes。独立真实验证、错误图块拒绝、CASC2/2、Python60/60、普通/native Release、style通过；仍未导出 VMAP/MMAP，无场景准入。
 
 - [x] P1-D7b：第五图块实验性 raw collision 实际617实例（434 direct、2 WMO、181 embedded）、95模型/38258三角面/97文件685508 bytes，真实源2871992 bytes；四 wet LIQU 全高度/flag/头指纹独立匹配，451+184定义两根闭合；普通/native Release、CASC2/2、Python62/62、style、第二/三/四 raw 全回归、3负例通过。源 MTR2 hash 不变；仍未生成 native VMAP/MMAP。
+
+- [x] P1-D7c：第五图块 native VMAP 实际617实例/95模型/97文件1605041 bytes，四组 LIQU byte-match、实际湿格局部/世界液面与干格拒绝核验。MTR2候选1326.40686/area188/0液层/静态无hit/LoS clear；nav unavailable。CASC2/2、Python64/64、协议1/1、native Release、style、前三/第四及完整 pilot回归通过。7/8候选静态几何，6/8局部寻路；无真实入场。

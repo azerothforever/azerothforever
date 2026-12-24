@@ -225,16 +225,72 @@ void CheckMmap(std::string const& mapPath, std::string const& dataPath)
         << " end_world=" << nearestEnd[2] << ',' << nearestEnd[0] << ',' << nearestEnd[1] << '\n';
 }
 
+void CheckFifthWmoLiquids(VMAP::ModelInstance* models, uint32 count)
+{
+    auto instance = std::find_if(models, models + count, [](auto const& m) { return m.ID == 138950; });
+    Require(instance != models + count && instance->getWorldModel(), "fifth WMO parent unavailable");
+    std::vector<VMAP::GroupModel> groups;
+    instance->getWorldModel()->GetGroupModels(groups);
+    Require(groups.size() == 13, "fifth WMO native group count differs");
+    G3D::Matrix3 rotation = G3D::Matrix3::fromEulerAnglesZYX(G3D::toRadians(instance->iRot.y),
+        G3D::toRadians(instance->iRot.x), G3D::toRadians(instance->iRot.z));
+    struct Wet { uint32 Index, X, Y, Count; };
+    constexpr std::array<Wet, 4> expected{{{1,4,5,18}, {2,4,5,19}, {3,12,8,72}, {6,7,10,41}}};
+    for (auto const& e : expected)
+    {
+        auto& group = groups[e.Index];
+        std::vector<G3D::Vector3> vertices;
+        std::vector<VMAP::MeshTriangle> triangles;
+        VMAP::WmoLiquid* liquid = nullptr;
+        group.GetMeshData(vertices, triangles, liquid);
+        Require(liquid && group.GetLiquidType() == 13, "fifth WMO native liquid missing");
+        uint32 width = 0, height = 0;
+        G3D::Vector3 corner;
+        liquid->GetPosInfo(width, height, corner);
+        Require(width == e.X && height == e.Y, "fifth WMO native liquid dimensions differ");
+        auto flags = liquid->GetFlagsStorage();
+        auto wet = std::find_if(flags, flags + width * height, [](uint8 f) { return (f & 15) != 15; });
+        auto dry = std::find_if(flags, flags + width * height, [](uint8 f) { return (f & 15) == 15; });
+        Require(wet != flags + width * height && dry != flags + width * height &&
+            std::count_if(flags, flags + width * height, [](uint8 f) { return (f & 15) != 15; }) == e.Count,
+            "fifth WMO native wet/dry count differs");
+        auto center = [&](std::size_t index)
+        {
+            return G3D::Vector3(corner.x + LIQUID_TILE_SIZE * (index % width + 0.5f),
+                corner.y + LIQUID_TILE_SIZE * (index / width + 0.5f), corner.z);
+        };
+        auto local = center(wet - flags);
+        float localHeight = 0, dryHeight = 0;
+        Require(group.GetLiquidLevel(local, localHeight) && std::isfinite(localHeight) &&
+            !group.GetLiquidLevel(center(dry - flags), dryHeight), "fifth WMO wet/dry query differs");
+        auto internal = instance->iPos + rotation * (local * instance->iScale);
+        VMAP::LocationInfo location;
+        location.hitModel = &group;
+        float transformed = 0;
+        Require(instance->GetLiquidLevel(internal, location, transformed), "fifth WMO transformed liquid missing");
+        local.z = localHeight;
+        float expectedHeight = (instance->iPos + rotation * (local * instance->iScale)).z;
+        Require(std::isfinite(transformed) && std::abs(transformed - expectedHeight) < 0.002f,
+            "fifth WMO transformed height differs");
+        auto world = VMAP::VMapMgr2::convertPositionToInternalRep(internal.x, internal.y, transformed);
+        std::cout << "fifth_wmo_liquid_group=" << 111106 + e.Index << " parent=138950 group_id=" << group.GetWmoID()
+            << " type=13 wet_index=" << wet - flags << " dry_index=" << dry - flags
+            << " local_height=" << localHeight << " world_x=" << world.x << " world_y=" << world.y
+            << " world_height=" << transformed << " dry_rejected=1\n";
+    }
+}
+
 void CheckEntryPoint(char** argv, std::string_view mode)
 {
     bool const second = mode == "--entry-point-1-32-37";
     bool const third = mode == "--entry-point-0-31-43";
     bool const modernNav = mode == "--modern-nav-entry-point-1-39-33";
-    bool const modern = modernNav || mode == "--modern-entry-point-1-39-33";
+    bool const fifth = mode == "--modern-entry-point-1-30-12";
+    bool const modern = fifth || modernNav || mode == "--modern-entry-point-1-39-33";
     uint32 const map = second || modern ? 1 : 0;
-    uint32 const tileX = modern ? 39 : third ? 31 : 32;
-    uint32 const tileY = modern ? 33 : third ? 43 : second ? 37 : 48;
-    uint32 const expectedInstances = modern ? 544 : third ? 985 : second ? 315 : 4469;
+    uint32 const tileX = fifth ? 30 : modern ? 39 : third ? 31 : 32;
+    uint32 const tileY = fifth ? 12 : modern ? 33 : third ? 43 : second ? 37 : 48;
+    uint32 const expectedInstances = fifth ? 617 : modern ? 544 : third ? 985 : second ? 315 : 4469;
     auto parse = [](std::string const& text)
     {
         std::size_t consumed = 0;
@@ -247,6 +303,29 @@ void CheckEntryPoint(char** argv, std::string_view mode)
         std::floor(32.0 - double(x) / 533.33333) == tileY, "entry point outside verified tile");
 
     auto root = std::filesystem::canonical(argv[2]);
+    if (fifth)
+    {
+        Require(x == 10311.2998046875f && y == 832.4630126953125f && z == 1326.4100341796875f,
+            "fifth entry requires the exact source candidate");
+        Require(root == std::filesystem::canonical("build-forever-casc/verification") /
+            "start-collision-1-30-12-native" && root == std::filesystem::absolute(argv[2]).lexically_normal(),
+            "unexpected fifth native directory");
+        Require(!std::filesystem::is_symlink(std::filesystem::symlink_status(root / "vmaps")),
+            "unsafe fifth VMAP directory");
+        std::size_t files = 0, bytes = 0;
+        for (auto const& file : std::filesystem::directory_iterator(root / "vmaps"))
+        {
+            Require(file.is_regular_file() && !file.is_symlink() &&
+                (file.path().extension() == ".vmo" || file.path().filename() == "001.vmtree" ||
+                file.path().filename() == "001_30_12.vmtile"), "unexpected fifth VMAP artifact");
+            ++files;
+            bytes += file.file_size();
+        }
+        Require(files == 97 && bytes == 1605041 &&
+            std::filesystem::file_size(root / "vmaps/001.vmtree") == 12549 &&
+            std::filesystem::file_size(root / "vmaps/001_30_12.vmtile") == 53074,
+            "fifth native VMAP file inventory differs");
+    }
     GridTerrainData terrain;
     float height = 0;
     uint32 area = 0;
@@ -261,14 +340,25 @@ void CheckEntryPoint(char** argv, std::string_view mode)
                 "start-collision-1-39-33-modern-mmap", "unexpected modern navigation directory");
         Require(!std::filesystem::exists(root / "maps") &&
             std::filesystem::exists(root / "mmaps") == modernNav, "modern entry directory type differs");
-        std::ifstream stream(root / "modern-1-39-33.mterrain", std::ios::binary | std::ios::ate);
+        auto terrainFile = root / (fifth ? "modern-1-30-12.mterrain" : "modern-1-39-33.mterrain");
+        if (fifth)
+            Require(!std::filesystem::is_symlink(std::filesystem::symlink_status(terrainFile)) &&
+                std::filesystem::file_size(terrainFile) == 159623, "fifth MTR2 file differs");
+        std::ifstream stream(terrainFile, std::ios::binary | std::ios::ate);
         auto size = stream.tellg();
         Require(stream && size > 0 && size <= 8 * 1024 * 1024, "invalid modern terrain size");
         std::vector<uint8> bytes(static_cast<std::size_t>(size));
         stream.seekg(0);
         Require(bool(stream.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) &&
             stream.peek() == std::char_traits<char>::eof(), "unable to read exact modern terrain file");
-        auto grid = ReadModernTerrain(bytes, 71619, map, tileX, tileY, 782779, 786440);
+        if (fifth)
+        {
+            std::ifstream original(root.parent_path() / terrainFile.filename(), std::ios::binary);
+            std::vector<uint8> source(bytes.size());
+            Require(bool(original.read(reinterpret_cast<char*>(source.data()), source.size())) &&
+                original.peek() == std::char_traits<char>::eof() && source == bytes, "fifth MTR2 copy differs");
+        }
+        auto grid = ReadModernTerrain(bytes, 71619, map, tileX, tileY, 782779, fifth ? 784305 : 786440);
         TerrainSamplePoint point{ static_cast<float>((32.0 - x / 533.33333 - tileY) * 128),
             static_cast<float>((32.0 - y / 533.33333 - tileX) * 128) };
         auto sample = SampleModernTerrain(grid, point);
@@ -315,6 +405,8 @@ void CheckEntryPoint(char** argv, std::string_view mode)
     Require(staticHit ? staticHeight >= z - 5.0f && staticHeight <= z + 5.0f :
         std::isinf(staticHeight) && staticHeight > 0, "invalid static ray result");
     bool clear = tree.isInLineOfSight(internal(z + 0.5f), internal(z + 2.0f), VMAP::ModelIgnoreFlags::Nothing);
+    if (fifth)
+        CheckFifthWmoLiquids(models, instances);
     tree.UnloadMapTile(tileY, tileX);
     tree.UnloadMap();
 
@@ -442,6 +534,7 @@ int main(int argc, char** argv)
     std::string_view mode = argc > 1 ? argv[1] : "";
     bool entryPoint = argc == 6 && (mode == "--entry-point" || mode == "--entry-point-1-32-37" ||
         mode == "--entry-point-0-31-43" || mode == "--modern-entry-point-1-39-33" ||
+        mode == "--modern-entry-point-1-30-12" ||
         mode == "--modern-nav-entry-point-1-39-33");
     if (!entryPoint && argc != 3 && argc != 4 && !(argc == 8 && std::string(argv[1]) == "--map-only"))
     {
@@ -450,6 +543,7 @@ int main(int argc, char** argv)
             "       forever_runtime_probe --entry-point-1-32-37 <verified-second-data-dir> x y z\n"
             "       forever_runtime_probe --entry-point-0-31-43 <verified-third-data-dir> x y z\n"
             "       forever_runtime_probe --modern-entry-point-1-39-33 <verified-fourth-data-dir> x y z\n"
+            "       forever_runtime_probe --modern-entry-point-1-30-12 <verified-fifth-data-dir> x y z\n"
             "       forever_runtime_probe --modern-nav-entry-point-1-39-33 <verified-modern-mmap-dir> x y z\n";
         return 2;
     }
