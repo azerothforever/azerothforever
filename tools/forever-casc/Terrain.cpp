@@ -1030,6 +1030,43 @@ std::vector<TerrainWorldSamplePoint> ReadTerrainWorldSamples(std::istream& input
     return points;
 }
 
+std::vector<std::array<float, 3>> ReadLocalStaticSamples(std::istream& input,
+    std::uint32_t tileX, std::uint32_t tileY, std::array<float, 3> const& start)
+{
+    auto inTile = [&](std::array<float, 3> const& p)
+    {
+        return std::all_of(p.begin(), p.end(), [](float v) { return std::isfinite(v); }) &&
+            std::abs(p[2]) <= 20000 && std::floor(32.0 - p[1] / 533.33333) == tileX &&
+            std::floor(32.0 - p[0] / 533.33333) == tileY;
+    };
+    Require(tileX < 64 && tileY < 64 && inTile(start), "invalid static sample origin");
+    std::vector<std::array<float, 3>> points;
+    std::set<std::array<float, 3>> unique;
+    char line[128]{};
+    while (input.getline(line, sizeof(line)))
+    {
+        auto end = line + static_cast<std::size_t>(input.gcount()) - (input.eof() ? 0 : 1);
+        auto pos = line;
+        std::array<float, 3> point{};
+        for (std::size_t i = 0; i < point.size(); ++i)
+        {
+            auto next = std::find(pos, end, ' ');
+            auto [parsed, error] = std::from_chars(pos, next, point[i]);
+            Require(error == std::errc{} && parsed == next && (i == 2 ? next == end : next != end),
+                "invalid static XYZ row");
+            if (next != end)
+                pos = next + 1;
+        }
+        Require(inTile(point) && points.size() < 512 && unique.insert(point).second &&
+            std::hypot(double(point[0]) - start[0], double(point[1]) - start[1],
+                double(point[2]) - start[2]) <= 60.0, "invalid static sample scope or duplicate");
+        points.push_back(point);
+    }
+    Require(input.eof() && !input.bad() && !input.gcount() && !points.empty(),
+        "invalid or oversized static sample input");
+    return points;
+}
+
 std::vector<std::uint32_t> ReadDisplayAssetIds(std::istream& input)
 {
     constexpr std::size_t MaxIds = 8192;

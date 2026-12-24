@@ -398,3 +398,7 @@ Validate the authenticated account and response layout.
   333 近地表、177 高于地表、3 低于地表，0 地表洞/不一致。地下候选附近 8/9 NPC 近地表，
   仍需独立位置层级与视线证据。CASC2/2、native terrain1/1、Python88/88、style 通过。
   详见 P5-ENTITY-SURFACE-EVIDENCE.md。
+- [x] P5-D4b：真实八出生点六 VMAP 513 唯一实体 / 675 起点实体组合；633 静态无阻挡、
+  42 阻挡，19 下射、22 上射、21 WMO location，4 垂直阻挡；去重 476 只无阻挡、36 只阻挡、1 混合。
+  地下独立 raw 组 1 条下射与 location 一致；CASC2/2、native terrain1/1、Python90/90、style 通过。
+  仅静态实验，非真实可见或生成确认；详见 P5-ENTITY-STATIC-EVIDENCE.md。

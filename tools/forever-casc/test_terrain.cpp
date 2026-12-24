@@ -567,6 +567,23 @@ int main()
             tooManySamples << -1 << ' ' << -float(i) << '\n';
         Reject([&]() { std::istringstream stream(tooManySamples.str()); ReadTerrainWorldSamples(stream, 32, 32); });
 
+        std::array<float, 3> staticStart{-1, -1, 10};
+        std::istringstream staticInput("-1 -1 10\n-1 -1 70\n");
+        auto staticPoints = ReadLocalStaticSamples(staticInput, 32, 32, staticStart);
+        if (staticPoints.size() != 2 || staticPoints[0][2] != 10 || staticPoints[1][2] != 70)
+            throw std::runtime_error("static sample fixture mismatch");
+
+        for (std::string const& bad : {std::string{}, std::string{"-1 -1 10\n-1 -1 10\n"},
+            std::string{"-1 -1 nan"}, std::string{"-1 1 10"}, std::string{"-1 -1 70.01"},
+            std::string{"-1 -1"}, std::string{"-1 -1 10 1"}, std::string(128, '1')})
+            Reject([&]() { std::istringstream stream(bad); ReadLocalStaticSamples(stream, 32, 32, staticStart); });
+        Reject([&]() { std::istringstream stream("-1 -1 10"); ReadLocalStaticSamples(stream, 31, 32, staticStart); });
+        std::ostringstream tooManyStatic;
+        for (unsigned i = 1; i <= 513; ++i)
+            tooManyStatic << "-1 -1 " << float(i) / 100 << '\n';
+        Reject([&]() { std::istringstream stream(tooManyStatic.str());
+            ReadLocalStaticSamples(stream, 32, 32, staticStart); });
+
         std::istringstream validIds("1\n4294967295\n17\n");
         if (ReadDisplayAssetIds(validIds) != std::vector<std::uint32_t>{1, 4294967295U, 17})
             throw std::runtime_error("display asset ID fixture mismatch");

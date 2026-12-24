@@ -69,6 +69,10 @@ struct TerrainWorldSamplePoint
 std::vector<TerrainWorldSamplePoint> ReadTerrainWorldSamples(std::istream& input,
     std::uint32_t tileX, std::uint32_t tileY);
 
+// Offline static geometry observation, not a gameplay visibility or admission decision.
+std::vector<std::array<float, 3>> ReadLocalStaticSamples(std::istream& input,
+    std::uint32_t tileX, std::uint32_t tileY, std::array<float, 3> const& start);
+
 struct TerrainSample
 {
     float Height;

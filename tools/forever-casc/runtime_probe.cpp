@@ -102,6 +102,111 @@ void CheckSurfaceSamples(char** argv)
     }
 }
 
+void CheckStaticSamples(char** argv)
+{
+    auto integer = [](std::string_view text)
+    {
+        uint32 value = 0;
+        auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+        Require(error == std::errc{} && end == text.data() + text.size(), "invalid static sample identity");
+        return value;
+    };
+    auto real = [](std::string_view text)
+    {
+        float value = 0;
+        auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+        Require(error == std::errc{} && end == text.data() + text.size() && std::isfinite(value),
+            "invalid static sample coordinate");
+        return value;
+    };
+    uint32 map = integer(argv[2]), tx = integer(argv[3]), ty = integer(argv[4]),
+        wdt = integer(argv[5]), root = integer(argv[6]);
+    std::array<float, 3> start{real(argv[7]), real(argv[8]), real(argv[9])};
+    float orientation = real(argv[10]);
+    Require(orientation >= 0 && orientation <= 6.283187f, "invalid static origin orientation");
+    auto points = ReadLocalStaticSamples(std::cin, tx, ty, start);
+    struct Tile
+    {
+        uint32 Map, X, Y, Wdt, Root, Instances, Files;
+        char const* Directory;
+    };
+    constexpr Tile tiles[] =
+    {
+        {0, 32, 48, 775971, 778027, 4469, 232, "mmap-tile-0-32-48"},
+        {1, 32, 37, 782779, 784900, 315, 90, "start-collision-1-32-37-native"},
+        {0, 31, 43, 775971, 777802, 985, 131, "start-collision-0-31-43-native"},
+        {1, 39, 33, 782779, 786440, 544, 164, "start-collision-1-39-33-modern-mmap"},
+        {1, 30, 12, 782779, 784305, 617, 97, "start-collision-1-30-12-modern-mmap"},
+        {0, 28, 28, 775971, 777127, 479, 66, "start-collision-0-28-28-modern-mmap"},
+    };
+    auto tile = std::find_if(std::begin(tiles), std::end(tiles), [&](Tile const& t)
+        { return t.Map == map && t.X == tx && t.Y == ty && t.Wdt == wdt && t.Root == root; });
+    Require(tile != std::end(tiles), "unsupported static sample tile identity");
+    namespace fs = std::filesystem;
+    auto path = fs::canonical("build-forever-casc/verification") / tile->Directory / "vmaps";
+    Require(fs::canonical(path) == path && !fs::is_symlink(fs::symlink_status(path)), "unsafe static tile path");
+    std::size_t count = 0, bytes = 0;
+    for (auto const& file : fs::directory_iterator(path))
+    {
+        Require(file.is_regular_file() && !file.is_symlink() &&
+            fs::canonical(file.path()) == file.path() && file.file_size() > 0 &&
+            file.file_size() <= 128 * 1024 * 1024, "unsafe static tile asset");
+        bytes += file.file_size();
+        Require(++count <= tile->Files && bytes <= 128 * 1024 * 1024, "static tile inventory exceeds bound");
+    }
+    Require(count == tile->Files, "static tile file count differs");
+    VMAP::StaticMapTree tree(map, path.string());
+    Require(tree.InitMap(VMAP::VMapMgr2::getMapFileName(map)) && tree.LoadMapTile(ty, tx) &&
+        tree.isTiled() && tree.numLoadedTiles() == 1, "static tile unavailable");
+    VMAP::ModelInstance* models = nullptr;
+    uint32 instances = 0;
+    tree.GetModelInstances(models, instances);
+    Require(models && instances == tile->Instances, "static tile instance count differs");
+    auto eye = VMAP::VMapMgr2::convertPositionToInternalRep(start[0], start[1], start[2] + 1.5f);
+    std::cout << "static_samples=true build=71619 map=" << map << " tile_x=" << tx << " tile_y=" << ty
+        << " wdt=" << wdt << " root=" << root << " instances=" << instances
+        << " start=" << start[0] << ',' << start[1] << ',' << start[2] << ',' << orientation
+        << " count=" << points.size() << '\n';
+    for (auto const& p : points)
+    {
+        auto at = [&](float dz) { return VMAP::VMapMgr2::convertPositionToInternalRep(p[0], p[1], p[2] + dz); };
+        auto origin = at(0.5f);
+        float floor = tree.getHeight(origin, 2.5f);
+        bool floorHit = std::isfinite(floor);
+        Require(floorHit ? floor >= p[2] - 2.001f && floor <= p[2] + 0.501f :
+            std::isinf(floor) && floor > 0, "invalid static floor result");
+        G3D::Vector3 ceiling;
+        bool up = tree.GetObjectHitPos(origin, at(10.f), ceiling, 0.f);
+        Require(!up || (std::isfinite(ceiling.z) && ceiling.z >= p[2] + 0.499f && ceiling.z <= p[2] + 10.001f),
+            "invalid static ceiling result");
+        VMAP::LocationInfo location;
+        bool located = tree.GetLocationInfo(origin, location);
+        Require(!located || (location.hitInstance && location.hitModel && std::isfinite(location.ground_Z)),
+            "invalid static WMO location");
+        bool vertical = tree.isInLineOfSight(origin, at(2.f), VMAP::ModelIgnoreFlags::Nothing);
+        bool los = tree.isInLineOfSight(eye, at(1.5f), VMAP::ModelIgnoreFlags::Nothing);
+        std::cout << "static_xyz=" << p[0] << ',' << p[1] << ',' << p[2] << " floor=";
+        if (floorHit)
+            std::cout << floor;
+        else
+            std::cout << "none";
+        std::cout << " ceiling=";
+        if (up)
+            std::cout << ceiling.z;
+        else
+            std::cout << "none";
+        std::cout << " location=";
+        if (located)
+            std::cout << location.hitInstance->ID << ',' << location.rootId << ','
+                << location.hitModel->GetWmoID() << ',' << location.ground_Z;
+        else
+            std::cout << "none";
+        std::cout << " vertical_los=" << vertical << " start_los=" << los << '\n';
+    }
+    tree.UnloadMapTile(ty, tx);
+    tree.UnloadMap();
+}
+
 void CheckMapOnly(char** argv)
 {
     GridTerrainData terrain;
@@ -802,11 +907,13 @@ int main(int argc, char** argv)
         mode == "--modern-entry-point-1-30-12" ||
         mode == "--modern-nav-entry-point-1-39-33" || mode == "--modern-nav-entry-point-1-30-12");
     bool surfaceSamples = argc == 7 && mode == "--surface-samples";
-    if (!entryPoint && !undergroundEntry && !surfaceSamples && argc != 3 && argc != 4 &&
+    bool staticSamples = argc == 11 && mode == "--static-samples";
+    if (!entryPoint && !undergroundEntry && !surfaceSamples && !staticSamples && argc != 3 && argc != 4 &&
         !(argc == 8 && std::string(argv[1]) == "--map-only"))
     {
         std::cerr << "Usage: forever_runtime_probe <verified-map> <verified-vmaps-dir> [mmap-data-dir]\n"
             "       forever_runtime_probe --surface-samples map tileX tileY wdt root < XY rows\n"
+            "       forever_runtime_probe --static-samples map tileX tileY wdt root startX startY startZ orientation < XYZ rows\n"
             "       forever_runtime_probe --entry-point <verified-pilot-data-dir> x y z\n"
             "       forever_runtime_probe --entry-point-1-32-37 <verified-second-data-dir> x y z\n"
             "       forever_runtime_probe --entry-point-0-31-43 <verified-third-data-dir> x y z\n"
@@ -821,6 +928,11 @@ int main(int argc, char** argv)
     try
     {
         std::cout << std::setprecision(9);
+        if (staticSamples)
+        {
+            CheckStaticSamples(argv);
+            return 0;
+        }
         if (surfaceSamples)
         {
             CheckSurfaceSamples(argv);
