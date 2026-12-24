@@ -48,12 +48,40 @@ enum class WorldEntryAssessment
     EvidenceUnavailable,
     EvidenceMismatch,
     HeightMismatch,
-    CandidateGeometryMatch
+    CandidateGeometryMatch,
+    NavigationUnavailable,
+    CandidateLocalGeometryMatch
+};
+
+struct WorldEntryWmoSupport
+{
+    std::uint32_t Parent, Root, Group;
+    float Floor, Ceiling;
+};
+
+struct WorldEntryGroundProjection
+{
+    float X, Y, Z, Distance;
+    bool Ground;
+};
+
+// Independently verified, location-bound local evidence; not a client-supplied record.
+struct WorldEntryLocalGeometry
+{
+    ModernCharacterLocation Location;
+    WorldEntryTerrainEvidence Terrain;
+    bool StaticHit, VerticalLos;
+    std::optional<WorldEntryWmoSupport> SourceWmo, NativeWmo;
+    std::optional<WorldEntryGroundProjection> Navigation;
 };
 
 // Pure candidate geometry classification, not a production authentication or movement decision.
 WorldEntryAssessment AssessWorldEntryCandidate(WorldIdentity const& identity, PlayerLoginRequest const& request,
     ModernCharacterLocation const& location, std::optional<WorldEntryTerrainEvidence> const& evidence) noexcept;
+
+// A local support and ground projection classification, never an entry authorization.
+WorldEntryAssessment AssessWorldEntryLocalGeometry(WorldIdentity const& identity, PlayerLoginRequest const& request,
+    ModernCharacterLocation const& location, std::optional<WorldEntryLocalGeometry> const& evidence) noexcept;
 }
 
 #endif

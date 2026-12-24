@@ -311,7 +311,8 @@ def verify(raw, client, tile=TILE):
                         abs(a-b)>0.000002 for a,b in zip(group[2],g["lower"]+g["upper"])):
                     raise ValueError("sixth raw group identity, geometry or source bounds differ")
                 if rid==110650 and g["sixth_wmo_group"]==110655:
-                    projection=sixth_raw_projection(group,parent)
+                    projection=dict(sixth_raw_projection(group,parent), root_id=parent["root_id"],
+                                    parent=next(pid for pid,p in bounds_parents.items() if p is parent))
         tris += triangles
     if tile == FOURTH_TILE:
         shared = [placements[uid] for uid in (451824,451825,451835)]

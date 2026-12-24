@@ -82,7 +82,7 @@ def parse_navigation(output,source_projection,target_hits,polygons,surface):
     if not 1<=pp<=256 or not 2<=pn<=256:
         raise ValueError("underground path counts differ")
     return dict(result,nav_status="verified_local",mmap_tiles=1,polygons=polygons,ground=polygons,water=0,
-                source_surface=surface,target_floor=target_floor,target_ceiling=target_ceiling,
+                source_surface=surface,native_surface=float(surf["underground_mtr2_surface"]),target_floor=target_floor,target_ceiling=target_ceiling,
                 target_xy=TARGET,start_world=start,target_world=end,start_distance=sd,target_distance=ed,
                 path_polygons=pp,path_points=pn)
 
@@ -132,7 +132,7 @@ def main():
             raise ValueError("unverified underground navigation input accepted")
     if files(NAV/"vmaps",66)!=vmaps or files(NAV/"mmaps",2)!=HASHES or (NAV/MODERN.name).read_bytes()!=data:
         raise ValueError("underground navigation input/output changed")
-    print(json.dumps(dict(result,headers=header,source=src),sort_keys=True))
+    print(json.dumps(dict(result,headers=header,source=src,raw_projection=raw["raw_projection"]),sort_keys=True))
 
 
 if __name__=="__main__":

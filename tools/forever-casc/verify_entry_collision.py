@@ -198,7 +198,8 @@ def main():
                 raise ValueError("source/native geometry is not matched")
             run = subprocess.run([str(NATIVE), mode, str(directory), *map(str, point["legacy_xyz"])],
                                  cwd=ROOT, capture_output=True, check=True, text=True, timeout=60)
-            results.append(probe_result(run.stdout, point, tile))
+            results.append(dict(probe_result(run.stdout, point, tile), xyz=point["legacy_xyz"],
+                                orientation=point["legacy_orientation"]))
             if directory != PILOT:
                 wrong = subprocess.run([str(NATIVE), mode, str(PILOT), *map(str, point["legacy_xyz"])],
                                        cwd=ROOT, capture_output=True, timeout=10)
