@@ -536,7 +536,7 @@ void PlanTileCollision(HANDLE storage, WdtTile const& tile)
 
 #ifdef FOREVER_NATIVE_G3D
 void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t map, std::uint32_t x,
-    std::uint32_t y, std::uint32_t wdt, std::filesystem::path const& directory)
+    std::uint32_t y, std::uint32_t wdt, std::filesystem::path const& directory, bool fifthMode = false)
 {
     bool const second = map == 1 && x == 32 && y == 37 && wdt == 782779 && tile.RootAdt == 784900 &&
         tile.Obj0Adt == 784901 && tile.Obj1Adt == 784902;
@@ -544,15 +544,17 @@ void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t m
         tile.Obj0Adt == 777803 && tile.Obj1Adt == 777804;
     bool const fourth = map == 1 && x == 39 && y == 33 && wdt == 782779 && tile.RootAdt == 786440 &&
         tile.Obj0Adt == 786441 && tile.Obj1Adt == 786442;
-    if (!second && !third && !fourth)
-        throw std::runtime_error("only exact closure-verified dry tiles are permitted");
+    bool const fifth = map == 1 && x == 30 && y == 12 && wdt == 782779 && tile.RootAdt == 784305 &&
+        tile.Obj0Adt == 784306 && tile.Obj1Adt == 784307;
+    if (fifthMode ? !fifth : (!second && !third && !fourth))
+        throw std::runtime_error("only exact closure-verified collision tiles are permitted");
 
     auto base = std::filesystem::canonical("build-forever-casc/verification");
     auto target = std::filesystem::canonical(directory);
     if (target.parent_path() != base || target != std::filesystem::absolute(directory).lexically_normal() ||
         !std::filesystem::is_directory(target) || std::filesystem::is_symlink(std::filesystem::symlink_status(directory)) ||
-        !std::filesystem::is_empty(target))
-        throw std::runtime_error("dry collision output must be a new empty direct verification directory");
+        !std::filesystem::is_empty(target) || (fifth && target.filename() != "start-collision-1-30-12-raw"))
+        throw std::runtime_error("collision output must be an exact new empty direct verification directory");
 
     struct ExpectedParent
     {
@@ -588,9 +590,18 @@ void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t m
         {71542185, 113200, 4, 4, {113201}, {{0, 4}}, 0, 4, 0},
         {71542195, 108183, 0, 0, {108184}, {{0, 0}}, 0, 0, 0}
     }};
-    std::span<ExpectedParent const> expected = fourth ? std::span<ExpectedParent const>(fourthParents) :
+    std::array<ExpectedParent, 2> const fifthParents{{
+        {138950, 111098, 451, 451,
+            {111106,111107,111108,111109,111110,111111,111112,111113,111114,111115,111116,111117,111118},
+            {{0,451}}, 0, 451, 32},
+        {163142, 112832, 184, 184,
+            {112833,112834,112835,112836,112837,112838,112839,112840,112841,112842,112843},
+            {{0,27},{27,157}}, 1, 184, 149}
+    }};
+    std::span<ExpectedParent const> expected = fifth ? std::span<ExpectedParent const>(fifthParents) :
+        fourth ? std::span<ExpectedParent const>(fourthParents) :
         third ? std::span<ExpectedParent const>(thirdParents) : std::span<ExpectedParent const>(secondParents);
-    std::size_t const expectedDirectSource = fourth ? 574 : third ? 742 : 330;
+    std::size_t const expectedDirectSource = fifth ? 542 : fourth ? 574 : third ? 742 : 330;
     CollisionPlanBudget budget;
     auto inventory = ReadTileObjectInventory(storage, tile, &budget);
     if (inventory.M2Source != expectedDirectSource || inventory.M2.size() != expectedDirectSource ||
@@ -598,6 +609,18 @@ void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t m
         inventory.Wmo.size() != expected.size())
         throw std::runtime_error("dry tile source instance counts differ");
 
+    std::size_t materialBytes = 0;
+    if (fifth)
+    {
+        auto types = ReadCollisionSource(storage, 1371380, &budget);
+        auto materials = ReadCollisionSource(storage, 1132538, &budget);
+        auto liquid = ReadLiquidType(types, ReadWdc5(types), 13);
+        auto table = ReadWdc5(materials);
+        if (liquid.MaterialId != 1 || liquid.SoundBank ||
+            ReadLiquidMaterialFlags(materials, table, 1) != 1 || ReadLiquidMaterialFormat(materials, table, 1))
+            throw std::runtime_error("fifth WMO source material evidence differs");
+        materialBytes = types.size() + materials.size();
+    }
     std::map<std::string, std::vector<std::uint8_t>> artifacts;
     std::vector<std::uint8_t> dir;
     std::size_t bytes = 0;
@@ -664,7 +687,8 @@ void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t m
         first = false;
         ++direct;
     }
-    if (direct != (fourth ? 425 : third ? 685 : 282) || models.size() != (fourth ? 159 : third ? 122 : 96))
+    if (direct != (fifth ? 434 : fourth ? 425 : third ? 685 : 282) ||
+        models.size() != (fifth ? 56 : fourth ? 159 : third ? 122 : 96))
         throw std::runtime_error("dry tile direct collision counts differ");
 
     registry << "],\"embedded\":[";
@@ -694,7 +718,9 @@ void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t m
         auto raw = ReadCollisionSource(storage, e.Root, &budget);
         auto root = ReadWmoRoot(raw);
         budget.AccountRoot(root.Groups, root.DoodadDefinitions);
-        if (root.GroupIds != e.Groups || root.Groups != e.Groups.size() || root.DoodadDefinitions != e.Declared)
+        bool const fifthWetRoot = fifth && e.Root == 111098;
+        if (root.GroupIds != e.Groups || root.Groups != e.Groups.size() || root.DoodadDefinitions != e.Declared ||
+            (fifth && root.Flags != (fifthWetRoot ? 0 : 5)))
             throw std::runtime_error("dry tile root evidence differs");
 
         auto data = ReadWmoEmbeddedData(raw, e.Actual != e.Declared);
@@ -714,8 +740,10 @@ void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t m
             WmoGroupInventory group;
             ReadWmoGroup(groupData.back(), &group);
             bool legacyDry = !(root.Flags & 4) && !group.HasLiquid && group.LiquidType == 15;
+            auto liquidType = fifthWetRoot ? VerifyFifthWmoLiquidGroup(root, id, group) : 0;
             if (ShouldSkipWmoGroup(root, group) || group.Flags2 || group.HasWideIndices || group.HasWideMaterials ||
-                group.HasLiquid || (group.LiquidType && !legacyDry) || !group.BspNodes || !group.BspTriangles)
+                (!liquidType && (group.HasLiquid || (group.LiquidType && !legacyDry))) ||
+                !group.BspNodes || !group.BspTriangles)
                 throw std::runtime_error("dry tile group geometry/flags differ");
 
             for (auto ref : group.DoodadIndices)
@@ -725,7 +753,7 @@ void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t m
 
                 refs.insert(ref);
             }
-            groups.push_back({groupData.back(), 0});
+            groups.push_back({groupData.back(), liquidType});
         }
         if (refs.size() != e.Actual || refs != setUnion)
             throw std::runtime_error("dry tile reference closure differs");
@@ -737,6 +765,12 @@ void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t m
             throw std::runtime_error("dry tile selected count differs");
 
         auto [start, count] = e.Sets[e.Set];
+        if (fifth)
+        {
+            // Fifth root 112832 uses global set 0 PLUS set 1. Both sets are contiguous and proven above.
+            start = 0;
+            count = e.Actual;
+        }
         if (count != selected.size())
             throw std::runtime_error("dry tile selected set range differs");
 
@@ -763,16 +797,18 @@ void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t m
             throw std::runtime_error("dry tile embedded collision counts differ");
 
         embedded += countCollision;
-        stage(name, SerializeRawWmo(root, groups, true, false));
+        stage(name, SerializeRawWmo(root, groups, true, false, fifthWetRoot));
         placement(SerializeSingleWmoPlacement(parent, map, x, y, name));
         std::cout << "dry_export_parent=" << parent.UniqueId << " root=" << e.Root
             << " declared=" << e.Declared << " actual=" << e.Actual << " selected=" << selected.size()
             << " collision=" << countCollision << '\n';
     }
     registry << "]}\n";
-    if (embedded != (fourth ? 108 : third ? 298 : 28) || budget.Selected != (fourth ? 129 : third ? 464 : 62) ||
-        models.size() != (fourth ? 201 : third ? 183 : 126) || budget.Groups != (fourth ? 24 : third ? 19 : 7) ||
-        (fourth && budget.Bytes != 4325962))
+    if (embedded != (fifth ? 181 : fourth ? 108 : third ? 298 : 28) ||
+        budget.Selected != (fifth ? 635 : fourth ? 129 : third ? 464 : 62) ||
+        models.size() != (fifth ? 122 : fourth ? 201 : third ? 183 : 126) ||
+        budget.Groups != ((fifth || fourth) ? 24 : third ? 19 : 7) ||
+        (fourth && budget.Bytes != 4325962) || (fifth && budget.Bytes - materialBytes != 2856224))
         throw std::runtime_error("dry tile complete coverage differs");
 
     // Every source and serialized artifact has been checked before the first write.
@@ -787,7 +823,7 @@ void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t m
     WriteVerificationArtifact(target / "dir_bin", dir, "");
     auto json = std::span<std::uint8_t const>(reinterpret_cast<std::uint8_t const*>(registryText.data()), registryText.size());
     WriteVerificationArtifact(target / "registry.json", json, ".json");
-    std::cout << "dry_collision_exported=true direct=" << direct << " wmo=" << expected.size()
+    std::cout << (fifth ? "fifth_collision_exported=true direct=" : "dry_collision_exported=true direct=") << direct << " wmo=" << expected.size()
         << " embedded=" << embedded << " instances=" << direct + expected.size() + embedded
         << " models=" << artifacts.size() << " bytes=" << bytes << " source_bytes=" << budget.Bytes
         << " complete_native_vmap=false\n";
@@ -1203,7 +1239,8 @@ void InventoryFifthWmoLiquid(HANDLE storage, WdtTile const& tile)
         }
         else
             std::cout << " candidate_type=unresolved";
-        std::cout << '\n';
+        std::cout << '\n' << "legacy_wmo_liquid_hash=" << groupId
+            << " fingerprint=" << group.LiquidGridFingerprint << '\n';
     }
     auto selected = SelectWmoDoodads(embedded, parent->DoodadSet, references);
     if (selected.size() != 451)
@@ -1545,6 +1582,7 @@ int main(int argc, char** argv)
     std::filesystem::path wmoLiquidOutput;
 #ifdef FOREVER_NATIVE_G3D
     std::filesystem::path dryCollisionOutput;
+    bool fifthCollision = false;
     std::filesystem::path embeddedOutput;
     std::filesystem::path combinedOutput;
     std::filesystem::path multigroupOutput;
@@ -1579,6 +1617,11 @@ int main(int argc, char** argv)
 #ifdef FOREVER_NATIVE_G3D
         else if (std::string_view(argv[8]) == "--dry-collision-tile-output")
             dryCollisionOutput = argv[9];
+        else if (std::string_view(argv[8]) == "--fifth-collision-tile-output")
+        {
+            dryCollisionOutput = argv[9];
+            fifthCollision = true;
+        }
         else if (std::string_view(argv[8]) == "--wmo-embedded-output")
             embeddedOutput = argv[9];
         else if (std::string_view(argv[8]) == "--wmo-combined-output")
@@ -1935,7 +1978,7 @@ int main(int argc, char** argv)
 #ifdef FOREVER_NATIVE_G3D
             if (!dryCollisionOutput.empty())
                 ExportDryCollisionTile(storage.get(), tile, selectedMap, tileX, tileY,
-                    static_cast<std::uint32_t>(entry.WdtFileDataId), dryCollisionOutput);
+                    static_cast<std::uint32_t>(entry.WdtFileDataId), dryCollisionOutput, fifthCollision);
             if (!embeddedOutput.empty())
                 ExportEmbeddedM2Sample(storage.get(), tile, embeddedOutput, selectedMap, tileX, tileY);
             if (!combinedOutput.empty())

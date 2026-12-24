@@ -1,8 +1,11 @@
 import copy
 import unittest
+import struct
 
 from verify_dry_collision_tile import PARENTS, THIRD_PARENTS, THIRD_TILE, FOURTH_TILE, FOURTH_PARENTS, validate_registry
 from merge_vmap_tile import allocate_ids
+from verify_dry_collision_tile import FIFTH_TILE, FIFTH_PARENTS, verify_fifth_liquids, liquid_fingerprint
+from verify_legacy_wmo_liquid import EXPECTED
 
 
 def fixture():
@@ -55,6 +58,48 @@ class RegistryTest(unittest.TestCase):
             change(bad)
             with self.assertRaises(ValueError):
                 validate_registry(bad, FOURTH_TILE)
+
+    def test_fifth_global_set_registry(self):
+        reserved = sorted(list(range(1, 543)) + list(FIFTH_PARENTS))
+        keys = [(138950, i) for i in range(32)] + [(163142, i) for i in range(149)]
+        ids = allocate_ids(set(reserved), keys)
+        reg = {"tile": list(FIFTH_TILE), "reserved": reserved,
+               "direct": [{"id": i, "model": 1000} for i in range(1, 435)],
+               "embedded": [{"parent": p, "index": i, "id": ids[p, i], "model": 1001} for p, i in keys]}
+        direct, embedded = validate_registry(reg, FIFTH_TILE)
+        self.assertEqual((len(direct), len(embedded)), (434, 181))
+        with self.assertRaises(ValueError):
+            validate_registry(reg, FOURTH_TILE)
+
+    def test_fifth_liquid_fingerprint(self):
+        groups = []
+        expected = {}
+        hashes = {}
+        for gid in range(111106, 111119):
+            if gid not in EXPECTED:
+                groups.append((0, 0, (), b"", (), b"", None))
+                continue
+            flags, x, y, wet, high = EXPECTED[gid]
+            heights = (x+1)*(y+1)
+            codes = [wet]+[0]*14+[x*y-wet]
+            tile_flags = bytes([high]*wet+[15]*(x*y-wet))
+            native = struct.pack("<2I3fI", x, y, 1., 2., 3., 13) + struct.pack(f"<{heights}f", *([4.]*heights)) + tile_flags
+            info = {"type": 13, "material": 1, "dimensions": (x,y), "heights": heights, "wet_tiles": wet}
+            group = (flags, 0, (), b"", (), native, info)
+            groups.append(group)
+            expected[gid] = {"group_flags": flags, "dimensions": f"{x}x{y}", "heights": heights,
+                             "wet_tiles": wet, "codes": ",".join(map(str,codes)), "high_flags": high}
+            hashes[gid] = liquid_fingerprint(group)
+        verify_fifth_liquids(groups, {"groups":expected}, hashes)
+        for pos in (24, -1):
+            bad = list(groups)
+            group = list(bad[1])
+            data = bytearray(group[5])
+            data[pos] ^= 1
+            group[5] = bytes(data)
+            bad[1] = tuple(group)
+            with self.assertRaises(ValueError):
+                verify_fifth_liquids(bad, {"groups":expected}, hashes)
 
     def test_invalid(self):
         reg = fixture()

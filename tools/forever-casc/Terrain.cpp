@@ -1228,6 +1228,18 @@ static void InspectWmoLiquidGrid(Bytes liquid, WmoGroupInventory& inventory)
         inventory.LiquidTileHighFlags |= flag & 0xF0;
     }
     inventory.WetTiles = static_cast<std::uint32_t>(tiles) - inventory.LiquidTileCodes[15];
+    // Fingerprint precisely the source bytes representable by native LIQU (not the discarded vertex attributes).
+    std::uint64_t fingerprint = 14695981039346656037ULL;
+    auto hash = [&](Bytes part)
+    {
+        for (auto byte : part)
+            fingerprint = (fingerprint ^ byte) * 1099511628211ULL;
+    };
+    hash(liquid.first(30));
+    for (std::size_t i = 0; i < vertices; ++i)
+        hash(liquid.subspan(34 + i * 8, 4));
+    hash(flags);
+    inventory.LiquidGridFingerprint = fingerprint;
 }
 
 static CollisionGeometry ReadWmoGroupImpl(Bytes data, WmoGroupInventory* inventory,
@@ -1449,8 +1461,36 @@ std::optional<std::uint32_t> InferLegacyWmoLiquidType(WmoRootReference const& ro
     return std::nullopt;
 }
 
+std::uint32_t VerifyFifthWmoLiquidGroup(WmoRootReference const& root, std::uint32_t sourceId,
+    WmoGroupInventory const& group)
+{
+    Require(!root.Flags && root.Groups == 13 && root.GroupIds.size() == 13 &&
+        root.DoodadDefinitions == 451 && root.DoodadSets == 1, "unexpected fifth WMO root");
+    for (std::size_t i = 0; i < root.GroupIds.size(); ++i)
+        Require(root.GroupIds[i] == 111106 + i, "unexpected fifth WMO group list");
+    Require(sourceId >= 111106 && sourceId <= 111118 && group.LiquidType == 15 &&
+        !ShouldSkipWmoGroup(root, group) && !group.Flags2, "unexpected fifth WMO liquid group");
+    struct Wet { std::uint32_t Id, Flags, X, Y, Count, High; };
+    constexpr std::array<Wet, 4> expected{{
+        {111107, 14853, 4, 5, 18, 112}, {111108, 14341, 4, 5, 19, 112},
+        {111109, 14341, 12, 8, 72, 240}, {111112, 14341, 7, 10, 41, 240}
+    }};
+    auto wet = std::find_if(expected.begin(), expected.end(), [&](Wet const& e) { return e.Id == sourceId; });
+    if (wet == expected.end())
+    {
+        Require(!group.HasLiquid, "unexpected fifth WMO wet group");
+        return 0;
+    }
+    Require(group.HasLiquid && group.Flags == wet->Flags && group.LiquidTilesX == wet->X &&
+        group.LiquidTilesY == wet->Y && group.LiquidHeights == (wet->X + 1) * (wet->Y + 1) &&
+        group.WetTiles == wet->Count && group.LiquidTileCodes[0] == wet->Count &&
+        group.LiquidTileCodes[15] == wet->X * wet->Y - wet->Count && group.LiquidTileHighFlags == wet->High &&
+        InferLegacyWmoLiquidType(root, group) == 13, "fifth WMO liquid evidence differs");
+    return 13;
+}
+
 std::vector<std::uint8_t> SerializeRawWmo(WmoRootReference const& root, std::span<WmoRawGroupInput const> groups,
-    bool embeddedVerified, bool complexVerified)
+    bool embeddedVerified, bool complexVerified, bool fifthLegacyVerified)
 {
     Require(root.RootId && root.Groups && groups.size() == root.Groups && root.GroupIds.size() == root.Groups &&
         std::set<std::uint32_t>(root.GroupIds.begin(), root.GroupIds.end()).size() == root.Groups &&
@@ -1462,6 +1502,7 @@ std::vector<std::uint8_t> SerializeRawWmo(WmoRootReference const& root, std::spa
     Append32(bytes, root.RootId);
     std::uint64_t totalVertices = 0;
     std::uint32_t outputGroups = 0;
+    Require(!fifthLegacyVerified || (embeddedVerified && !complexVerified), "invalid fifth WMO export mode");
     std::vector<WmoGroupInventory> details;
     std::vector<std::size_t> offsets;
     for (auto const& input : groups)
@@ -1470,12 +1511,15 @@ std::vector<std::uint8_t> SerializeRawWmo(WmoRootReference const& root, std::spa
         WmoGroupInventory info;
         auto geometry = ReadWmoGroupImpl(input.Data, &info, &bytes, input.LiquidType, embeddedVerified,
             !(root.Flags & 4), complexVerified ? &root : nullptr);
+        if (fifthLegacyVerified)
+            Require(VerifyFifthWmoLiquidGroup(root, root.GroupIds[details.size()], info) == input.LiquidType,
+                "fifth WMO liquid export type mismatch");
         details.push_back(std::move(info));
         bool emitted = bytes.size() != offset;
         offsets.push_back(emitted ? offset : 0);
         if (!emitted)
             continue;
-        Require(!input.LiquidType || ResolveWmoLiquidType(root, details.back()) == input.LiquidType,
+        Require(fifthLegacyVerified || !input.LiquidType || ResolveWmoLiquidType(root, details.back()) == input.LiquidType,
             "WMO liquid ID mismatch");
         totalVertices += geometry.Vertices;
         ++outputGroups;

@@ -781,6 +781,56 @@ int main()
             InferLegacyWmoLiquidType(legacyRoot, WmoGroupInventory{}))
             throw std::runtime_error("ambiguous legacy liquid code accepted or wrong mapping");
         Reject([&]() { ResolveWmoLiquidType(legacyRoot, uniform); });
+        auto fifthRoot = legacyRoot;
+        fifthRoot.Groups = 13;
+        fifthRoot.DoodadDefinitions = 451;
+        fifthRoot.DoodadSets = 1;
+        fifthRoot.GroupIds.clear();
+        for (std::uint32_t id = 111106; id <= 111118; ++id)
+            fifthRoot.GroupIds.push_back(id);
+        std::vector<Bytes> fifthGroups;
+        std::vector<WmoRawGroupInput> fifthInputs;
+        for (std::uint32_t id : fifthRoot.GroupIds)
+        {
+            auto header = dryHeader;
+            Put(header, 52, 15);
+            std::uint32_t type = 0;
+            std::array<std::uint32_t, 4> wet{};
+            if (id == 111107) wet = {14853, 4, 5, 18};
+            if (id == 111108) wet = {14341, 4, 5, 19};
+            if (id == 111109) wet = {14341, 12, 8, 72};
+            if (id == 111112) wet = {14341, 7, 10, 41};
+            if (wet[0])
+            {
+                auto [flags, x, y, count] = wet;
+                Put(header, 8, flags);
+                Bytes grid(30 + 8 * (x+1) * (y+1) + x*y);
+                Put(grid, 0, x+1);
+                Put(grid, 4, y+1);
+                Put(grid, 8, x);
+                Put(grid, 12, y);
+                std::fill(grid.end() - x*y, grid.end() - x*y + count, id < 111109 ? 0x70 : 0xF0);
+                std::fill(grid.end() - x*y + count, grid.end(), 0x0F);
+                Add(header, "MLIQ", grid);
+                type = 13;
+            }
+            Bytes bytes;
+            Add(bytes, "MVER", wmoVersion);
+            Add(bytes, "MOGP", header);
+            fifthGroups.push_back(std::move(bytes));
+            fifthInputs.push_back({fifthGroups.back(), type});
+        }
+        auto fifthRaw = SerializeRawWmo(fifthRoot, fifthInputs, true, false, true);
+        if (fifthRaw[12] != 13)
+            throw std::runtime_error("incorrect fifth WMO group count");
+        Reject([&]() { SerializeRawWmo(fifthRoot, fifthInputs, true); });
+        Reject([&]() { SerializeRawWmo(fifthRoot, fifthInputs, false, false, true); });
+        Reject([&]() { auto wrong = fifthRoot; wrong.GroupIds[1] = 999;
+            SerializeRawWmo(wrong, fifthInputs, true, false, true); });
+        Reject([&]() { auto wrong = fifthInputs; wrong[1].LiquidType = 14;
+            SerializeRawWmo(fifthRoot, wrong, true, false, true); });
+        Reject([&]() { auto wrong = fifthInputs; auto mixed = fifthGroups[1]; mixed[mixed.size()-20] = 0x71;
+            wrong[1].Data = mixed; SerializeRawWmo(fifthRoot, wrong, true, false, true); });
         auto namedRoot = root;
         namedRoot.GroupNames = {'a', 'n', 't', 'i', 'p', 'o', 'r', 't', 'a', 'l', 0};
         if (!ShouldSkipWmoGroup(namedRoot, details))

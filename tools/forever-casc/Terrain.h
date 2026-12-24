@@ -332,6 +332,7 @@ struct WmoGroupInventory
     std::uint32_t WetTiles = 0;
     std::array<std::uint32_t, 16> LiquidTileCodes{};
     std::uint8_t LiquidTileHighFlags = 0;
+    std::uint64_t LiquidGridFingerprint = 0;
     std::uint32_t CollisionTriangles = 0;
     std::uint32_t BspTriangles = 0;
     std::uint32_t BspNodes = 0;
@@ -357,8 +358,11 @@ std::vector<std::uint8_t> SerializeSingleM2Placement(M2Placement const& placemen
     std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, std::string_view modelName);
 
 std::uint32_t ResolveWmoLiquidType(WmoRootReference const& root, WmoGroupInventory const& group);
-// Read-only candidate for the legacy type-15 sentinel. Never used by the raw exporter.
+// Candidate for the legacy type-15 sentinel; not a general raw export permission.
 std::optional<std::uint32_t> InferLegacyWmoLiquidType(WmoRootReference const& root, WmoGroupInventory const& group);
+// Exact source evidence only: returns zero for a verified dry group, 13 for a verified wet group.
+std::uint32_t VerifyFifthWmoLiquidGroup(WmoRootReference const& root, std::uint32_t sourceId,
+    WmoGroupInventory const& group);
 struct WmoRawGroupInput
 {
     std::span<std::uint8_t const> Data;
@@ -366,7 +370,7 @@ struct WmoRawGroupInput
 };
 
 std::vector<std::uint8_t> SerializeRawWmo(WmoRootReference const& root, std::span<WmoRawGroupInput const> groups,
-    bool embeddedVerified = false, bool complexVerified = false);
+    bool embeddedVerified = false, bool complexVerified = false, bool fifthLegacyVerified = false);
 std::vector<std::uint8_t> SerializeRawSingleWmo(WmoRootReference const& root,
     std::span<std::uint8_t const> group, std::uint32_t liquidType = 0, bool embeddedVerified = false);
 std::vector<std::uint8_t> SerializeSingleWmoPlacement(WmoPlacement const& placement,
