@@ -119,7 +119,8 @@ inline Request ProofRequest(LoginChallengeReply const& challenge, std::string_vi
 
 inline std::string ReadTicket(Response const& response, Srp2::Proof const& expected)
 {
-    Check(response.result() == http::status::ok, "proof HTTP result failed");
+    if (response.result() != http::status::ok)
+        throw std::runtime_error("proof HTTP result failed: " + std::to_string(response.result_int()));
     auto object = ReadJson(response);
     Check(String(object, "authentication_state") == "DONE" &&
         Unhex<32>(String(object, "server_evidence_M2")) == expected, "proof M2 differs");

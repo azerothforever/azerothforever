@@ -38,6 +38,7 @@ public:
         std::chrono::steady_clock::duration timeout = std::chrono::seconds(10), BoundedDispatch* worker = nullptr);
     ~BnetRpcConnection();
     void Start();
+    void Stop();
 
 private:
     void ArmDeadline();

@@ -6,6 +6,8 @@ from pathlib import Path
 import argparse
 import os
 import secrets
+import signal
+import socket
 import subprocess
 import time
 
@@ -90,7 +92,114 @@ class IsolatedMySQL:
         self.env.pop("MYSQL_PWD", None)
 
 
-def verify(db, adapter_test=None):
+def verify_server(db, server, client, cert, key, account, game):
+    database = "af_modern_test"
+    assert db.shared_name.startswith("AFModernTest_")
+    password = secrets.token_hex(24)
+    # Dedicated, least privilege synthetic account on the temporary MySQL instance.
+    db.run(f"CREATE USER 'af_bnet_fixture'@'localhost' IDENTIFIED BY '{password}';")
+    for table in ("account", "account_banned", "forever_bnet_account", "forever_bnet_game_account",
+                  "forever_bnet_login_ticket"):
+        db.run(f"GRANT SELECT ON `{database}`.`{table}` TO 'af_bnet_fixture'@'localhost';")
+    db.run(f"GRANT INSERT, UPDATE, DELETE ON `{database}`.forever_bnet_login_ticket TO 'af_bnet_fixture'@'localhost';")
+    env = db.env.copy()
+    env.pop("MYSQL_PWD", None)
+    env["FOREVER_BNET_DB_PASSWORD"] = password
+    env["PATH"] = os.pathsep.join((str(db.basedir / "lib"), str(db.basedir / "bin"), env.get("PATH", "")))
+
+    def reserve():
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.bind(("127.0.0.1", 0))
+        return sock
+
+    def listening(port):
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                return True
+        except OSError:
+            return False
+
+    with reserve() as bnet_socket, reserve() as https_socket:
+        bnet = bnet_socket.getsockname()[1]
+        https = https_socket.getsockname()[1]
+    assert bnet != https
+
+    args = [str(server), "--bnet-port", str(bnet), "--https-port", str(https),
+            "--https-origin", f"https://localhost:{https}", "--cert", str(cert), "--key", str(key),
+            "--db-user", "af_bnet_fixture", "--db-name", database, "--db-shared-memory", db.shared_name]
+
+    # Wrong credential must fail before opening either listener.
+    wrong = env.copy()
+    wrong["FOREVER_BNET_DB_PASSWORD"] = "invalid-fixture-credential"
+    result = subprocess.run(args, env=wrong, capture_output=True, timeout=15, creationflags=db.flags)
+    assert result.returncode != 0 and not listening(bnet) and not listening(https), "invalid DB credentials accepted"
+
+    # Valid credential with a missing schema must still fail before listeners open.
+    db.run("CREATE DATABASE af_missing_schema;")
+    db.run("GRANT SELECT ON af_missing_schema.* TO 'af_bnet_fixture'@'localhost';")
+    missing_schema = args.copy()
+    missing_schema[missing_schema.index("--db-name") + 1] = "af_missing_schema"
+    result = subprocess.run(missing_schema, env=env, capture_output=True, timeout=15, creationflags=db.flags)
+    assert result.returncode != 0 and not listening(bnet) and not listening(https), "missing schema accepted"
+
+    # Cert is localhost-only; IP origin must fail even with valid DB options.
+    wrong_identity = args.copy()
+    wrong_identity[wrong_identity.index("--https-origin") + 1] = f"https://127.0.0.1:{https}"
+    result = subprocess.run(wrong_identity, env=env, capture_output=True, timeout=15, creationflags=db.flags)
+    assert result.returncode != 0 and not listening(bnet) and not listening(https), "certificate name mismatch accepted"
+
+    # The second bind failure must release the first listener before the process exits.
+    with reserve() as occupied:
+        occupied.listen()
+        occupied_https = occupied.getsockname()[1]
+        conflict = args.copy()
+        conflict[conflict.index("--https-port") + 1] = str(occupied_https)
+        conflict[conflict.index("--https-origin") + 1] = f"https://localhost:{occupied_https}"
+        result = subprocess.run(conflict, env=env, capture_output=True, timeout=15, creationflags=db.flags)
+        assert result.returncode != 0 and not listening(bnet), "partial standalone startup on port conflict"
+
+    log_path = db.root / "bnetserver.log"
+    process = None
+    try:
+        # A private process group enables a targeted CTRL_BREAK rather than terminating other processes.
+        with log_path.open("wb") as log:
+            process = subprocess.Popen(args, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                       creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                if process.poll() is not None:
+                    raise RuntimeError(f"Standalone bnetserver failed startup; see {log_path}")
+                if listening(bnet) and listening(https):
+                    break
+                time.sleep(0.1)
+            else:
+                raise RuntimeError("Standalone bnetserver dual listeners not ready")
+
+            count_sql = ("SELECT COUNT(*) FROM forever_bnet_login_ticket "
+                         f"WHERE bnet_account_id={account} AND consumed_at IS NOT NULL;")
+            before = int(db.run(count_sql, database).stdout.strip())
+            result = subprocess.run([str(client), "--external", str(cert), str(bnet), str(https),
+                                     str(account), str(game)], env=env, capture_output=True, text=True,
+                                    encoding="utf-8", timeout=30, creationflags=db.flags)
+            if result.returncode != 0:
+                raise RuntimeError(f"Standalone TLS client fixture failed: {result.stderr[:350]}")
+            print(result.stdout.strip())
+            after = int(db.run(count_sql, database).stdout.strip())
+            assert after == before + 1, "standalone persistent ticket not consumed exactly once"
+
+            process.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGTERM)
+            assert process.wait(timeout=15) == 0, "standalone bnetserver graceful exit failed"
+            assert not listening(bnet) and not listening(https), "listener remained open after exit"
+    finally:
+        if process and process.poll() is None:
+            process.terminate()
+            process.wait(timeout=15)
+        env.pop("FOREVER_BNET_DB_PASSWORD", None)
+    print("Standalone bnetserver: dual loopback TLS listeners, isolated least-privilege MySQL, one-shot persistent ticket and graceful release passed.")
+
+
+def verify(db, adapter_test=None, server_test=None):
+
     db.run("CREATE DATABASE `af_modern_test` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;")
     database = "af_modern_test"
     def run(sql):
@@ -100,7 +209,7 @@ def verify(db, adapter_test=None):
     base = (db.repo / "data/sql/base/db_auth/account.sql").read_text(encoding="utf-8-sig")
     migration = (db.repo / "data/sql/updates/db_auth/2026_12_24_00.sql").read_text(encoding="utf-8-sig")
     run(base)
-    if adapter_test:
+    if adapter_test or server_test:
         run((db.repo / "data/sql/base/db_auth/account_banned.sql").read_text(encoding="utf-8-sig"))
     columns = run("SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='af_modern_test' AND TABLE_NAME='account';")
     assert run("SELECT COUNT(*) FROM account;") == "0"
@@ -109,7 +218,7 @@ def verify(db, adapter_test=None):
     assert run("SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='af_modern_test' AND TABLE_NAME='account';") == columns
     assert run("SELECT COUNT(*) FROM account;") == "0"
     assert run("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='af_modern_test' AND TABLE_NAME IN ('forever_bnet_account','forever_bnet_game_account','forever_bnet_login_ticket');") == "3"
-    if adapter_test:
+    if adapter_test or server_test:
         from verify_srp2_vectors import generate
         fixture = generate()[0]
         values = f"UNHEX('{fixture[2]}'),UNHEX('{fixture[5]}'),UTC_TIMESTAMP(6)"
@@ -163,6 +272,8 @@ def verify(db, adapter_test=None):
         if result.returncode != 0:
             raise RuntimeError(f"Modern repository fixture failed: {result.stderr[:350]}")
         print(result.stdout.strip())
+    if server_test:
+        verify_server(db, *server_test, account, game)
     run(f"DELETE FROM forever_bnet_account WHERE id={account};")
     assert run("SELECT COUNT(*) FROM forever_bnet_game_account;") == "0" and run("SELECT COUNT(*) FROM forever_bnet_login_ticket;") == "0"
     assert run("SELECT COUNT(*) FROM account;") == ("2" if adapter_test else "1")
@@ -173,15 +284,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mysql-basedir", default=r"C:\mysql")
     parser.add_argument("--adapter-test", type=Path, help="run verified native repository fixture on this isolated server")
+    parser.add_argument("--server-test", nargs=4, type=Path, metavar=("SERVER", "CLIENT", "CERT", "KEY"),
+                        help="run standalone bnetserver against the isolated DB and explicit test TLS fixture")
     options = parser.parse_args()
     repo = Path(__file__).resolve().parents[2]
     adapter_test = options.adapter_test.resolve() if options.adapter_test else None
     if adapter_test and (not adapter_test.is_relative_to(repo / "build-forever-protocol") or not adapter_test.is_file()):
         raise RuntimeError("Adapter test executable must be inside the ignored protocol build directory")
+    server_test = tuple(path.resolve() for path in options.server_test) if options.server_test else None
+    if server_test and (not all(path.is_file() for path in server_test) or
+                        not all(path.is_relative_to(repo / "build-forever-protocol") for path in server_test)):
+        raise RuntimeError("Standalone fixture requires verified build executables and explicit TLS test paths")
     db = IsolatedMySQL(repo, Path(options.mysql_basedir))
     try:
         db.start()
-        verify(db, adapter_test)
+        verify(db, adapter_test, server_test)
     finally:
         db.close()
         print("Isolated shared-memory test server stopped.")

@@ -248,6 +248,25 @@ ModernAuthRepository::ModernAuthRepository(ModernDbOptions const& options, std::
     : _impl(std::make_unique<Impl>(options, lifetime)) { }
 ModernAuthRepository::~ModernAuthRepository() = default;
 
+void ModernAuthRepository::ValidateSchema()
+{
+    ThreadScope thread;
+    std::lock_guard lock(_impl->Mutex);
+    for (std::string_view query : {
+        "SELECT id,login,srp_version,srp_salt,srp_verifier,enabled FROM forever_bnet_account LIMIT 0",
+        "SELECT g.game_account_id,g.display_name,g.region,b.enabled,a.expansion,a.locked,a.lock_country,"
+            "ban.active,ban.bandate,ban.unbandate FROM forever_bnet_game_account g "
+            "JOIN forever_bnet_account b ON b.id=g.bnet_account_id JOIN account a ON a.id=g.game_account_id "
+            "LEFT JOIN account_banned ban ON ban.id=a.id LIMIT 0",
+        "SELECT digest,bnet_account_id,issued_at,expires_at,consumed_at,revoked_at FROM forever_bnet_login_ticket LIMIT 0",
+        "INSERT INTO forever_bnet_login_ticket(digest,bnet_account_id,issued_at,expires_at) VALUES(?,?,?,?)",
+        "UPDATE forever_bnet_login_ticket SET consumed_at=?,revoked_at=? WHERE digest=?",
+        "DELETE FROM forever_bnet_login_ticket WHERE expires_at<=UTC_TIMESTAMP(6) LIMIT 1000" })
+    {
+        Statement probe(_impl->Db.get(), query); // Prepare only; no modifications or account access.
+    }
+}
+
 std::optional<LocalAccount> ModernAuthRepository::AccountByLogin(std::string_view login)
 {
     ThreadScope thread;

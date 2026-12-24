@@ -30,6 +30,7 @@ public:
         LocalLoginHttp& router, std::chrono::steady_clock::duration timeout = std::chrono::seconds(10), BoundedDispatch* worker = nullptr);
     ~LoginHttpsConnection();
     void Start();
+    void Stop();
 
 private:
     void Read();
@@ -46,7 +47,6 @@ private:
     LocalLoginHttp& _router;
     BoundedDispatch* _worker;
     std::atomic_bool _cancelled = false;
-    bool _dispatchInFlight = false;
     std::chrono::steady_clock::duration _timeout;
     boost::beast::flat_buffer _buffer{ LocalLoginHttp::BodyLimit + LocalLoginHttp::HeaderLimit + 1024 };
     std::optional<boost::beast::http::request_parser<boost::beast::http::string_body>> _parser;

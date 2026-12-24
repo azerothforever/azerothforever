@@ -172,7 +172,8 @@ void ExpectChallenge(Stream& client, std::uint32_t token, std::string const& ori
     tw::Send(client, tw::Ack(header.token()));
 }
 
-std::string ExpectLogonComplete(Stream& client, std::uint32_t token, std::string const& ciid)
+std::string ExpectLogonComplete(Stream& client, std::uint32_t token, std::string const& ciid,
+    std::uint64_t account = 77, std::uint64_t game = 9901)
 {
     ExpectStatus(client, token, 0);
     auto bytes = tw::Read(client);
@@ -181,7 +182,7 @@ std::string ExpectLogonComplete(Stream& client, std::uint32_t token, std::string
     auto const& record = notification.record();
     tw::Check(header.service_id() == 0 && header.service_hash() == AuthenticationListenerV2Hash &&
         header.method_id() == 1 && header.ciid() == ciid && notification.error_code() == 0 &&
-        record.account_id() == 77 && record.game_account_size() == 1 && record.game_account(0).id() == 9901 &&
+        record.account_id() == account && record.game_account_size() == 1 && record.game_account(0).id() == game &&
         record.game_account(0).title_id() == WoWTitleId && record.game_account(0).region() == 2 &&
         record.session_key().size() == 64 && record.session_key().find_first_not_of('\0') != std::string::npos,
         "modern authenticated logon record differs");
@@ -204,25 +205,73 @@ th::Response HttpSend(Stream& stream, beast::flat_buffer& buffer, th::Request co
     return response;
 }
 
-std::string IssueTicket(Stream& stream, beast::flat_buffer& buffer, std::string const& origin)
+std::string IssueTicket(Stream& stream, beast::flat_buffer& buffer, std::string const& origin,
+    std::string_view login = "alpha", std::string_view password = Server::Password,
+    std::string_view displayName = "SyntheticWoW1")
 {
     auto form = th::ReadJson(HttpSend(stream, buffer, th::Get(th::LoginPath)));
     tw::Check(th::String(form, "srp_url") == origin + "/bnetserver/login/srp/", "web form origin differs");
-    auto challenge = th::ReadChallenge(HttpSend(stream, buffer, th::Post(th::SrpPath, th::Form("alpha"))));
-    auto proof = TestSrp2::Prove(challenge, Server::Password);
-    auto ticket = th::ReadTicket(HttpSend(stream, buffer, th::ProofRequest(challenge, "alpha", proof)), proof.M2);
+    auto challenge = th::ReadChallenge(HttpSend(stream, buffer, th::Post(th::SrpPath, th::Form(login))));
+    auto proof = TestSrp2::Prove(challenge, password);
+    auto ticket = th::ReadTicket(HttpSend(stream, buffer, th::ProofRequest(challenge, login, proof)), proof.M2);
     auto accounts = th::ReadJson(HttpSend(stream, buffer, th::GameAccounts(ticket))).at("game_accounts").as_array();
-    tw::Check(accounts.size() == 1 && th::String(accounts[0].as_object(), "display_name") == "SyntheticWoW1",
+    tw::Check(accounts.size() == 1 && th::String(accounts[0].as_object(), "display_name") == displayName,
         "authorized HTTPS account mapping differs");
     return ticket;
 }
 
+// Explicit isolated process fixture: fixed loopback address and only synthetic account credentials.
+void VerifyExternal(char const* certificate, unsigned bnetPort, unsigned httpsPort,
+    std::uint64_t account, std::uint64_t game)
+{
+    tw::Check(bnetPort && bnetPort <= 65535 && httpsPort && httpsPort <= 65535 && bnetPort != httpsPort &&
+        account && game, "invalid external loopback fixture");
+    asio::io_context io;
+    ssl::context trusted(ssl::context::tls_client);
+    trusted.load_verify_file(certificate);
+    trusted.set_verify_mode(ssl::verify_peer);
+    auto address = asio::ip::address_v4::loopback();
+    tcp::endpoint bnetEndpoint(address, static_cast<unsigned short>(bnetPort));
+    tcp::endpoint httpsEndpoint(address, static_cast<unsigned short>(httpsPort));
+    auto origin = "https://localhost:" + std::to_string(httpsPort);
+
+    Stream bnet(io, trusted);
+    ConnectTls(bnet, bnetEndpoint);
+    auto ciid = ConnectBnet(bnet);
+    SendLogon(bnet, 20, Logon());
+    ExpectChallenge(bnet, 20, origin, ciid);
+    Stream web(io, trusted);
+    ConnectTls(web, httpsEndpoint);
+    beast::flat_buffer buffer;
+    auto ticket = IssueTicket(web, buffer, origin, "synthetic", "SyntheticFixtureOnly-DoNotUse", "SyntheticWoW");
+    Verify(bnet, 21, ticket);
+    (void)ExpectLogonComplete(bnet, 21, ciid, account, game);
+    Verify(bnet, 22, ticket);
+    ExpectStatus(bnet, 22, 3);
+    tw::Check(HttpSend(web, buffer, th::GameAccounts(ticket)).result() == http::status::unauthorized,
+        "persistent ticket reused after logon");
+
+    Stream replay(io, trusted);
+    ConnectTls(replay, bnetEndpoint);
+    auto replayCiid = ConnectBnet(replay);
+    SendLogon(replay, 30, Logon(71619, ticket));
+    ExpectChallenge(replay, 30, origin, replayCiid);
+    Verify(replay, 31, ticket);
+    ExpectStatus(replay, 31, 3);
+    std::cout << "Standalone bnetserver real TLS/HTTPS persistent synthetic login and replay checks passed\n";
+}
+
 int main(int argc, char** argv)
 {
-    if (argc != 3)
+    if (argc != 3 && !(argc == 7 && std::string_view(argv[1]) == "--external"))
         return 2;
     try
     {
+        if (argc == 7)
+        {
+            VerifyExternal(argv[2], std::stoul(argv[3]), std::stoul(argv[4]), std::stoull(argv[5]), std::stoull(argv[6]));
+            return 0;
+        }
         Server server(argv[1], argv[2]);
         asio::io_context io;
         ssl::context trusted(ssl::context::tls_client);

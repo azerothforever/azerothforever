@@ -33,6 +33,11 @@ LoginHttpsConnection::~LoginHttpsConnection()
     WipeResponse();
 }
 
+void LoginHttpsConnection::Stop()
+{
+    asio::dispatch(_strand, [self = shared_from_this()] { self->Close(); });
+}
+
 void LoginHttpsConnection::Start()
 {
     asio::dispatch(_strand, [self = shared_from_this()]
@@ -56,7 +61,7 @@ void LoginHttpsConnection::Start()
         self->_stream.async_handshake(ssl::stream_base::server, asio::bind_executor(self->_strand,
             [self](boost::system::error_code const& handshakeError)
             {
-                if (handshakeError)
+                if (handshakeError || self->_closed)
                     return self->Close();
                 self->Read();
             }));
@@ -72,6 +77,8 @@ void LoginHttpsConnection::Read()
     http::async_read(_stream, _buffer, *_parser, asio::bind_executor(_strand,
         [self = shared_from_this()](boost::system::error_code const& error, std::size_t)
         {
+            if (self->_closed)
+                return;
             if (error == http::error::end_of_stream)
                 return self->Shutdown();
             if (error)
@@ -84,7 +91,6 @@ void LoginHttpsConnection::Respond()
 {
     if (_worker)
     {
-        _dispatchInFlight = true;
         _dispatchDeadline.expires_after(_timeout);
         _dispatchDeadline.async_wait([self = shared_from_this()](boost::system::error_code const& error)
         {
@@ -108,7 +114,6 @@ void LoginHttpsConnection::Respond()
             });
         }))
         {
-            _dispatchInFlight = false;
             Close();
         }
         return;
@@ -122,7 +127,6 @@ void LoginHttpsConnection::Respond()
 
 void LoginHttpsConnection::CompleteResponse(std::optional<LocalLoginHttp::Response> response)
 {
-    _dispatchInFlight = false;
     try { _dispatchDeadline.cancel(); }
     catch (boost::system::system_error const&) { }
     WipeRequest();
@@ -140,7 +144,7 @@ void LoginHttpsConnection::CompleteResponse(std::optional<LocalLoginHttp::Respon
     http::async_write(_stream, *_response, asio::bind_executor(_strand,
         [self = shared_from_this()](boost::system::error_code const& error, std::size_t)
         {
-            if (error)
+            if (error || self->_closed)
                 return self->Close();
             bool keepAlive = self->_response->keep_alive();
             self->WipeResponse();
@@ -172,9 +176,7 @@ void LoginHttpsConnection::Close()
     catch (boost::system::system_error const&) { }
     boost::system::error_code ignored;
     beast::get_lowest_layer(_stream).socket().close(ignored);
-    if (!_dispatchInFlight)
-        WipeRequest();
-    WipeResponse();
+    // Outstanding reads, writes and worker jobs retain self. Wipe only after completion/destruction.
 }
 
 void LoginHttpsConnection::WipeRequest()

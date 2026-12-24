@@ -48,6 +48,11 @@ BnetRpcConnection::~BnetRpcConnection()
         OPENSSL_cleanse(_output.data(), _output.size());
 }
 
+void BnetRpcConnection::Stop()
+{
+    asio::dispatch(_strand, [self = shared_from_this()] { self->Close(); });
+}
+
 void BnetRpcConnection::Start()
 {
     asio::dispatch(_strand, [self = shared_from_this()]

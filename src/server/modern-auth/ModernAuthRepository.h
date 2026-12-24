@@ -52,6 +52,8 @@ public:
     ModernAuthRepository(ModernAuthRepository const&) = delete;
     ModernAuthRepository& operator=(ModernAuthRepository const&) = delete;
 
+    // Prepare schema/access probes without executing writes.
+    void ValidateSchema();
     std::optional<LocalAccount> AccountByLogin(std::string_view login);
     bool AccountActive(AccountId id);
     std::vector<DatabaseGameAccount> GameAccounts(AccountId id);

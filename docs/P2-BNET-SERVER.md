@@ -30,3 +30,23 @@
 ## P2-F1a 实测（2026-12-24）
 
 实现有界 Boost.Asio worker pool（同时统计 running+queued，满载拒绝、停止接收、排空），BNet/HTTPS TLS transport 可选异步 dispatcher。仅一项 in-flight 请求，保持输入所有权直至工作完成，回 strand 才处理应答；排队超时取消、关闭后不再执行尚未开始的任务，已开始任务的结果不回传。原同步路径保留。纯配置解析拒绝端口冲突、0/越界、非回环或错误 HTTPS origin、未知/重复/缺失参数、TCP 无 CA、混合 shared-memory/TCP，密码不接收命令行参数，help/version 不访问资源。完成异步实际登录改造后全量 15/15（36.70 秒），追加配置和双 TLS 饱和、排队超时、取消后不进入 handler 的专项 3/3（1.38 秒）。独立服务主程序尚待编译与隔离进程验收。
+
+
+## P2-F1b/F2 验证（2026-12-24）
+
+- `FOREVER_BNET_SERVER=ON` 生成独立 Win64 Release `bnetserver.exe`。实际 --help/--version 退出 0；非法端口、缺失证书退出 1。监听固定 127.0.0.1，禁止地址复用，TLS 1.2+，加载证书链并检查有效期、HTTPS origin hostname 与匹配私钥。服务启动时 prepare-only 校验数据库 schema/读写权限，失败不监听；不自动运行 migration 或启动数据库。
+- 在唯一临时 MySQL 8.4.13 shared-memory/skip-networking 实例使用随机临时密码（环境变量），服务账户仅 SELECT legacy account/account_banned 和现代账号/映射/票据，INSERT/UPDATE/DELETE 仅票据表（DELETE 用于已有的过期票据清理）。首次真实验证发现清理权限缺失，已加最小范围权限与 prepare 探针复测成功。
+- 新 bnetserver **独立子进程** 两条真实 TLS 回环，独立客户端 Connect → 精确 71619 Logon → HTTPS 动态 SRP2 证明 → 持久化 ticket → VerifyAuthToken → LogonComplete，实际 MySQL 已消费票据恰好 +1；重放与未授权/禁用游戏账号拒绝。错误 DB 凭据、缺 schema、证书名称错、第二端口冲突无半启动；Windows CTRL_BREAK 专属进程组优雅退出0，两端口已释放，测试数据库单独关闭，未触碰 C:/mysql/data。
+- 完整 CTest 16/16 43.84 秒，最终关闭地址复用后隔离 MySQL/独立服务器专项 1/1 27.86 秒。真实正式 WoW 客户端仍未登录；P2-D Realm 与 P3 World 验收独立。
+
+### 本地构建与安全配置（开发）
+
+已安装官方 Protobuf 33.4/Abseil SDK、Boost、OpenSSL、MySQL 8 SDK 后，从仓库根目录执行：
+
+```powershell
+cmake -S tools/forever-protocol -B build-forever-protocol -DFOREVER_BNET_CONNECT_TESTS=ON -DFOREVER_BNET_SERVER=ON "-DCMAKE_PREFIX_PATH=<protobuf-sdk>" "-DFOREVER_MYSQL_ROOT=<mysql-sdk>"
+cmake --build build-forever-protocol --config Release --target bnetserver
+.\build-forever-protocol\modern-auth\Release\bnetserver.exe --help
+```
+
+正常启动需预先显式迁移/最小权限授权的独立数据库、用户合法提供的证书链和匹配私钥、HTTPS localhost（或 127.0.0.1）origin 对应合法证书、两个不冲突回环端口、数据库安全 CA 及环境变量 `FOREVER_BNET_DB_PASSWORD`（不把密码写命令行或仓库）。仅测试模式用明确隔离的 shared-memory 实例；不更改正式客户端、CA 信任及任何现有数据库服务。不提供默认账号、密码、真实 online realm 或客户端补丁。
