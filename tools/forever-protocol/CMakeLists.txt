@@ -61,4 +61,13 @@ if (FOREVER_BNET_LOGIN_TESTS)
     target_include_directories(forever_login_ticket_test PRIVATE ${FOREVER_AUTH_DIR})
     target_link_libraries(forever_login_ticket_test PRIVATE OpenSSL::Crypto Threads::Threads)
     add_test(NAME bnet_login_ticket COMMAND forever_login_ticket_test)
+
+    find_package(Boost REQUIRED)
+    add_executable(forever_local_login_test test_local_login.cpp
+        ${FOREVER_AUTH_DIR}/OpaqueToken.cpp ${FOREVER_AUTH_DIR}/LoginTicketStore.cpp
+        ${FOREVER_AUTH_DIR}/Srp2.cpp ${FOREVER_AUTH_DIR}/LocalLoginService.cpp)
+    target_compile_features(forever_local_login_test PRIVATE cxx_std_20)
+    target_include_directories(forever_local_login_test PRIVATE ${FOREVER_AUTH_DIR})
+    target_link_libraries(forever_local_login_test PRIVATE OpenSSL::Crypto Threads::Threads Boost::headers)
+    add_test(NAME bnet_local_login COMMAND forever_local_login_test)
 endif()
