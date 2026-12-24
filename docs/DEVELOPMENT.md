@@ -313,3 +313,6 @@ Validate the authenticated account and response layout.
 
 - [x] P1-B2b：本地小批 4 个新 MAPS 图块、断点恢复及实际无液体图块原生三方校验；C++ 2/2、Python 6/6。未完成全图。
 - [x] P3-C3b：隔离 MySQL 双连接 durable grant→合成 proof→真实 TCP gate→签名 ACK/GCM，竞争唯一成功、错误 proof 不消费和重放拒绝；19/19 全量回归。真实客户端 trust 和上线仍未验证。
+
+- [x] P4-A1：71619 ChrRaces/ChrClasses/CharBaseInfo 58/9/56 完整目录及引用验证；未开放创建。
+- [x] P4-B1：候选现代 packed GUID、角色创建/列表请求、不可用列表、玩家登录报文结构及错误边界，20/20 回归。真实 71619 opcode/正式信任/角色服务仍待验证。

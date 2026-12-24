@@ -41,7 +41,6 @@ if (FOREVER_BNET_SESSION_TESTS OR FOREVER_BNET_SERVER)
     target_link_libraries(forever_bnet_session PUBLIC forever_bnet_connect OpenSSL::Crypto Threads::Threads Boost::json ${FOREVER_REALM_ZLIB})
 endif()
 
-
 if (FOREVER_BNET_SERVER)
     find_package(Boost REQUIRED COMPONENTS json)
     set(FOREVER_MYSQL_ROOT "C:/mysql" CACHE PATH "Explicit MySQL 8 SDK for modern auth")

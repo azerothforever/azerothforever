@@ -19,6 +19,11 @@ target_compile_features(forever_world_frame_test PRIVATE cxx_std_20)
 target_include_directories(forever_world_frame_test PRIVATE ${FOREVER_NETWORK_DIR})
 add_test(NAME modern_world_frame COMMAND forever_world_frame_test)
 
+add_executable(forever_character_packet_test test_character_packet.cpp ${FOREVER_NETWORK_DIR}/ModernCharacterPacket.cpp)
+target_compile_features(forever_character_packet_test PRIVATE cxx_std_20)
+target_include_directories(forever_character_packet_test PRIVATE ${FOREVER_NETWORK_DIR})
+add_test(NAME modern_character_packet COMMAND forever_character_packet_test)
+
 option(FOREVER_WORLD_CIPHER_TESTS "Build modern World AES-GCM record tests" OFF)
 if (FOREVER_WORLD_CIPHER_TESTS)
     find_package(OpenSSL REQUIRED)
