@@ -44,3 +44,11 @@
 - 仅支持 71619 MAPS，目标取 manifest 中唯一 map/x/y + WDT/root reference；运行前重新验证 inventory SHA256，实际探针输出的 map/tile/root/WDT 与选中条目不符则拒绝。选择 tile 内部固定采样点，独立 Python 结构解析（包含高度、区域、洞）、原始 ADT 插值及原生 GridTerrainData 三方比对；洞返回 INVALID_HEIGHT，不能伪装为有地形。原生工具增加独立 --map-only，不宣称同时验证 VMAP/MMAP。
 - 无液体 tile 只在 256 个 MCNK 完整、无 legacy liquid 且无未解析 MH2O layer 时序列化无液体 section。未知液体、多个 layer、无法无损表示的洞/共享高度仍失败，不以空值补齐。
 - 批次输出限制在项目 build-forever-casc/verification 直接子目录，单次最多 32 tile/64 MiB、每 tile 暂存上限 1 MiB、实际每步检查剩余磁盘 1 GiB 安全线。固定临时文件名便于识别中断，最终文件不覆盖；每条成功记录包含 manifest SHA256、build、map/x/y、WDT/root、采样、长度、SHA256，成功前原子发布，恢复时重新校验文件及证据；失败显式记录，不把未验证文件纳入完成集合。若中断留下未登记文件需人工确认或选择新目录，不覆盖或猜测完成。单进程独占输出目录，禁止并行修改 ledger。记录仅本地 ignored，绝不提交导出文件。
+
+### B2b 实测（2026-12-24）
+
+CASC CTest 2/2（0.04 秒），Python inventory/plan/runner 6/6；包含缺失源证据、错误 root、非有限高度、已有文件拒绝覆盖、无登记文件拒绝、恢复哈希破坏拒绝。Windows native runtime probe Release 编译成功。
+- 已有 Map0(35,20) pilot 保留原文件，独立结构及 native 查询高度 -515.563782 / area2399；未重复导出。
+- 真实 Map1(0,0)/(1,0) 首次小批 2/2；再次执行自动检查并跳过前两项，新增 (2,0)/(0,1) 2/2，均 200028 bytes、source ADT 高度 -515.187/area876；原始 ADT、独立结构及 native 查询通过，四条带 hash 的本地 ledger 成功。总新文件 800112 bytes。
+- 真实无液体 Map0(35,33)，root778562：256 MCNK/37120 source 高度，0 liquid layer，输出 132680 bytes、无 MLIQ、独立结构 55.809/area334，native 55.8089561/area334。未知或不可表示的液体和地形依然拒绝。
+- 所有生成文件及 ledger 仅位于 ignored verification。此阶段只是地形网格，绝非全地图、碰撞或导航完成。

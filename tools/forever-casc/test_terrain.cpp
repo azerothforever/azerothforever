@@ -6,6 +6,7 @@
 #include <bit>
 #include <cstdint>
 #include <functional>
+#include <algorithm>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -184,6 +185,13 @@ int main()
         AdtTerrain exportTerrain = ReadAdtTerrain(exportData, TerrainSamplePoint{0, 0},
             std::span(&resolution, 1), grid.get());
         Bytes output = SerializeLegacyMap(*grid, 71619);
+        Reject([&]() { ReadAdtTerrain(exportData, std::nullopt, {}, grid.get()); });
+        ReadAdtTerrain(Adt(false, false, true), std::nullopt, {}, grid.get());
+        auto dry = SerializeLegacyMap(*grid, 71619);
+        if (grid->HasLiquid || dry.size() >= output.size() ||
+            std::any_of(dry.begin() + 28, dry.begin() + 36, [](auto byte) { return byte != 0; }))
+            throw std::runtime_error("dry MAPS must omit liquid section");
+        ReadAdtTerrain(exportData, TerrainSamplePoint{0, 0}, std::span(&resolution, 1), grid.get());
         if (!exportTerrain.Sample || !grid->HasLiquid || grid->Area[0] != 12 ||
             grid->LiquidEntries[0] != 1 || output.size() != 200028 ||
             output[0] != 'M' || output[1] != 'A' || output[2] != 'P' || output[3] != 'S' || output[4] != 9)

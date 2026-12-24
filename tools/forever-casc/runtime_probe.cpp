@@ -33,6 +33,23 @@ void Require(bool condition, char const* reason)
         throw std::runtime_error(reason);
 }
 
+void CheckMapOnly(char** argv)
+{
+    GridTerrainData terrain;
+    Require(terrain.Load(argv[2]) == TerrainMapDataReadResult::Success, "native MAPS grid load failed");
+    float x = std::stof(argv[3]), y = std::stof(argv[4]), expected = std::stof(argv[5]);
+    unsigned long area = std::stoul(argv[6]);
+    std::string holeArg = argv[7];
+    Require(std::isfinite(x) && std::isfinite(y) && std::isfinite(expected) &&
+        area <= 65535 && (holeArg == "0" || holeArg == "1"), "invalid native map sample");
+    float height = terrain.getHeight(x, y);
+    uint16 actualArea = terrain.getArea(x, y);
+    Require(actualArea == area && (holeArg == "1" ? height == INVALID_HEIGHT :
+        std::isfinite(height) && height != INVALID_HEIGHT && std::abs(height - expected) < 0.05f),
+        "native terrain sample differs");
+    std::cout << "native_map_only=true height=" << height << " area=" << actualArea << '\n';
+}
+
 void CheckTerrain(std::string const& path)
 {
     GridTerrainData terrain;
@@ -209,7 +226,7 @@ void CheckMmap(std::string const& mapPath, std::string const& dataPath)
 
 int main(int argc, char** argv)
 {
-    if (argc != 3 && argc != 4)
+    if (argc != 3 && argc != 4 && !(argc == 8 && std::string(argv[1]) == "--map-only"))
     {
         std::cerr << "Usage: forever_runtime_probe <verified-map> <verified-vmaps-dir> [mmap-data-dir]\n";
         return 2;
@@ -217,6 +234,11 @@ int main(int argc, char** argv)
     try
     {
         std::cout << std::setprecision(9);
+        if (argc == 8)
+        {
+            CheckMapOnly(argv);
+            return 0;
+        }
         CheckTerrain(argv[1]);
         CheckVmap(argv[2]);
         if (argc == 4)

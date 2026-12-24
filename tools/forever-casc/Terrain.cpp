@@ -149,7 +149,7 @@ void InspectMh2o(Bytes data, AdtTerrain& terrain, std::span<LiquidFormatResoluti
             if (std::find(terrain.LiquidPairs.begin(), terrain.LiquidPairs.end(), pair) == terrain.LiquidPairs.end())
                 terrain.LiquidPairs.push_back(pair);
 
-            if (!resolutions.empty())
+            if (grid || !resolutions.empty())
             {
                 auto resolved = std::find_if(resolutions.begin(), resolutions.end(), [&](auto const& entry)
                     { return entry.Type == type && entry.Raw == format; });
@@ -284,7 +284,6 @@ AdtTerrain ReadAdtTerrain(Bytes data, std::optional<TerrainSamplePoint> point,
     std::array<bool, 129 * 129> seenCorners{};
     if (grid)
     {
-        Require(!resolutions.empty(), "map export requires resolved liquid formats");
         *grid = TerrainGrid{};
         grid->LiquidHeights.fill(-500.0f);
     }

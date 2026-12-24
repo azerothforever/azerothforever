@@ -1250,7 +1250,14 @@ int main(int argc, char** argv)
                 }
             }
             else if (!output.empty())
-                throw std::runtime_error("map export not yet validated for dry tiles");
+            {
+                auto grid = std::make_unique<TerrainGrid>();
+                ReadAdtTerrain(adt, point, {}, grid.get());
+                auto bytes = SerializeLegacyMap(*grid, TargetBuild);
+                WriteVerificationArtifact(output, bytes, ".map");
+                std::cout << "map_artifact=" << output.string() << " bytes=" << bytes.size()
+                    << " format_version=9 experimental=true\n";
+            }
 
             if (collisionProbe)
                 ProbeCollision(storage.get(), tile, modelOutput, placementOutput, selectedMap, tileX, tileY);
