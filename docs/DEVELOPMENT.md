@@ -296,3 +296,5 @@ Validate the authenticated account and response layout.
 - [x] P2-C2D：现代本地账号/授权映射/票据 additive migration，独立 MySQL 8.4.13 安全共享内存事务实测成功；生产 DB adapter 待接入。
 - [x] P2-C2E：现代认证 MySQL C++ repository、prepared 查询、持久化票据与跨连接一次性消费；独立 MySQL 8.4.13 实测，完整协议回归 9/9。
 - [ ] P2-C～E：现代账号、Realm、会话与实际客户端认证。
+
+- [x] P3-A1：独立现代 World V2 greeting 与有界 16-byte 帧解析、明文/密文强制区分，Windows 原生测试及完整 10/10 协议回归通过；未验证真实 71619 world 会话。

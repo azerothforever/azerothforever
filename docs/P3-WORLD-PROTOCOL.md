@@ -29,3 +29,7 @@
 ## P3-D/E：build-pinned opcode 与角色
 
 参考 3-byte 值以 uint32 wire 编号传输，例 `CMSG_AUTH_SESSION=0x440001`、`SMSG_AUTH_CHALLENGE=0x4C0000`、`CMSG_ENTER_ENCRYPTED_MODE_ACK=0x440005`、`CMSG_ENUM_CHARACTERS=0x430014` 为参考值，**非已证实 71619 值**。参考 ClassicOpcodes 依多个 build 插入/移除/组 shift，避免盲目沿用或未知 build fallback. 单独记录 target 71619 经授权真实客户端/公开合法证据校验的显式双向表、payload shape、GUID 与 UpdateFields。未覆盖/不明 opcode 关闭或无状态拒绝，禁止 unknown opcode 普遍映射或跳过认证。先验证 auth/keepalive、角色枚举、角色创建、进入 world，随后地图和移动/对象更新 (P4)，保留 P1 现代全图与 DB2 路径。每个实现片段必须实际测试，最终真实 71619 本地连接、合法信任、角色列表与进世界验收方可标记可玩。
+
+## P3-A1 验证（2026-12-24）
+
+已实现方向明确的 V2 greeting 与 16-byte frame parser：4 字节小端长度、12 字节 tag、普通 payload 上限、完整/不完整/非法状态。明文状态必须零 tag，密文状态绝不解析 opcode 或自动降级。Windows Release 编译通过；测试覆盖每个切片边界、greeting 与帧合包、多帧合包、零/超长/最大尺寸、错误方向、非零明文 tag、密文零 tag 不降级。完整协议回归 10/10（31.63 秒）。此阶段仅解析帧；尚未加入 AES-GCM、真实 build 密钥、world session 或客户端连接。
