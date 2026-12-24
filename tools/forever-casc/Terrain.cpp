@@ -1317,10 +1317,12 @@ static CollisionGeometry ReadWmoGroupImpl(Bytes data, WmoGroupInventory* invento
         Require(faces.size() == std::uint64_t(triangles) * materialStride, "invalid WMO triangle material count");
         Require(doodads.size() % 2 == 0 && bspNodes.size() % 16 == 0,
             "invalid WMO doodad reference or BSP node count");
-        for (std::size_t field = 12; field < 36; field += 4)
-            F32(group.Data, field);
-
         *inventory = {};
+        for (std::size_t axis = 0; axis < 3; ++axis)
+        {
+            inventory->Lower[axis] = F32(group.Data, 12 + axis * 4);
+            inventory->Upper[axis] = F32(group.Data, 24 + axis * 4);
+        }
         inventory->Flags = U32(group.Data, 8);
         inventory->Flags2 = U32(group.Data, 60);
         inventory->NameOffset = U32(group.Data, 0);

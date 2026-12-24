@@ -635,6 +635,13 @@ int main()
         Bytes classified;
         Add(classified, "MVER", wmoVersion);
         Bytes classifiedHeader(68);
+        // Bounds are source-local MOGP fields, not ADT placement bounds.
+        Put(classifiedHeader, 12, std::bit_cast<std::uint32_t>(-2.f));
+        Put(classifiedHeader, 16, std::bit_cast<std::uint32_t>(-3.f));
+        Put(classifiedHeader, 20, std::bit_cast<std::uint32_t>(-4.f));
+        Put(classifiedHeader, 24, std::bit_cast<std::uint32_t>(5.f));
+        Put(classifiedHeader, 28, std::bit_cast<std::uint32_t>(6.f));
+        Put(classifiedHeader, 32, std::bit_cast<std::uint32_t>(7.f));
         Add(classifiedHeader, "MOVT", Bytes(36));
         Add(classifiedHeader, "MOVI", Bytes{0, 0, 1, 0, 2, 0, 0, 0, 1, 0, 2, 0, 0, 0, 1, 0, 2, 0});
         Add(classifiedHeader, "MOPY", Bytes{0x08, 1, 0x24, 1, 0, 255});
@@ -642,8 +649,9 @@ int main()
         Add(classified, "MOGP", classifiedHeader);
         WmoGroupInventory details;
         if (ReadWmoGroup(classified, &details).Triangles != 3 || details.CollisionTriangles != 2 ||
-            details.DoodadReferences != 1)
-            throw std::runtime_error("incorrect WMO collision candidate classification");
+            details.DoodadReferences != 1 || details.Lower != std::array<float, 3>{-2.f,-3.f,-4.f} ||
+            details.Upper != std::array<float, 3>{5.f,6.f,7.f})
+            throw std::runtime_error("incorrect WMO collision candidate classification or source bounds");
 
         Bytes modern;
         Add(modern, "MVER", wmoVersion);

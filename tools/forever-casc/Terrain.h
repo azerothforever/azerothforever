@@ -325,6 +325,8 @@ struct WmoGroupInventory
     std::uint16_t ParentGroup = 0xFFFF;
     std::uint16_t NextSplitGroup = 0xFFFF;
     std::uint32_t GroupId = 0;
+    std::array<float, 3> Lower{};
+    std::array<float, 3> Upper{};
     std::uint32_t LiquidType = 0;
     std::uint32_t LiquidTilesX = 0;
     std::uint32_t LiquidTilesY = 0;

@@ -1185,6 +1185,63 @@ void ExportEmbeddedM2Sample(HANDLE storage, WdtTile const& tile, std::filesystem
 }
 #endif
 
+void InventorySixthWmoBounds(HANDLE storage, WdtTile const& tile)
+{
+    CollisionPlanBudget budget;
+    auto objects = ReadTileObjectInventory(storage, tile, &budget);
+    std::map<std::uint32_t, std::uint32_t> const expectedParents{
+        {85944,110650}, {97833,106800}, {140627,106695}, {70052623,111551}, {70052625,106803}};
+    if (objects.Wmo.size() != expectedParents.size() || objects.M2.size() != 642)
+        throw std::runtime_error("sixth tile source placements differ");
+
+    auto vector = [](std::array<float, 3> const& v) {
+        return std::to_string(v[0]) + ',' + std::to_string(v[1]) + ',' + std::to_string(v[2]);
+    };
+    auto internal = [](std::array<float, 3> const& v) { return std::array{v[2], v[0], v[1]}; };
+    auto bounds = [](std::array<float, 3> const& lo, std::array<float, 3> const& hi)
+    {
+        for (std::size_t i = 0; i < lo.size(); ++i)
+            if (!std::isfinite(lo[i]) || !std::isfinite(hi[i]) || lo[i] > hi[i])
+                throw std::runtime_error("invalid sixth WMO bounds");
+    };
+    std::set<std::uint32_t> seenParents, seenGroups;
+    for (auto const& parent : objects.Wmo)
+    {
+        auto e = expectedParents.find(parent.UniqueId);
+        if (e == expectedParents.end() || e->second != parent.FileDataId ||
+            !seenParents.insert(parent.UniqueId).second || parent.Flags != 12 || parent.Scale != 1024)
+            throw std::runtime_error("unexpected sixth WMO parent placement");
+        bounds(parent.Lower, parent.Upper);
+        auto root = ReadWmoRoot(ReadCollisionSource(storage, parent.FileDataId, &budget));
+        budget.AccountRoot(root.Groups, root.DoodadDefinitions);
+        if (!root.RootId || root.GroupIds.size() != root.Groups)
+            throw std::runtime_error("incomplete sixth WMO root");
+        std::cout << "sixth_wmo_parent=" << parent.UniqueId << " root=" << parent.FileDataId
+            << " root_id=" << root.RootId << " root_flags=" << root.Flags << " group_count=" << root.Groups
+            << " declared_defs=" << root.DoodadDefinitions << " set=" << parent.DoodadSet
+            << " flags=" << parent.Flags << " scale=" << parent.Scale << " position=" << vector(internal(parent.Position))
+            << " rotation=" << vector(parent.Rotation) << " lower=" << vector(internal(parent.Lower))
+            << " upper=" << vector(internal(parent.Upper)) << '\n';
+        for (auto id : root.GroupIds)
+        {
+            if (!seenGroups.insert(id).second)
+                throw std::runtime_error("duplicate sixth WMO group identity");
+            WmoGroupInventory group;
+            auto geometry = ReadWmoGroup(ReadCollisionSource(storage, id, &budget), &group);
+            bounds(group.Lower, group.Upper);
+            std::cout << "sixth_wmo_group=" << id << " root=" << parent.FileDataId << " parent=" << parent.UniqueId
+                << " group_id=" << group.GroupId << " flags=" << group.Flags << " flags2=" << group.Flags2
+                << " skipped=" << ShouldSkipWmoGroup(root, group) << " has_liquid=" << group.HasLiquid
+                << " vertices=" << geometry.Vertices << " bsp=" << group.BspTriangles
+                << " lower=" << vector(group.Lower) << " upper=" << vector(group.Upper) << '\n';
+        }
+    }
+    if (seenGroups.size() != 27)
+        throw std::runtime_error("sixth WMO group inventory differs");
+    std::cout << "sixth_wmo_bounds_inventory=1 parents=" << seenParents.size() << " groups=" << seenGroups.size()
+        << " source_bytes=" << budget.Bytes << " complete_vmap=false not_entry_authorization=true\n";
+}
+
 void InventoryFifthWmoLiquid(HANDLE storage, WdtTile const& tile)
 {
     CollisionPlanBudget budget;
@@ -1565,8 +1622,9 @@ int main(int argc, char** argv)
     bool doodadInventory = argc == 9 && std::string_view(argv[8]) == "--wmo-doodad-inventory";
     bool complexInventory = argc == 9 && std::string_view(argv[8]) == "--wmo-complex-inventory";
     bool fifthLiquidInventory = argc == 9 && std::string_view(argv[8]) == "--wmo-legacy-liquid-inventory";
+    bool sixthBoundsInventory = argc == 9 && std::string_view(argv[8]) == "--wmo-candidate-bounds";
     if (argc == 9 && !collisionProbe && !objectInventory && !collisionPlan && !wmoInventory && !doodadInventory &&
-        !complexInventory && !fifthLiquidInventory)
+        !complexInventory && !fifthLiquidInventory && !sixthBoundsInventory)
     {
         std::cerr << "Expected a collision, object, WMO or doodad inventory/plan option after coordinates.\n";
         return 2;
@@ -1970,6 +2028,13 @@ int main(int argc, char** argv)
                     tile.RootAdt != 784305 || tile.Obj0Adt != 784306 || tile.Obj1Adt != 784307)
                     throw std::runtime_error("legacy WMO liquid inventory requires exact fifth tile source identity");
                 InventoryFifthWmoLiquid(storage.get(), tile);
+            }
+            if (sixthBoundsInventory)
+            {
+                if (selectedMap || tileX != 28 || tileY != 28 || entry.WdtFileDataId != 775971 ||
+                    tile.RootAdt != 777127 || tile.Obj0Adt != 777128 || tile.Obj1Adt != 777129)
+                    throw std::runtime_error("WMO bounds inventory requires exact sixth tile source identity");
+                InventorySixthWmoBounds(storage.get(), tile);
             }
             if (!wmoOutput.empty())
                 ExportSingleWmo(storage.get(), tile, wmoOutput, selectedMap, tileX, tileY);
