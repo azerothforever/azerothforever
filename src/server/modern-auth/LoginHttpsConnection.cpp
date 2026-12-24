@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "LoginHttpsConnection.h"
+#include "../shared/Network/BoundedDispatch.h"
+#include <boost/asio/post.hpp>
 #include <boost/asio/bind_executor.hpp>
 #include <boost/asio/dispatch.hpp>
 #include <openssl/crypto.h>
@@ -17,9 +19,9 @@ namespace http = beast::http;
 namespace ssl = asio::ssl;
 
 LoginHttpsConnection::LoginHttpsConnection(asio::ip::tcp::socket socket, ssl::context& context,
-    LocalLoginHttp& router, std::chrono::steady_clock::duration timeout)
+    LocalLoginHttp& router, std::chrono::steady_clock::duration timeout, BoundedDispatch* worker)
     : _stream(std::move(socket), context), _strand(asio::make_strand(_stream.get_executor())),
-      _router(router), _timeout(timeout)
+      _dispatchDeadline(_strand), _router(router), _worker(worker), _timeout(timeout)
 {
     if (timeout <= std::chrono::steady_clock::duration::zero())
         throw std::invalid_argument("Invalid HTTPS login timeout");
@@ -80,18 +82,60 @@ void LoginHttpsConnection::Read()
 
 void LoginHttpsConnection::Respond()
 {
-    try
+    if (_worker)
     {
-        _response.emplace(_router.Handle(_parser->get(), _remoteAddress, LoginTicketStore::Clock::now()));
-        WipeRequest();
-        _parser.reset();
-        if (++_requests >= 32)
-            _response->keep_alive(false);
+        _dispatchInFlight = true;
+        _dispatchDeadline.expires_after(_timeout);
+        _dispatchDeadline.async_wait([self = shared_from_this()](boost::system::error_code const& error)
+        {
+            if (!error)
+                self->Close();
+        });
+        // The parser and address remain owned by self until the job has completed.
+        if (!_worker->TryPost([self = shared_from_this()]
+        {
+            std::optional<LocalLoginHttp::Response> response;
+            try
+            {
+                if (!self->_cancelled.load())
+                    response.emplace(self->_router.Handle(self->_parser->get(), self->_remoteAddress,
+                        LoginTicketStore::Clock::now()));
+            }
+            catch (...) { }
+            asio::post(self->_strand, [self, response = std::move(response)]() mutable
+            {
+                self->CompleteResponse(std::move(response));
+            });
+        }))
+        {
+            _dispatchInFlight = false;
+            Close();
+        }
+        return;
     }
-    catch (std::exception const&)
+
+    std::optional<LocalLoginHttp::Response> response;
+    try { response.emplace(_router.Handle(_parser->get(), _remoteAddress, LoginTicketStore::Clock::now())); }
+    catch (...) { }
+    CompleteResponse(std::move(response));
+}
+
+void LoginHttpsConnection::CompleteResponse(std::optional<LocalLoginHttp::Response> response)
+{
+    _dispatchInFlight = false;
+    try { _dispatchDeadline.cancel(); }
+    catch (boost::system::system_error const&) { }
+    WipeRequest();
+    _parser.reset();
+    if (_closed || !response)
     {
+        if (response)
+            OPENSSL_cleanse(response->body().data(), response->body().size());
         return Close();
     }
+    _response = std::move(response);
+    if (++_requests >= 32)
+        _response->keep_alive(false);
     beast::get_lowest_layer(_stream).expires_after(_timeout);
     http::async_write(_stream, *_response, asio::bind_executor(_strand,
         [self = shared_from_this()](boost::system::error_code const& error, std::size_t)
@@ -123,9 +167,13 @@ void LoginHttpsConnection::Close()
     if (_closed)
         return;
     _closed = true;
+    _cancelled.store(true);
+    try { _dispatchDeadline.cancel(); }
+    catch (boost::system::system_error const&) { }
     boost::system::error_code ignored;
     beast::get_lowest_layer(_stream).socket().close(ignored);
-    WipeRequest();
+    if (!_dispatchInFlight)
+        WipeRequest();
     WipeResponse();
 }
 

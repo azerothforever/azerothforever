@@ -26,3 +26,7 @@
 3. **P2-F3**：全部协议回归、native Release、`--version`；记录实际日志、Git commit 与 push；README 只记录已实测构建和本地配置，不承诺真实客户端登录。随后才衔接 P2-D/P3 Realm 与 World（参考 docs/P3-WORLD-PROTOCOL.md），真客户端验收单列。
 
 当前状态：设计完成；依赖官方 Protobuf SDK 编译及真实 BNet v2 测试，尚未实现服务入口。
+
+## P2-F1a 实测（2026-12-24）
+
+实现有界 Boost.Asio worker pool（同时统计 running+queued，满载拒绝、停止接收、排空），BNet/HTTPS TLS transport 可选异步 dispatcher。仅一项 in-flight 请求，保持输入所有权直至工作完成，回 strand 才处理应答；排队超时取消、关闭后不再执行尚未开始的任务，已开始任务的结果不回传。原同步路径保留。纯配置解析拒绝端口冲突、0/越界、非回环或错误 HTTPS origin、未知/重复/缺失参数、TCP 无 CA、混合 shared-memory/TCP，密码不接收命令行参数，help/version 不访问资源。完成异步实际登录改造后全量 15/15（36.70 秒），追加配置和双 TLS 饱和、排队超时、取消后不进入 handler 的专项 3/3（1.38 秒）。独立服务主程序尚待编译与隔离进程验收。

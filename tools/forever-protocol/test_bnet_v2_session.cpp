@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "BnetRpcConnection.h"
+#include "BoundedDispatch.h"
 #include "LoginHttpsConnection.h"
 #include "ModernBnetSession.h"
 #include "bnet_auth_v2.pb.h"
@@ -12,6 +13,7 @@
 #include <boost/asio/ssl.hpp>
 #include <atomic>
 #include <iostream>
+#include <future>
 #include <thread>
 
 using namespace Forever::Bnet;
@@ -36,10 +38,11 @@ struct Server
     tcp::endpoint BnetEndpoint = BnetAcceptor.local_endpoint();
     tcp::endpoint HttpEndpoint = HttpAcceptor.local_endpoint();
     std::string Origin = "https://localhost:" + std::to_string(HttpEndpoint.port());
+    std::atomic<unsigned> Lookups{ 0 };
     LocalAccount Account{ 77, "ALPHA@LOCAL", Srp2::Register(Srp2::UsernameDigest("ALPHA@LOCAL"), Password), true };
     LocalLoginService Login{
         [this](std::string_view login) -> std::optional<LocalAccount>
-            { return login == Account.Login ? std::optional<LocalAccount>(Account) : std::nullopt; },
+            { ++Lookups; return login == Account.Login ? std::optional<LocalAccount>(Account) : std::nullopt; },
         [this](std::uint64_t id) { return id == Account.Id && Account.Enabled; } };
     LocalLoginHttp Router{ Login, Origin, [this](std::uint64_t id)
         {
@@ -47,17 +50,28 @@ struct Server
             return std::vector<LocalGameAccount>{{ "SyntheticWoW1", 0 }};
         } };
     std::atomic<unsigned> Authenticated{ 0 };
+    std::atomic<unsigned> HandledBnet{ 0 };
+    std::chrono::steady_clock::duration BnetTimeout;
+    std::chrono::steady_clock::duration HttpTimeout;
     std::uint32_t NextSession = 100;
+    BoundedDispatch Workers{ 2, 16 };
     std::jthread Thread;
 
-    Server(char const* certificate, char const* key)
+    Server(char const* certificate, char const* key, std::chrono::steady_clock::duration bnetTimeout = 15s,
+        std::chrono::steady_clock::duration httpTimeout = 5s) : BnetTimeout(bnetTimeout), HttpTimeout(httpTimeout)
     {
         ConfigureServerTls(Context, certificate, key);
         AcceptBnet();
         AcceptHttp();
         Thread = std::jthread([this] { Io.run(); });
     }
-    ~Server() { Io.stop(); }
+    ~Server()
+    {
+        Workers.StopAccepting();
+        Io.stop();
+        if (Thread.joinable()) Thread.join();
+        Workers.Join();
+    }
 
     void AcceptBnet()
     {
@@ -73,6 +87,7 @@ struct Server
                 });
             auto handler = [this, session](RpcFrame const& request)
             {
+                ++HandledBnet;
                 auto before = session->AuthenticatedAccount();
                 auto wall = std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::system_clock::now().time_since_epoch()).count();
@@ -84,7 +99,7 @@ struct Server
                 }
                 return reply;
             };
-            std::make_shared<BnetRpcConnection>(std::move(socket), Context, handler, 15s)->Start();
+            std::make_shared<BnetRpcConnection>(std::move(socket), Context, handler, BnetTimeout, &Workers)->Start();
             AcceptBnet();
         });
     }
@@ -95,7 +110,7 @@ struct Server
         {
             if (error)
                 return;
-            std::make_shared<LoginHttpsConnection>(std::move(socket), Context, Router, 5s)->Start();
+            std::make_shared<LoginHttpsConnection>(std::move(socket), Context, Router, HttpTimeout, &Workers)->Start();
             AcceptHttp();
         });
     }
@@ -276,6 +291,62 @@ int main(int argc, char** argv)
         boost::system::error_code error;
         auto count = unconnected.read_some(asio::buffer(byte), error);
         tw::Check(bool(error) && !count, "Logon before Connect accepted");
+        // The queue includes running jobs. A full queue must close both real TLS transports.
+        {
+            Server packed(argv[1], argv[2], 2s, 2s);
+            std::promise<void> unlock;
+            auto gate = unlock.get_future().share();
+            unsigned jobs = 0;
+            while (jobs < 16 && packed.Workers.TryPost([gate] { gate.wait(); }))
+                ++jobs;
+            tw::Check(jobs == 16, "unable to saturate worker pool");
+            auto handled = packed.HandledBnet.load();
+            auto lookedUp = packed.Lookups.load();
+            Stream overloaded(io, trusted);
+            ConnectTls(overloaded, packed.BnetEndpoint);
+            wire::ConnectRequest request;
+            request.set_use_bindless_rpc(true);
+            tw::Send(overloaded, tw::Request(ConnectionServiceHash, ConnectMethod, 70, request.SerializeAsString()));
+            error.clear();
+            tw::Check(!overloaded.read_some(asio::buffer(byte), error) && bool(error), "BNet overload not closed");
+            Stream overloadedHttp(io, trusted);
+            ConnectTls(overloadedHttp, packed.HttpEndpoint);
+            http::write(overloadedHttp, th::Post(th::SrpPath, th::Form("alpha")));
+            beast::flat_buffer overloadBuffer;
+            th::Response overloadResponse;
+            error.clear();
+            http::read(overloadedHttp, overloadBuffer, overloadResponse, error);
+            tw::Check(bool(error), "HTTPS overload not closed");
+            unlock.set_value();
+            tw::Check(packed.HandledBnet == handled && packed.Lookups == lookedUp, "overload executed handler");
+        }
+        // Two blocked workers force pending BNet and HTTPS requests to time out while queued.
+        // After release the cancelled requests must never reach handlers.
+        {
+            Server slow(argv[1], argv[2], 500ms, 500ms);
+            std::promise<void> unlock;
+            auto gate = unlock.get_future().share();
+            tw::Check(slow.Workers.TryPost([gate] { gate.wait(); }) &&
+                slow.Workers.TryPost([gate] { gate.wait(); }), "unable to occupy workers");
+            Stream waitingBnet(io, trusted);
+            ConnectTls(waitingBnet, slow.BnetEndpoint);
+            wire::ConnectRequest request;
+            request.set_use_bindless_rpc(true);
+            tw::Send(waitingBnet, tw::Request(ConnectionServiceHash, ConnectMethod, 80, request.SerializeAsString()));
+            error.clear();
+            tw::Check(!waitingBnet.read_some(asio::buffer(byte), error) && bool(error), "queued BNet timeout");
+            Stream waitingHttp(io, trusted);
+            ConnectTls(waitingHttp, slow.HttpEndpoint);
+            http::write(waitingHttp, th::Post(th::SrpPath, th::Form("alpha")));
+            beast::flat_buffer timeoutBuffer;
+            th::Response timeoutResponse;
+            error.clear();
+            http::read(waitingHttp, timeoutBuffer, timeoutResponse, error);
+            tw::Check(bool(error), "queued HTTPS timeout");
+            unlock.set_value();
+            slow.Workers.Join();
+            tw::Check(!slow.HandledBnet.load() && !slow.Lookups.load(), "cancelled authentication job ran");
+        }
         std::cout << "BNet v2 TLS + HTTPS local SRP login: Connect, exact build, challenge, ticket, LogonComplete, rejections passed\n";
         return 0;
     }

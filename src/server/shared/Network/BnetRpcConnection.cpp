@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "BnetRpcConnection.h"
+#include "BoundedDispatch.h"
+#include <boost/asio/post.hpp>
 #include <boost/asio/bind_executor.hpp>
 #include <boost/asio/dispatch.hpp>
 #include <boost/asio/read.hpp>
@@ -30,9 +32,9 @@ void ConfigureServerTls(ssl::context& context, std::string const& certificateCha
 }
 
 BnetRpcConnection::BnetRpcConnection(asio::ip::tcp::socket socket, ssl::context& context, Handler handler,
-    std::chrono::steady_clock::duration timeout)
+    std::chrono::steady_clock::duration timeout, BoundedDispatch* worker)
     : _stream(std::move(socket), context), _strand(asio::make_strand(_stream.get_executor())),
-      _deadline(_strand), _handler(std::move(handler)), _timeout(timeout)
+      _deadline(_strand), _handler(std::move(handler)), _worker(worker), _timeout(timeout)
 {
     if (!_handler || _timeout <= std::chrono::steady_clock::duration::zero())
         throw std::invalid_argument("BNet RPC connection requires a handler and positive timeout");
@@ -104,18 +106,43 @@ void BnetRpcConnection::ReadMore(std::size_t offset)
 
 void BnetRpcConnection::Dispatch(RpcFrame const& frame)
 {
+    if (_worker)
+    {
+        ArmDeadline();
+        // No further reads until completion. The captured connection owns frame's borrowed input.
+        if (!_worker->TryPost([self = shared_from_this(), frame]
+        {
+            std::optional<Bytes> output;
+            try
+            {
+                if (!self->_cancelled.load())
+                    output = self->_handler(frame);
+            }
+            catch (...) { }
+            asio::post(self->_strand, [self, output = std::move(output)]() mutable
+            {
+                self->CompleteDispatch(std::move(output));
+            });
+        }))
+            Close();
+        return;
+    }
+
     std::optional<Bytes> output;
-    try
-    {
-        output = _handler(frame);
-    }
-    catch (...)
-    {
-        return Close();
-    }
+    try { output = _handler(frame); }
+    catch (...) { }
+    CompleteDispatch(std::move(output));
+}
+
+void BnetRpcConnection::CompleteDispatch(std::optional<Bytes> output)
+{
     OPENSSL_cleanse(_input.data(), _input.size());
-    if (!output)
+    if (_closed || !output)
+    {
+        if (output && !output->empty())
+            OPENSSL_cleanse(output->data(), output->size());
         return Close();
+    }
     _output = std::move(*output);
     if (_output.empty())
         return ReadFrame();
@@ -151,6 +178,7 @@ void BnetRpcConnection::Close()
     if (_closed)
         return;
     _closed = true;
+    _cancelled.store(true);
     error_code ignored;
     _stream.lowest_layer().close(ignored);
     try

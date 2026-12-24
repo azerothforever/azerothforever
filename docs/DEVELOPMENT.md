@@ -301,3 +301,4 @@ Validate the authenticated account and response layout.
 - [x] P3-A2：独立现代 World AES-256-GCM 单方向 record cipher，合成密钥独立向量、计数器、防重放、篡改、长度边界共 11/11 协议回归；真实认证状态机尚未接入。
 - [x] P2-B2C2：官方 Protobuf 33.4.0 SDK 实编，Connect/KeepAlive 及真实 TLS 回环 2/2 专项通过；未验证真实 71619 客户端。
 - [x] P2-C3：真实 BNet v2 TLS + HTTPS SRP2 挑战、一次性票据、LogonComplete 与拒绝回放，官方 Protobuf 33.4 生成与 Win64 Release 实测，14/14 全量回归；下一步 P2-F 独立服务入口。
+- [x] P2-F1a：有界认证 worker、BNet/HTTPS 异步 dispatch、纯配置校验；真实 TLS 满载拒绝、排队超时和取消无回调，15/15 回归及 3/3 专项通过。独立服务尚未启动。
