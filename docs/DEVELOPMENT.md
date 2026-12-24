@@ -390,3 +390,7 @@ Validate the authenticated account and response layout.
 - [x] P5-C1：隔离现代角色候选状态机绑定 owner/GUID/XYZO/revision 与独立局部几何，24-byte 初始化、ActiveMover 和 54-byte 观察顺序严格核验；移动/转向位置变化仅待证据，不授予权威运动。专项 4/4、非数据库协议 25/25、style 通过。详见 P5-WORLD-CANDIDATE-STATE.md。
 - [x] P5-D1：71619 本地 CreatureDisplayInfo 14213/14239（26 加密未读）；CreatureModelData 1175+24 copy，文件引用关系 14209 正值、4 零值，P4 127/127 外观链接为正值；GO 3251+20 copy、11 加密未读、3250 正 FileDataID、65 正 creature 显示链接。合计 4041 个唯一候选文件引用，实际文件头未验证。CASC 2/2、Python 78/78、style 通过。详见 P5-NPC-OBJECT-DISPLAY.md。
 - [x] P5-D2：真实 4041 个唯一模型/GO 引用严格本地最多12字节前缀检查：3914 MD21、65 WMO v17、21 加密不可读、41 本地未找到；NPC display 14168 MD21、27加密、14未找到、4零；角色外观125/127 MD21、2未找到。普通/native Release，CASC2/2、native terrain1/1、Python81/81、style通过。非完整渲染或可见性授权，详见 P5-DISPLAY-ASSET-HEADERS.md。
+- [x] P5-D3：实际八出生点六图块与 71619 显示/4041 文件头重验；只读旧版四 SQL 表，
+  同地图/图块 60m 三维去重 274 NPC、239 GO；NPC 310 候选显示链接 112 MD21/198 未解析，
+  GO 22 MD21/217 未解析。Python 85/85、CASC2/2、style 通过。非真实 spawn 或可见性授权；
+  详见 P5-LOCAL-SPAWN-CANDIDATES.md。

@@ -62,6 +62,23 @@ def references(models, objects):
             {file for file, _, _, _ in objects.values() if file > 0})
 
 
+def direct_status(file, headers):
+    return headers[file] if file > 0 else "nonpositive_file_reference"
+
+
+def display_status(ident, displays, models, headers):
+    if ident <= 0:
+        return "nonpositive_display_reference"
+    if ident not in displays:
+        return "display_unresolved_partial"
+    model, = displays[ident]
+    if not model:
+        return "zero_model_reference"
+    if model not in models:
+        return "model_missing_readable_catalog"
+    return direct_status(models[model][0], headers)
+
+
 def summarize(catalogs, headers):
     displays, models, objects, appearances = catalogs
     relationships(*catalogs)
@@ -72,30 +89,30 @@ def summarize(catalogs, headers):
     def count(ids):
         return dict(collections.Counter(headers[i] for i in ids))
 
-    def direct(file):
-        return headers[file] if file > 0 else "nonpositive_file_reference"
-
-    def display_status(ident):
-        if ident <= 0:
-            return "nonpositive_display_reference"
-        if ident not in displays:
-            return "display_unresolved_partial"
-        model, = displays[ident]
-        if not model:
-            return "zero_model_reference"
-        if model not in models:
-            return "model_missing_readable_catalog"
-        return direct(models[model][0])
-
     return dict(requested=len(headers), unique_headers=count(headers),
                 model_unique_headers=count(npc_files), gameobject_unique_headers=count(go_files),
                 shared_unique_headers=count(npc_files & go_files),
-                creature_display_row_headers=dict(collections.Counter(display_status(i) for i in displays)),
-                appearance_row_headers=dict(collections.Counter(display_status(d) for _, d, _ in appearances.values())),
-                gameobject_direct_row_headers=dict(collections.Counter(direct(f) for f, _, _, _ in objects.values())),
+                creature_display_row_headers=dict(collections.Counter(
+                    display_status(i, displays, models, headers) for i in displays)),
+                appearance_row_headers=dict(collections.Counter(
+                    display_status(d, displays, models, headers) for _, d, _ in appearances.values())),
+                gameobject_direct_row_headers=dict(collections.Counter(
+                    direct_status(f, headers) for f, _, _, _ in objects.values())),
                 gameobject_creature_row_headers=dict(collections.Counter(
-                    display_status(d) for _, _, d, _ in objects.values())),
+                    display_status(d, displays, models, headers) for _, _, d, _ in objects.values())),
                 header_only=True, not_render_or_visibility_authorization=True)
+
+
+def load_headers(client, catalogs):
+    relationships(*catalogs)
+    models, objects = references(catalogs[1], catalogs[2])
+    if (len(models), len(objects), len(models & objects)) != (1071, 3224, 254):
+        raise ValueError("unexpected 71619 catalog file-reference coverage")
+    ids = models | objects
+    result = subprocess.run([str(PROBE), str(client), "--display-asset-headers"], cwd=ROOT,
+                            input="".join(f"{i}\n" for i in sorted(ids)), text=True, errors="replace",
+                            capture_output=True, check=True, timeout=600)
+    return parse_headers(result.stdout, ids)
 
 
 def main():
@@ -103,15 +120,7 @@ def main():
     parser.add_argument("--client", type=Path, default=Path("C:/wow/World of Warcraft"))
     args = parser.parse_args()
     catalogs = load_catalogs(args.client)
-    relationships(*catalogs)
-    models, objects = references(catalogs[1], catalogs[2])
-    if (len(models), len(objects), len(models & objects)) != (1071, 3224, 254):
-        raise ValueError("unexpected 71619 catalog file-reference coverage")
-    ids = models | objects
-    result = subprocess.run([str(PROBE), str(args.client), "--display-asset-headers"], cwd=ROOT,
-                            input="".join(f"{i}\n" for i in sorted(ids)), text=True, errors="replace",
-                            capture_output=True, check=True, timeout=600)
-    headers = parse_headers(result.stdout, ids)
+    headers = load_headers(args.client, catalogs)
     print(json.dumps(summarize(catalogs, headers), sort_keys=True))
 
 
