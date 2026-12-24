@@ -13,3 +13,7 @@
 ## 验收
 
 身份必须由实际 ACK 后 gate 获得；测试用合成可信身份。账号 A 不见 B，也不见自己的其他 Realm/Region；伪造无效 scope 无结果、无意外 SQL 执行；没有角色数据时正确返回空，错误不报告空；权限不足/坏 schema 失败。后续成功列表 codec 需要完整参考字段并以正式目标协议证据升级，当前不开放。
+
+## P4-B3 实测
+
+真实独立 AFModernTest_ MySQL 中另建 synthetic characters 库，pending migration 运行两次、无默认角色，零 GUID 约束拒绝。仅 SELECT 权限账号的 prepared repository 按四字段精确筛选：同一 BNet 的其他 game、相同 game 的其他 BNet、其他 Realm/Region 均不混入；GUID 顺序/slot 排序和中文 UTF8 一致，正确空结果区别于无效身份、65 行超限和四种非法 UTF8/NUL，拒绝后仍可读取正常列表。SELECT-only 账号不能读取 auth 库。专项 1/1（33.60 秒），最终全量协议 20/20（53.13 秒），C++ 全仓样式、该 SQL 文件原生样式规则通过（本项目 main，无需抓取不存在的 origin/master）。测试临时 MySQL 均正常停止；未将迁移应用实际数据库、未提供真实生产角色列表成功报文。

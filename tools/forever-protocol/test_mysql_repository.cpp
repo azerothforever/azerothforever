@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "ModernAuthRepository.h"
+#include "ModernCharacterRosterRepository.h"
 #include "test_srp2_client.h"
 #include <cstdlib>
 #include <iostream>
@@ -25,6 +26,70 @@ std::string Env(char const* name)
     return value;
 }
 
+void CheckCharacterRoster(ModernDbOptions options)
+{
+    options.Database = Env("AF_ROSTER_TEST_DATABASE");
+    options.User = Env("AF_ROSTER_TEST_USER");
+    options.Password = Env("AF_ROSTER_TEST_PASSWORD");
+    Check(options.Database == "af_modern_characters_test" && options.User == "af_roster_readonly" &&
+        options.SharedMemoryName.starts_with("AFModernTest_"), "refusing non-isolated roster fixture");
+
+    ModernCharacterRosterRepository roster(options);
+    roster.ValidateSchema();
+    WorldGrantBinding a{101, 201, 0x46010046, 2, 71619, 0x57696E, 0x783634, 0x576F57};
+    auto rows = roster.List(a);
+    Check(rows && rows->size() == 3 && (*rows)[0].Name == "Beta" && (*rows)[0].Guid[0] == 1 &&
+        (*rows)[1].Name == "\xe4\xb8\xad\xe6\x96\x87" && (*rows)[1].Guid[0] == 2 &&
+        (*rows)[2].Name == "Alpha" && (*rows)[2].Position == 2 && (*rows)[2].Level == 1 &&
+        (*rows)[2].Race == 1 && (*rows)[2].Class == 1 && (*rows)[2].Guid.back() == 12,
+        "isolated roster ordering, UTF8, metadata or cross-scope filtering failed");
+    auto only = [&](WorldGrantBinding identity, std::string_view name)
+    {
+        auto result = roster.List(identity);
+        Check(result && result->size() == 1 && result->front().Name == name, "roster owner scope mismatch");
+    };
+    auto scope = a;
+    scope.BnetAccount = 102; scope.GameAccount = 202;
+    only(scope, "Other");
+    scope = a; scope.GameAccount = 203;
+    only(scope, "OtherGame");
+    scope = a; scope.BnetAccount = 103;
+    only(scope, "OtherBnet");
+    scope = a; ++scope.RealmAddress;
+    only(scope, "OtherRealm");
+    scope = a; ++scope.GameRegion;
+    only(scope, "OtherRegion");
+
+    scope = a; scope.BnetAccount = 999; scope.GameAccount = 999;
+    auto empty = roster.List(scope);
+    Check(empty && empty->empty(), "legitimate empty roster not distinguished");
+    scope = a; scope.GameAccount = 0;
+    Check(!roster.List(scope), "zero game account accepted");
+    scope = a; scope.Build = 71542;
+    Check(!roster.List(scope), "wrong build roster scope accepted");
+    scope = a; scope.BnetAccount = 200; scope.GameAccount = 300;
+    Check(!roster.List(scope), "oversized roster silently truncated");
+    for (std::uint32_t offset = 0; offset < 4; ++offset)
+    {
+        scope = a; scope.BnetAccount = 300 + offset; scope.GameAccount = 400 + offset;
+        Check(!roster.List(scope), "invalid UTF8 or NUL roster name accepted");
+    }
+    rows = roster.List(a);
+    Check(rows && rows->size() == 3, "roster connection unusable after rejected rows");
+
+    options.Database = Env("AF_AUTH_TEST_DATABASE");
+    bool rejected = false;
+    try
+    {
+        ModernCharacterRosterRepository wrong(options);
+        wrong.ValidateSchema();
+    }
+    catch (std::runtime_error const&) { rejected = true; }
+    Check(rejected, "least-privilege roster account accessed auth schema");
+    std::cout << "Isolated roster: four-field owner scope, stable order, UTF8, exact GUID, empty vs rejected, "
+        "limit and SELECT-only account passed\n";
+}
+
 int main()
 {
     try
@@ -38,6 +103,7 @@ int main()
         Check(options.Database == "af_modern_test" && options.SharedMemoryName.starts_with("AFModernTest_"),
             "Refusing non-isolated database fixture");
         ModernMysqlLibrary library;
+        CheckCharacterRoster(options);
         auto first = std::make_shared<ModernAuthRepository>(options);
         auto second = std::make_shared<ModernAuthRepository>(options);
         first->ValidateSchema();

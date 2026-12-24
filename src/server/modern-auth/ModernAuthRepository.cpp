@@ -4,9 +4,10 @@
  */
 #include "ModernAuthRepository.h"
 #include "../shared/Realms/ForeverClientBuild.h"
-#include <mysql.h>
+#include "ModernCharacterRosterRepository.h"
 #include <array>
 #include <mutex>
+#include <mysql.h>
 #include <openssl/crypto.h>
 #include <stdexcept>
 #include <string_view>
@@ -41,6 +42,58 @@ void RequireOption(MYSQL* db, mysql_option option, void const* value)
 {
     if (mysql_options(db, option, value))
         throw MysqlError(mysql_errno(db));
+}
+
+Connection OpenSecureConnection(ModernDbOptions const& options)
+{
+    if (options.User.empty() || options.Database.empty())
+        throw std::invalid_argument("Invalid modern database options");
+
+    ThreadScope thread;
+    Connection db(mysql_init(nullptr), mysql_close);
+    if (!db)
+        throw std::runtime_error("MySQL connection initialization failed");
+    unsigned timeout = 5;
+    RequireOption(db.get(), MYSQL_OPT_CONNECT_TIMEOUT, &timeout);
+    RequireOption(db.get(), MYSQL_OPT_READ_TIMEOUT, &timeout);
+    RequireOption(db.get(), MYSQL_OPT_WRITE_TIMEOUT, &timeout);
+    unsigned protocol = MYSQL_PROTOCOL_TCP;
+    if (!options.SharedMemoryName.empty())
+    {
+#ifdef _WIN32
+        if (options.Host != "localhost")
+            throw std::invalid_argument("MySQL shared memory must be local");
+        protocol = MYSQL_PROTOCOL_MEMORY;
+        RequireOption(db.get(), MYSQL_SHARED_MEMORY_BASE_NAME, options.SharedMemoryName.c_str());
+#else
+        throw std::invalid_argument("MySQL shared memory is Windows-only");
+#endif
+    }
+    else
+    {
+        if (options.Host.empty() || options.CertificateAuthority.empty() || !options.Port)
+            throw std::invalid_argument("MySQL TCP requires an explicit trusted CA and server identity");
+        mysql_ssl_mode mode = SSL_MODE_VERIFY_IDENTITY;
+        RequireOption(db.get(), MYSQL_OPT_SSL_CA, options.CertificateAuthority.c_str());
+        RequireOption(db.get(), MYSQL_OPT_SSL_MODE, &mode);
+    }
+    RequireOption(db.get(), MYSQL_OPT_PROTOCOL, &protocol);
+    if (!mysql_real_connect(db.get(), options.Host.c_str(), options.User.c_str(), options.Password.c_str(),
+        options.Database.c_str(), options.Port, nullptr, 0))
+        throw MysqlError(mysql_errno(db.get()));
+    if (mysql_set_character_set(db.get(), "utf8mb4"))
+        throw MysqlError(mysql_errno(db.get()));
+    return db;
+}
+
+void CloseSecureConnection(Connection& db) noexcept
+{
+    // Close in an initialized client thread; the owning library outlives the repository.
+    if (db && !mysql_thread_init())
+    {
+        db.reset();
+        mysql_thread_end();
+    }
 }
 
 class Statement
@@ -153,6 +206,66 @@ MYSQL_BIND OutputText(std::array<char, Size>& bytes, unsigned long& length)
     return bind;
 }
 
+constexpr std::size_t MaxRosterRows = 64;
+constexpr std::string_view RosterListSql =
+    "SELECT guid,name,race,character_class,sex,level,slot_position FROM forever_character_roster "
+    "WHERE bnet_account_id=? AND game_account_id=? AND realm_address=? AND game_region=? "
+    "ORDER BY slot_position,guid LIMIT 65";
+
+bool ValidRosterName(std::string_view name) noexcept
+{
+    if (name.empty() || name.size() > 63)
+        return false;
+
+    for (std::size_t i = 0; i < name.size();)
+    {
+        auto first = static_cast<std::uint8_t>(name[i++]);
+        if (!first)
+            return false;
+
+        if (first < 0x80)
+            continue;
+
+        unsigned count = 0;
+        std::uint32_t code = 0, minimum = 0;
+        if (first >= 0xC2 && first <= 0xDF)
+        {
+            count = 1;
+            code = first & 0x1F;
+            minimum = 0x80;
+        }
+        else if (first >= 0xE0 && first <= 0xEF)
+        {
+            count = 2;
+            code = first & 0x0F;
+            minimum = 0x800;
+        }
+        else if (first >= 0xF0 && first <= 0xF4)
+        {
+            count = 3;
+            code = first & 7;
+            minimum = 0x10000;
+        }
+        else
+            return false;
+
+        if (count > name.size() - i)
+            return false;
+
+        for (unsigned j = 0; j < count; ++j)
+        {
+            auto next = static_cast<std::uint8_t>(name[i++]);
+            if ((next & 0xC0) != 0x80)
+                return false;
+
+            code = (code << 6) | (next & 0x3F);
+        }
+        if (code < minimum || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))
+            return false;
+    }
+    return true;
+}
+
 constexpr std::string_view TicketPrefix = "TC-";
 
 constexpr std::string_view WorldGrantPrefix = "WG-";
@@ -210,52 +323,11 @@ public:
         if (options.User.empty() || options.Database.empty() || lifetime <= std::chrono::seconds::zero() ||
             lifetime > std::chrono::hours(1))
             throw std::invalid_argument("Invalid modern auth database options");
-        ThreadScope thread;
-        Db.reset(mysql_init(nullptr));
-        if (!Db)
-            throw std::runtime_error("MySQL connection initialization failed");
-        unsigned timeout = 5;
-        RequireOption(Db.get(), MYSQL_OPT_CONNECT_TIMEOUT, &timeout);
-        RequireOption(Db.get(), MYSQL_OPT_READ_TIMEOUT, &timeout);
-        RequireOption(Db.get(), MYSQL_OPT_WRITE_TIMEOUT, &timeout);
-        unsigned protocol = MYSQL_PROTOCOL_TCP;
-        if (!options.SharedMemoryName.empty())
-        {
-#ifdef _WIN32
-            if (options.Host != "localhost")
-                throw std::invalid_argument("MySQL shared memory must be local");
-            protocol = MYSQL_PROTOCOL_MEMORY;
-            RequireOption(Db.get(), MYSQL_SHARED_MEMORY_BASE_NAME, options.SharedMemoryName.c_str());
-#else
-            throw std::invalid_argument("MySQL shared memory is Windows-only");
-#endif
-        }
-        else
-        {
-            if (options.Host.empty() || options.CertificateAuthority.empty() || !options.Port)
-                throw std::invalid_argument("MySQL TCP requires an explicit trusted CA and server identity");
-            mysql_ssl_mode mode = SSL_MODE_VERIFY_IDENTITY;
-            RequireOption(Db.get(), MYSQL_OPT_SSL_CA, options.CertificateAuthority.c_str());
-            RequireOption(Db.get(), MYSQL_OPT_SSL_MODE, &mode);
-        }
-        RequireOption(Db.get(), MYSQL_OPT_PROTOCOL, &protocol);
-        if (!mysql_real_connect(Db.get(), options.Host.c_str(), options.User.c_str(), options.Password.c_str(),
-            options.Database.c_str(), options.Port, nullptr, 0))
-            throw MysqlError(mysql_errno(Db.get()));
-        if (mysql_set_character_set(Db.get(), "utf8mb4"))
-            throw MysqlError(mysql_errno(Db.get()));
+        Db = OpenSecureConnection(options);
     }
     ~Impl()
     {
-        // Close in an initialized client thread; the owning library outlives the repository.
-        if (Db)
-        {
-            if (!mysql_thread_init())
-            {
-                Db.reset();
-                mysql_thread_end();
-            }
-        }
+        CloseSecureConnection(Db);
     }
     void Execute(char const* sql)
     {
@@ -606,5 +678,65 @@ bool ModernAuthRepository::Revoke(std::string_view token)
     std::array params{ Binary(*digest, length) };
     stmt.Execute(params);
     return stmt.Affected() == 1;
+}
+
+class ModernCharacterRosterRepository::Impl
+{
+public:
+    explicit Impl(ModernDbOptions const& options) : Db(OpenSecureConnection(options)) { }
+    ~Impl() { CloseSecureConnection(Db); }
+
+    Connection Db;
+    std::mutex Mutex;
+};
+
+ModernCharacterRosterRepository::ModernCharacterRosterRepository(ModernDbOptions const& options)
+    : _impl(std::make_unique<Impl>(options)) { }
+ModernCharacterRosterRepository::~ModernCharacterRosterRepository() = default;
+
+void ModernCharacterRosterRepository::ValidateSchema()
+{
+    ThreadScope thread;
+    std::lock_guard lock(_impl->Mutex);
+    Statement probe(_impl->Db.get(), RosterListSql);
+}
+
+std::optional<std::vector<ModernCharacterSummary>> ModernCharacterRosterRepository::List(World::WorldIdentity identity)
+{
+    if (!World::ValidWorldIdentity(identity))
+        return {};
+
+    ThreadScope thread;
+    std::lock_guard lock(_impl->Mutex);
+    Statement stmt(_impl->Db.get(), RosterListSql);
+    std::array params{Number(identity.BnetAccount), Number(identity.GameAccount),
+        Number(identity.RealmAddress), Number(identity.GameRegion)};
+    stmt.Execute(params);
+
+    ModernCharacterSummary row;
+    unsigned long guidLength = 0, nameLength = 0;
+    std::array<char, 64> name{};
+    std::array columns{Binary(row.Guid, guidLength), OutputText(name, nameLength), Number(row.Race),
+        Number(row.Class), Number(row.Sex), Number(row.Level), Number(row.Position)};
+    auto rows = stmt.Result(columns);
+    if (rows > MaxRosterRows)
+        return {};
+
+    std::vector<ModernCharacterSummary> result;
+    result.reserve(static_cast<std::size_t>(rows));
+    while (stmt.Next())
+    {
+        if (guidLength != row.Guid.size() || !row.Guid.back() || nameLength > 63 ||
+            !ValidRosterName(std::string_view(name.data(), nameLength)) || !row.Race || row.Race > 127 ||
+            !row.Class || row.Class > 127 || row.Sex > 1 || !row.Level || row.Position > 65535)
+            return {};
+
+        row.Name.assign(name.data(), nameLength);
+        result.push_back(row);
+    }
+    if (result.size() != rows)
+        return {};
+
+    return result;
 }
 }
