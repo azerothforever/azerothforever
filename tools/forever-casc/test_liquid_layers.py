@@ -2,6 +2,7 @@ import struct
 import unittest
 
 from verify_liquid_layers import HEADER, LAYER, verify
+from verify_liquid_query import squares
 
 
 class LiquidTest(unittest.TestCase):
@@ -19,6 +20,13 @@ class LiquidTest(unittest.TestCase):
         data = verify(self.artifact(), self.identity)
         self.assertEqual((data["layers"], data["mixed_cells"], data["overlap_squares"],
                           data["heights"], data["depth_bytes"]), (2, 1, 1, 8, 8))
+
+    def test_query_geometry(self):
+        rows = squares(self.artifact(), self.identity)
+        self.assertEqual(set(rows), {(5, 0, 0)})
+        self.assertEqual([layer["type"] for layer in rows[5, 0, 0]], [1, 2])
+        self.assertEqual(rows[5, 0, 0][0]["depth"], [0, 1, 2, 255])
+        self.assertEqual(rows[5, 0, 0][0]["candidate_height"], 5.59375)
 
     def test_wrong_identity_and_trailing(self):
         for data, identity in ((self.artifact(), (1, 30, 13, 782779, 784305)),

@@ -3,6 +3,7 @@
  */
 
 #include "Terrain.h"
+#include <limits>
 #include <bit>
 #include <cstdint>
 #include <functional>
@@ -228,6 +229,38 @@ int main()
         if (layerBytes.size() != 32 + 3 * (60 + 20) || std::string(layerBytes.begin(), layerBytes.begin() + 4) != "MLQ2")
             throw std::runtime_error("liquid sidecar wire size or magic mismatch");
 
+        auto readLayers = [&](Bytes const& bytes)
+        {
+            return ReadLiquidLayers(bytes, 71619, 1, 30, 12, 782779, 784305);
+        };
+        auto decoded = readLayers(layerBytes);
+        if (SerializeLiquidLayers(decoded, 71619, 1, 30, 12, 782779, 784305) != layerBytes)
+            throw std::runtime_error("liquid sidecar byte roundtrip mismatch");
+
+        auto samples = QueryLiquidLayers(decoded, 0, 0.25, 0.75);
+        if (samples.size() != 2 || samples[0].Index != 0 || samples[1].Type != 2 ||
+            samples[0].CandidateHeight != 6.75 || samples[1].CandidateHeight != 7.75 ||
+            samples[1].Heights != std::array<float, 4>{6, 7, 8, 9} ||
+            samples[1].Depth != std::array<std::uint8_t, 4>{4, 5, 6, 7} ||
+            !samples[0].HasAttributes || samples[0].Fishable || samples[0].Deep ||
+            !QueryLiquidLayers(decoded, 0, 1, 0).empty() || !QueryLiquidLayers(decoded, 1, 0, 0).empty())
+            throw std::runtime_error("liquid query fixture mismatch");
+
+        Reject([&]() { QueryLiquidLayers(decoded, 0, 8, 0); });
+        Reject([&]() { QueryLiquidLayers(decoded, 256, 0, 0); });
+        Reject([&]() { QueryLiquidLayers(decoded, 0, -0.01, 0); });
+        Reject([&]() { QueryLiquidLayers(decoded, 0, 0, std::numeric_limits<double>::quiet_NaN()); });
+        Reject([&]() { ReadLiquidLayers(layerBytes, 71618, 1, 30, 12, 782779, 784305); });
+        Reject([&]() { ReadLiquidLayers(layerBytes, 71619, 0, 30, 12, 782779, 784305); });
+        Reject([&]() { ReadLiquidLayers(layerBytes, 71619, 1, 30, 12, 782779, 784306); });
+        Reject([&]() { auto bad = layerBytes; bad.pop_back(); readLayers(bad); });
+        Reject([&]() { auto bad = layerBytes; bad.push_back(0); readLayers(bad); });
+        Reject([&]() { auto bad = layerBytes; bad[32 + 37] = 1; readLayers(bad); });
+        Reject([&]() { auto bad = layerBytes; bad[32 + 80 + 2] = 0; readLayers(bad); });
+        Reject([&]() { auto bad = layerBytes; bad[32 + 80 + 40] = 0; readLayers(bad); });
+        Reject([&]() { auto bad = layerBytes; Put(bad, 32 + 60, 0x7FC00000); readLayers(bad); });
+        Reject([&]() { auto bad = layerBytes; Put(bad, 32 + 56, 82); readLayers(bad); });
+        Reject([&]() { auto bad = layerBytes; bad[32 + 28] = 2; readLayers(bad); });
         Reject([&]() { SerializeLiquidLayers(layers, 71618, 1, 30, 12, 782779, 784305); });
         Reject([&]() { auto invalid = layers; invalid[0].Coverage = 2;
             SerializeLiquidLayers(invalid, 71619, 1, 30, 12, 782779, 784305); });

@@ -23,6 +23,9 @@ add_executable(forever_casc_probe main.cpp)
 target_compile_features(forever_casc_probe PRIVATE cxx_std_20)
 target_link_libraries(forever_casc_probe PRIVATE casc_static forever_wdc5)
 
+add_executable(forever_liquid_query liquid_query.cpp)
+target_link_libraries(forever_liquid_query PRIVATE forever_wdc5)
+
 enable_testing()
 add_executable(forever_wdc5_test test_wdc5.cpp)
 target_link_libraries(forever_wdc5_test PRIVATE forever_wdc5)

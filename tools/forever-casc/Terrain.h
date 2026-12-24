@@ -137,6 +137,23 @@ std::vector<std::uint8_t> SerializeLiquidLayers(std::span<LiquidLayer const> lay
     std::uint32_t build, std::uint32_t map, std::uint16_t tileX, std::uint16_t tileY,
     std::uint32_t wdt, std::uint32_t root);
 
+std::vector<LiquidLayer> ReadLiquidLayers(std::span<std::uint8_t const> data,
+    std::uint32_t build, std::uint32_t map, std::uint16_t tileX, std::uint16_t tileY,
+    std::uint32_t wdt, std::uint32_t root);
+
+struct LiquidSquareSample
+{
+    std::uint16_t Index, Type, Raw;
+    std::uint32_t SoundBank;
+    bool HasAttributes, Fishable, Deep;
+    std::array<float, 4> Heights;
+    std::array<std::uint8_t, 4> Depth;
+    double CandidateHeight;
+};
+
+std::vector<LiquidSquareSample> QueryLiquidLayers(std::span<LiquidLayer const> layers,
+    std::uint16_t cell, double column, double row);
+
 std::vector<std::uint8_t> SerializeLegacyMap(TerrainGrid const& grid, std::uint32_t build);
 
 struct M2Placement

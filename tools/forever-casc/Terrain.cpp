@@ -554,6 +554,32 @@ void FourCC(std::vector<std::uint8_t>& bytes, std::string_view text)
 }
 }
 
+namespace
+{
+void ValidateLiquidLayer(LiquidLayer const& layer, LiquidLayer const* previous)
+{
+    bool sameCell = previous && previous->Cell == layer.Cell;
+    Require(!previous || previous->Cell <= layer.Cell, "unordered liquid cell");
+    Require(layer.Cell < 256 && layer.Index < 64 && layer.Index == (sameCell ? previous->Index + 1 : 0) &&
+        layer.Effective == 0, "invalid liquid layer index or format");
+    Require(layer.Width && layer.Height && layer.X + layer.Width <= 8 && layer.Y + layer.Height <= 8 &&
+        std::isfinite(layer.Minimum) && std::isfinite(layer.Maximum) && layer.Minimum <= layer.Maximum,
+        "invalid liquid layer geometry");
+    std::uint64_t allowed = 0;
+    for (unsigned y = layer.Y; y < unsigned(layer.Y + layer.Height); ++y)
+        for (unsigned x = layer.X; x < unsigned(layer.X + layer.Width); ++x)
+            allowed |= std::uint64_t(1) << (y * 8 + x);
+
+    unsigned vertices = (layer.Width + 1) * (layer.Height + 1);
+    Require(!(layer.Coverage & ~allowed) && (layer.HasAttributes || (!layer.Fishable && !layer.Deep)) &&
+        layer.Heights.size() == vertices && layer.Depth.size() == vertices &&
+        std::all_of(layer.Heights.begin(), layer.Heights.end(), [](float v) { return std::isfinite(v); }),
+        "invalid liquid layer data");
+    Require(!sameCell || (layer.HasAttributes == previous->HasAttributes && layer.Fishable == previous->Fishable &&
+        layer.Deep == previous->Deep), "inconsistent liquid cell attributes");
+}
+}
+
 std::vector<std::uint8_t> SerializeLiquidLayers(std::span<LiquidLayer const> layers,
     std::uint32_t build, std::uint32_t map, std::uint16_t tileX, std::uint16_t tileY,
     std::uint32_t wdt, std::uint32_t root)
@@ -570,29 +596,12 @@ std::vector<std::uint8_t> SerializeLiquidLayers(std::span<LiquidLayer const> lay
     Append32(out, wdt);
     Append32(out, root);
     Append32(out, static_cast<std::uint32_t>(layers.size()));
-    std::optional<std::uint16_t> cell;
-    unsigned next = 0;
+    LiquidLayer const* previous = nullptr;
     for (LiquidLayer const& layer : layers)
     {
-        if (cell != layer.Cell)
-        {
-            Require(!cell || *cell < layer.Cell, "unordered liquid cell");
-            cell = layer.Cell;
-            next = 0;
-        }
-        Require(layer.Cell < 256 && layer.Index < 64 && layer.Index == next++ && layer.Effective == 0,
-            "invalid liquid layer index or format");
-        Require(layer.Width && layer.Height && layer.X + layer.Width <= 8 && layer.Y + layer.Height <= 8 &&
-            std::isfinite(layer.Minimum) && std::isfinite(layer.Maximum) && layer.Minimum <= layer.Maximum,
-            "invalid liquid layer geometry");
-        std::uint64_t allowed = 0;
-        for (unsigned y = layer.Y; y < unsigned(layer.Y + layer.Height); ++y)
-            for (unsigned x = layer.X; x < unsigned(layer.X + layer.Width); ++x)
-                allowed |= std::uint64_t(1) << (y * 8 + x);
-
+        ValidateLiquidLayer(layer, previous);
+        previous = &layer;
         unsigned vertices = (layer.Width + 1) * (layer.Height + 1);
-        Require(!(layer.Coverage & ~allowed) && (layer.HasAttributes || (!layer.Fishable && !layer.Deep)) &&
-            layer.Heights.size() == vertices && layer.Depth.size() == vertices, "invalid liquid layer data");
         Append16(out, layer.Cell);
         Append16(out, layer.Index);
         Append16(out, layer.Type);
@@ -613,6 +622,79 @@ std::vector<std::uint8_t> SerializeLiquidLayers(std::span<LiquidLayer const> lay
         out.insert(out.end(), layer.Depth.begin(), layer.Depth.end());
     }
     return out;
+}
+
+std::vector<LiquidLayer> ReadLiquidLayers(Bytes data, std::uint32_t build, std::uint32_t map,
+    std::uint16_t tileX, std::uint16_t tileY, std::uint32_t wdt, std::uint32_t root)
+{
+    Require(data.size() >= 32 && data.size() <= 8 * 1024 * 1024, "invalid liquid sidecar size");
+    Require(U32(data, 0) == 0x32514C4D && U32(data, 4) == 1 && build == 71619 &&
+        U32(data, 8) == build && U32(data, 12) == map && tileX < 64 && tileY < 64 &&
+        U16(data, 16) == tileX && U16(data, 18) == tileY && wdt && root &&
+        U32(data, 20) == wdt && U32(data, 24) == root, "invalid liquid sidecar identity");
+    unsigned count = U32(data, 28);
+    Require(count && count <= 16384 && count <= (data.size() - 32) / 60, "invalid liquid layer count");
+    std::vector<LiquidLayer> layers;
+    layers.reserve(count);
+    std::size_t pos = 32;
+    for (unsigned i = 0; i < count; ++i)
+    {
+        Require(data.size() - pos >= 60, "truncated liquid layer");
+        auto header = data.subspan(pos, 60);
+        Require(header[36] <= 1 && !header[37] && !header[38] && !header[39], "invalid liquid attribute flag");
+        LiquidLayer layer{ U16(header, 0), U16(header, 2), U16(header, 4), U16(header, 6),
+            U32(header, 8), U32(header, 12), header[16], header[17], header[18], header[19],
+            F32(header, 20), F32(header, 24), U64(header, 28), header[36] != 0,
+            U64(header, 40), U64(header, 48), {}, {} };
+        unsigned n = U32(header, 56);
+        pos += 60;
+        Require(n <= 81 && n <= (data.size() - pos) / 5, "truncated or excessive liquid vertices");
+        for (unsigned v = 0; v < n; ++v)
+            layer.Heights.push_back(F32(data, pos + v * 4));
+
+        pos += n * 4;
+        auto depth = data.subspan(pos, n);
+        layer.Depth.assign(depth.begin(), depth.end());
+        pos += n;
+        ValidateLiquidLayer(layer, layers.empty() ? nullptr : &layers.back());
+        layers.push_back(std::move(layer));
+    }
+    Require(pos == data.size(), "trailing liquid sidecar bytes");
+    return layers;
+}
+
+std::vector<LiquidSquareSample> QueryLiquidLayers(std::span<LiquidLayer const> layers,
+    std::uint16_t cell, double column, double row)
+{
+    Require(cell < 256 && std::isfinite(column) && std::isfinite(row) &&
+        column >= 0 && column < 8 && row >= 0 && row < 8, "invalid liquid query coordinate");
+    unsigned x = static_cast<unsigned>(column), y = static_cast<unsigned>(row);
+    std::uint64_t bit = std::uint64_t(1) << (y * 8 + x);
+    std::vector<LiquidSquareSample> result;
+    LiquidLayer const* previous = nullptr;
+    for (LiquidLayer const& layer : layers)
+    {
+        ValidateLiquidLayer(layer, previous);
+        previous = &layer;
+        if (layer.Cell != cell || !(layer.Coverage & bit))
+            continue;
+
+        unsigned stride = layer.Width + 1;
+        unsigned top = (y - layer.Y) * stride + x - layer.X;
+        std::array<unsigned, 4> corners{ top, top + 1, top + stride, top + stride + 1 };
+        LiquidSquareSample sample{ layer.Index, layer.Type, layer.Raw, layer.SoundBank, layer.HasAttributes,
+            bool(layer.Fishable & bit), bool(layer.Deep & bit), {}, {}, 0 };
+        for (unsigned i = 0; i < corners.size(); ++i)
+        {
+            sample.Heights[i] = layer.Heights[corners[i]];
+            sample.Depth[i] = layer.Depth[corners[i]];
+        }
+        sample.CandidateHeight = std::lerp(
+            std::lerp(double(sample.Heights[0]), double(sample.Heights[1]), column - x),
+            std::lerp(double(sample.Heights[2]), double(sample.Heights[3]), column - x), row - y);
+        result.push_back(sample);
+    }
+    return result;
 }
 
 std::vector<std::uint8_t> SerializeLegacyMap(TerrainGrid const& grid, std::uint32_t build)
