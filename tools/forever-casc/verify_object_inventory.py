@@ -9,6 +9,8 @@ from run_map_batch import BASE, ROOT, PROBE, coordinates, source_sample
 from verify_map_inventory import verify, number
 
 TILES = ((0, 32, 48), (0, 31, 43), (1, 32, 37))
+MULTILAYER_TILES = ((1, 30, 12), (1, 39, 33))
+MISMATCH_TILE = (0, 28, 28)
 SUMMARY = {"object_inventory_complete", "obj0", "obj1", "m2_source", "m2_unique", "m2_duplicates", "m2_models",
            "wmo_source", "wmo_unique", "wmo_duplicates", "wmo_roots", "readable_roots", "groups", "embedded_defs",
            "unsupported_placement_flags", "nonunit_scaled", "complete_vmap"}
@@ -87,15 +89,17 @@ def parse(output, tile):
             "roots": roots, "complete_vmap": False}
 
 
-def manifest_tiles(content):
+def manifest_tiles(content, keys=TILES):
+    if not keys or not set(keys) <= set(TILES + MULTILAYER_TILES + (MISMATCH_TILE,)):
+        raise ValueError("unplanned tile inventory")
     verify(content)
     result = {}
     for line in content.decode("utf-8").splitlines()[2:-1]:
         kind, mid, wdt, x, y, root, obj0, obj1, _, status = line.split("\t")
-        if kind == "tile" and status == "root_reference" and (int(mid), int(x), int(y)) in TILES:
+        if kind == "tile" and status == "root_reference" and (int(mid), int(x), int(y)) in keys:
             result[int(mid), int(x), int(y)] = dict(map_id=int(mid), tile_x=int(x), tile_y=int(y),
                 wdt_id=int(wdt), root_adt=int(root), obj0_adt=int(obj0), obj1_adt=int(obj1))
-    if set(result) != set(TILES):
+    if set(result) != set(keys):
         raise ValueError("required tile identity unavailable")
     return result
 

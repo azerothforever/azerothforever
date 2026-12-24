@@ -21,3 +21,16 @@ P1-C8 三个原生碰撞图块具备 5/8 局部候选证据。P1-D1 真实报告
 ## 验收
 
 两个 multilayer tile 的真实 source inventory 与 collision plan/明确 blocker 可追溯；mismatch tile 单列，不授权入场，不改变 legacy strict refusal。文档和程序提交 main，原资产不变。
+
+## P1-D2 真实预检结果
+
+| Tile | direct M2 / models / collision | WMO parents / roots / groups | declared defs / selected / collision | source bytes / model union |
+|---|---|---|---|---|
+| 1(30,12) | 542 / 56 / 434 | 2 / 2 / 24 | 635 / 635 / 181 | 2856224 / 122 |
+| 1(39,33) | 574 / 159 / 425 | 11 / 9 / 24 | 214 / 129 / 108 | 4325962 / 201 |
+| 0(28,28) | 642 / 70 / 未查 | 5 / 5 / 27 | 598 / 未查 / 未查 | 只读 inventory |
+
+- Map1(30,12)：root111098/parent138950，451 declared = actual、set0 select451/collision32；451 MODS/全 group/retained refs 均覆盖，但 111107/111108/111109/111112 真有液体（liquid type15，has_liquid=1），4 个 group 阻塞、closure false，不能作为 legacy dry；root112832/parent163142 184/184、set1 select184/collision149、11 dry groups/closure true。24 retained/0 skipped；原 plan 一父项阻塞。
+- Map1(39,33)：24 dry groups，无 blocked group；9 root 实际闭合全部 true。root110985/parent175999 declared38/actual26，全 MODS/all/retained coverage26、set0/selected26/collision22，缺12定义不得补造，原 plan 一父项仍阻塞。root107915 三个独立 parent 451824/451825/451835 共享同一 root，均无 MODD，必须复用模型并保留各 placement，不能当重复删除。其他 parents 254174/255168/274287/350509/451823/71542185/71542195；actual 计划为 425 direct + 11 WMO + 108 embedded = 544 候选碰撞实例，尚未导出。全部 parent flags12/scale1024/child flags0。
+- Map0(28,28) WDT775971/root777127/obj777128,777129，五 root106695/106800/106803/110650/111551 全部 inventory 可读且群组引用完整；仅 inventory，原 source height mismatch 16.883 保留。
+- `python -B tools/forever-casc/verify_remaining_collision.py` 独立验证上述 actual 完整 plan 和 root closure；CASC2/2 Python49/49（包括失败状态不得误报 complete、未计划 identity 拒绝）。此步无 raw/native 导出，未改变 MLQ2 或 MAPS。下一阶段重点为真实多层图块精确地形/液体数据组合格式，之后处理各自碰撞限制。
