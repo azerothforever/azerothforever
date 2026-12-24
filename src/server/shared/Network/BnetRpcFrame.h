@@ -32,6 +32,7 @@ struct RpcFrame
     RpcHeader Header;
     std::span<std::uint8_t const> Payload;
     std::size_t Consumed = 0;
+    std::size_t RequiredBytes = 2;
 };
 
 // The payload view is valid only while the caller's input buffer is alive and unchanged.

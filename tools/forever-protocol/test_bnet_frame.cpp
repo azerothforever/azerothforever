@@ -43,7 +43,9 @@ int main()
         for (std::size_t i = 0; i < request.size(); ++i)
         {
             auto partial = DecodeRpcFrame(Bytes(request).first(i));
-            Check(partial.Status == FrameStatus::Incomplete && !partial.Consumed, "fragment consumed prematurely");
+            std::size_t needed = i < 2 ? 2 : (i < request.size() - 3 ? request.size() - 3 : request.size());
+            Check(partial.Status == FrameStatus::Incomplete && !partial.Consumed && partial.RequiredBytes == needed,
+                "fragment consumed prematurely or requested wrong length");
         }
         auto frame = DecodeRpcFrame(request);
         Check(frame.Status == FrameStatus::Complete && frame.Consumed == request.size(), "request decode failed");

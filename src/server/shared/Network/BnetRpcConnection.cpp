@@ -1,0 +1,128 @@
+/*
+ * This file is part of the AzerothForever Project. See AUTHORS file for Copyright information.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include "BnetRpcConnection.h"
+#include <boost/asio/bind_executor.hpp>
+#include <boost/asio/dispatch.hpp>
+#include <boost/asio/read.hpp>
+#include <boost/asio/write.hpp>
+#include <openssl/ssl.h>
+#include <stdexcept>
+#include <utility>
+
+namespace Forever::Bnet
+{
+namespace asio = boost::asio;
+namespace ssl = asio::ssl;
+using boost::system::error_code;
+
+void ConfigureServerTls(ssl::context& context, std::string const& certificateChain, std::string const& privateKey)
+{
+    if (SSL_CTX_set_min_proto_version(context.native_handle(), TLS1_2_VERSION) != 1)
+        throw std::runtime_error("Failed to require TLS 1.2 or higher");
+    SSL_CTX_set_options(context.native_handle(), SSL_OP_NO_COMPRESSION);
+    context.use_certificate_chain_file(certificateChain);
+    context.use_private_key_file(privateKey, ssl::context::pem);
+    if (SSL_CTX_check_private_key(context.native_handle()) != 1)
+        throw std::runtime_error("Server TLS certificate and key do not match");
+}
+
+BnetRpcConnection::BnetRpcConnection(asio::ip::tcp::socket socket, ssl::context& context, Handler handler,
+    std::chrono::steady_clock::duration timeout)
+    : _stream(std::move(socket), context), _strand(asio::make_strand(_stream.get_executor())),
+      _deadline(_strand), _handler(std::move(handler)), _timeout(timeout)
+{
+    if (!_handler || _timeout <= std::chrono::steady_clock::duration::zero())
+        throw std::invalid_argument("BNet RPC connection requires a handler and positive timeout");
+}
+
+void BnetRpcConnection::Start()
+{
+    asio::dispatch(_strand, [self = shared_from_this()]
+    {
+        if (self->_started || self->_closed)
+            return;
+        self->_started = true;
+        self->ArmDeadline();
+        self->_stream.async_handshake(ssl::stream_base::server, asio::bind_executor(self->_strand,
+            [self](error_code const& error)
+            {
+                if (error || self->_closed)
+                    return self->Close();
+                self->ReadFrame();
+            }));
+    });
+}
+
+void BnetRpcConnection::ArmDeadline()
+{
+    _deadline.expires_after(_timeout);
+    _deadline.async_wait([self = shared_from_this()](error_code const& error)
+    {
+        if (!error)
+            self->Close();
+    });
+}
+
+void BnetRpcConnection::ReadFrame()
+{
+    _input.resize(2);
+    ArmDeadline();
+    ReadMore(0);
+}
+
+void BnetRpcConnection::ReadMore(std::size_t offset)
+{
+    asio::async_read(_stream, asio::buffer(_input.data() + offset, _input.size() - offset),
+        asio::bind_executor(_strand, [self = shared_from_this()](error_code const& error, std::size_t)
+        {
+            if (error || self->_closed)
+                return self->Close();
+            RpcFrame frame = DecodeRpcFrame(self->_input);
+            if (frame.Status == FrameStatus::Invalid)
+                return self->Close();
+            if (frame.Status == FrameStatus::Complete)
+                return self->Dispatch(frame);
+            std::size_t oldSize = self->_input.size();
+            // Only the bounded decoder determines the next exact read size.
+            if (frame.RequiredBytes <= oldSize || frame.RequiredBytes > 2 + 65535 + MaxRpcPayloadBytes)
+                return self->Close();
+            self->_input.resize(frame.RequiredBytes);
+            self->ReadMore(oldSize);
+        }));
+}
+
+void BnetRpcConnection::Dispatch(RpcFrame const& frame)
+{
+    try
+    {
+        _output = _handler(frame);
+    }
+    catch (...)
+    {
+        return Close();
+    }
+    RpcFrame response = DecodeRpcFrame(_output);
+    if (response.Status != FrameStatus::Complete || response.Consumed != _output.size())
+        return Close();
+    asio::async_write(_stream, asio::buffer(_output), asio::bind_executor(_strand,
+        [self = shared_from_this()](error_code const& error, std::size_t)
+        {
+            if (error || self->_closed)
+                return self->Close();
+            self->_output.clear();
+            self->ReadFrame();
+        }));
+}
+
+void BnetRpcConnection::Close()
+{
+    if (_closed)
+        return;
+    _closed = true;
+    error_code ignored;
+    _deadline.cancel(ignored);
+    _stream.lowest_layer().close(ignored);
+}
+}

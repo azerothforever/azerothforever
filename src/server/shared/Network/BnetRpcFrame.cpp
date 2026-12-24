@@ -110,15 +110,15 @@ RpcFrame DecodeRpcFrame(Bytes input) noexcept
         return {};
     std::size_t headerSize = (std::size_t(input[0]) << 8) | input[1];
     if (!headerSize)
-        return { FrameStatus::Invalid };
+        return { FrameStatus::Invalid, {}, {}, 0, 0 };
     if (input.size() < 2 + headerSize)
-        return {};
+        return { FrameStatus::Incomplete, {}, {}, 0, 2 + headerSize };
     RpcHeader header;
     if (!DecodeHeader(input.subspan(2, headerSize), header))
-        return { FrameStatus::Invalid };
+        return { FrameStatus::Invalid, {}, {}, 0, 0 };
     std::size_t offset = 2 + headerSize;
     if (header.PayloadSize > input.size() - offset)
-        return {};
-    return { FrameStatus::Complete, header, input.subspan(offset, header.PayloadSize), offset + header.PayloadSize };
+        return { FrameStatus::Incomplete, {}, {}, 0, offset + header.PayloadSize };
+    return { FrameStatus::Complete, header, input.subspan(offset, header.PayloadSize), offset + header.PayloadSize, 0 };
 }
 }
