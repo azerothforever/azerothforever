@@ -19,3 +19,7 @@ reference 认证请求可能在一次处理内发送 listener notification 加 r
 ## 集成步骤及验收
 
 先运行真实 protobuf Connect/KeepAlive 测试，TLS Connect 回环；再创建 per-TLS-connection ModernBnetSession（ConnectService + v2 Auth，独立会话，显式 HTTPS origin 和实际 LocalLoginService 同进程）。维持已验证 LocalLoginHttp + LoginHttpsConnection 和 shared LocalLoginService 的合成账号回环：protoc 生成 v2 schema，从客户端发送序列化 Logon，接收 ExternalChallenge、使用 HTTPS 真随机 SRP proof 获得短期 ticket，再发送 VerifyAuthToken，验证实际 protobuf LogonComplete 账号 id、game account ids、session key长度和 request/server token，验证 wrong build/程序/平台、未连接、未 Logon、无效 ticket/重放、无权限账户、过期，禁止不合法来源或客户端信任绕过。后续数据库 adapter 和 realm list 必须独立真实验收，此阶段无真实用户数据库。
+
+## Windows 实测（2026-12-24）
+
+官方 Protobuf 33.4 SDK 安装成功，生成 v2 schema、编译 Win64 Release static session 与真实 TLS + HTTPS 测试程序。独立动态 SRP2 客户端使用合成账号，验证 Connect → 精确 71619 build Logon → ExternalChallenge → HTTPS form/挑战/证明 → 一次性票据 → VerifyAuthToken → LogonComplete/真实授权映射回调。测试覆盖错误 build/program/platform/locale、未 Connect、无效或重放票据、拒绝越权。真实 TLS loopback 专项通过（0.24 秒）；完整 CTest 14/14（39.61 秒），包含独立 MySQL repository。尚未把 repository 接入真实双监听器服务进程，不能视为正式客户端已登录；下一步 P2-F。

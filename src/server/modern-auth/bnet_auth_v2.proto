@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Wire subset of public ForeverCore@719197e Client/api/client/v2 authentication service,
+// listener, types, and Client/api/common/v2/game_account_handle.pb.h. Local message names.
+syntax = "proto2";
+package forever.bnet.wire;
+
+message AuthLogonOptions {
+  optional bytes auth_token = 1;
+  optional string user_agent = 2;
+  optional string device_id = 3;
+  optional string email = 10;
+  optional string phone_number = 11;
+  optional string auth_platform = 12;
+}
+message AuthLogonRequest {
+  optional uint32 title_id = 1;
+  optional string platform = 2;
+  optional string locale = 3;
+  optional uint32 application_version = 4;
+  optional AuthLogonOptions logon_options = 10;
+}
+message VerifyAuthTokenRequest {
+  optional bytes auth_token = 1;
+}
+message ExternalChallengeNotification {
+  optional string request_token = 1;
+  optional string payload_type = 2;
+  optional bytes payload = 3;
+}
+message GameAccountHandle {
+  optional uint64 id = 1;
+  optional uint32 title_id = 2;
+  optional uint32 region = 3;
+}
+message LogonRecord {
+  optional uint64 account_id = 1;
+  repeated GameAccountHandle game_account = 2;
+  optional string battle_tag = 3;
+  optional string geoip_country = 4;
+  optional bytes session_key = 5;
+  optional bool employee_only_mode = 6;
+  optional string login_ticket = 7;
+}
+message LogonCompleteNotification {
+  optional uint32 error_code = 1;
+  optional LogonRecord record = 2;
+}

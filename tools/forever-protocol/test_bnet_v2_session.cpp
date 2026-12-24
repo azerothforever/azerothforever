@@ -1,0 +1,287 @@
+/*
+ * This file is part of the AzerothForever Project. See AUTHORS file for Copyright information.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include "BnetRpcConnection.h"
+#include "LoginHttpsConnection.h"
+#include "ModernBnetSession.h"
+#include "bnet_auth_v2.pb.h"
+#include "test_bnet_wire.h"
+#include "test_login_http_helpers.h"
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/ssl.hpp>
+#include <atomic>
+#include <iostream>
+#include <thread>
+
+using namespace Forever::Bnet;
+namespace tw = TestWire;
+namespace th = TestLoginHttp;
+namespace wire = ::forever::bnet::wire;
+namespace asio = boost::asio;
+namespace ssl = asio::ssl;
+namespace beast = boost::beast;
+namespace http = beast::http;
+using asio::ip::tcp;
+using Stream = ssl::stream<tcp::socket>;
+using namespace std::chrono_literals;
+
+struct Server
+{
+    static constexpr std::string_view Password = "SyntheticBnetSessionOnly-NotReal";
+    asio::io_context Io;
+    ssl::context Context{ ssl::context::tls_server };
+    tcp::acceptor BnetAcceptor{ Io, tcp::endpoint(asio::ip::address_v4::loopback(), 0) };
+    tcp::acceptor HttpAcceptor{ Io, tcp::endpoint(asio::ip::address_v4::loopback(), 0) };
+    tcp::endpoint BnetEndpoint = BnetAcceptor.local_endpoint();
+    tcp::endpoint HttpEndpoint = HttpAcceptor.local_endpoint();
+    std::string Origin = "https://localhost:" + std::to_string(HttpEndpoint.port());
+    LocalAccount Account{ 77, "ALPHA@LOCAL", Srp2::Register(Srp2::UsernameDigest("ALPHA@LOCAL"), Password), true };
+    LocalLoginService Login{
+        [this](std::string_view login) -> std::optional<LocalAccount>
+            { return login == Account.Login ? std::optional<LocalAccount>(Account) : std::nullopt; },
+        [this](std::uint64_t id) { return id == Account.Id && Account.Enabled; } };
+    LocalLoginHttp Router{ Login, Origin, [this](std::uint64_t id)
+        {
+            tw::Check(id == Account.Id, "unauthorized HTTPS account list lookup");
+            return std::vector<LocalGameAccount>{{ "SyntheticWoW1", 0 }};
+        } };
+    std::atomic<unsigned> Authenticated{ 0 };
+    std::uint32_t NextSession = 100;
+    std::jthread Thread;
+
+    Server(char const* certificate, char const* key)
+    {
+        ConfigureServerTls(Context, certificate, key);
+        AcceptBnet();
+        AcceptHttp();
+        Thread = std::jthread([this] { Io.run(); });
+    }
+    ~Server() { Io.stop(); }
+
+    void AcceptBnet()
+    {
+        BnetAcceptor.async_accept([this](boost::system::error_code const& error, tcp::socket socket)
+        {
+            if (error)
+                return;
+            auto session = std::make_shared<ModernBnetSession>(TransportId{ 1, 2 }, TransportId{ NextSession++, 2 },
+                Login, Origin + "/bnetserver/login/", [this](std::uint64_t id)
+                {
+                    tw::Check(id == Account.Id, "unauthorized BNet game account map");
+                    return std::vector<AuthorizedGameAccount>{{ 9901, 2 }};
+                });
+            auto handler = [this, session](RpcFrame const& request)
+            {
+                auto before = session->AuthenticatedAccount();
+                auto wall = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count();
+                auto reply = session->Handle(request, LoginTicketStore::Clock::now(), static_cast<std::uint64_t>(wall));
+                if (!before && session->AuthenticatedAccount())
+                {
+                    tw::Check(session->AuthenticatedAccount() == Account.Id, "unexpected authenticated local account");
+                    ++Authenticated;
+                }
+                return reply;
+            };
+            std::make_shared<BnetRpcConnection>(std::move(socket), Context, handler, 15s)->Start();
+            AcceptBnet();
+        });
+    }
+
+    void AcceptHttp()
+    {
+        HttpAcceptor.async_accept([this](boost::system::error_code const& error, tcp::socket socket)
+        {
+            if (error)
+                return;
+            std::make_shared<LoginHttpsConnection>(std::move(socket), Context, Router, 5s)->Start();
+            AcceptHttp();
+        });
+    }
+};
+
+void ConnectTls(Stream& client, tcp::endpoint endpoint)
+{
+    client.set_verify_callback(ssl::host_name_verification("localhost"));
+    client.next_layer().connect(endpoint);
+    client.handshake(ssl::stream_base::client);
+}
+
+std::string ConnectBnet(Stream& client)
+{
+    wire::ConnectRequest request;
+    request.set_use_bindless_rpc(true);
+    tw::Send(client, tw::Request(ConnectionServiceHash, ConnectMethod, 10, request.SerializeAsString()));
+    auto bytes = tw::Read(client);
+    auto header = tw::Header(bytes);
+    auto response = tw::Payload<wire::ConnectResponse>(bytes);
+    tw::Check(header.service_id() == 0xFE && header.token() == 10 && response.use_bindless_rpc() &&
+        response.server_id().label() == 1 && header.ciid() == response.ciid(), "modern TLS Connect failed");
+    return response.ciid();
+}
+
+wire::AuthLogonRequest Logon(std::uint32_t build = 71619, std::string const& cached = {})
+{
+    wire::AuthLogonRequest request;
+    request.set_title_id(WoWTitleId);
+    request.set_platform("Wn64");
+    request.set_locale("zhCN");
+    request.set_application_version(build);
+    if (!cached.empty())
+        request.mutable_logon_options()->set_auth_token(cached);
+    return request;
+}
+
+void SendLogon(Stream& client, std::uint32_t token, wire::AuthLogonRequest const& logon)
+{
+    tw::Send(client, tw::Request(AuthenticationServiceV2Hash, 1, token, logon.SerializeAsString()));
+}
+
+void ExpectStatus(Stream& client, std::uint32_t token, std::uint32_t status)
+{
+    auto header = tw::Header(tw::Read(client));
+    tw::Check(header.service_id() == 0xFE && header.token() == token && header.has_status() &&
+        header.status() == status && !header.size(), "unexpected BNet status");
+}
+
+void ExpectChallenge(Stream& client, std::uint32_t token, std::string const& origin, std::string const& ciid)
+{
+    auto bytes = tw::Read(client);
+    auto header = tw::Header(bytes);
+    auto challenge = tw::Payload<wire::ExternalChallengeNotification>(bytes);
+    tw::Check(header.service_id() == 0 && header.service_hash() == AuthenticationListenerV2Hash &&
+        header.method_id() == 4 && header.ciid() == ciid && challenge.payload_type() == "web_auth_url" &&
+        challenge.payload() == origin + "/bnetserver/login/", "modern web challenge differs");
+    ExpectStatus(client, token, 0);
+    tw::Send(client, tw::Ack(header.token()));
+}
+
+std::string ExpectLogonComplete(Stream& client, std::uint32_t token, std::string const& ciid)
+{
+    ExpectStatus(client, token, 0);
+    auto bytes = tw::Read(client);
+    auto header = tw::Header(bytes);
+    auto notification = tw::Payload<wire::LogonCompleteNotification>(bytes);
+    auto const& record = notification.record();
+    tw::Check(header.service_id() == 0 && header.service_hash() == AuthenticationListenerV2Hash &&
+        header.method_id() == 1 && header.ciid() == ciid && notification.error_code() == 0 &&
+        record.account_id() == 77 && record.game_account_size() == 1 && record.game_account(0).id() == 9901 &&
+        record.game_account(0).title_id() == WoWTitleId && record.game_account(0).region() == 2 &&
+        record.session_key().size() == 64 && record.session_key().find_first_not_of('\0') != std::string::npos,
+        "modern authenticated logon record differs");
+    tw::Send(client, tw::Ack(header.token()));
+    return record.session_key();
+}
+
+void Verify(Stream& client, std::uint32_t token, std::string const& ticket)
+{
+    wire::VerifyAuthTokenRequest verify;
+    verify.set_auth_token(ticket);
+    tw::Send(client, tw::Request(AuthenticationServiceV2Hash, 2, token, verify.SerializeAsString()));
+}
+
+th::Response HttpSend(Stream& stream, beast::flat_buffer& buffer, th::Request const& request)
+{
+    http::write(stream, request);
+    th::Response response;
+    http::read(stream, buffer, response);
+    return response;
+}
+
+std::string IssueTicket(Stream& stream, beast::flat_buffer& buffer, std::string const& origin)
+{
+    auto form = th::ReadJson(HttpSend(stream, buffer, th::Get(th::LoginPath)));
+    tw::Check(th::String(form, "srp_url") == origin + "/bnetserver/login/srp/", "web form origin differs");
+    auto challenge = th::ReadChallenge(HttpSend(stream, buffer, th::Post(th::SrpPath, th::Form("alpha"))));
+    auto proof = TestSrp2::Prove(challenge, Server::Password);
+    auto ticket = th::ReadTicket(HttpSend(stream, buffer, th::ProofRequest(challenge, "alpha", proof)), proof.M2);
+    auto accounts = th::ReadJson(HttpSend(stream, buffer, th::GameAccounts(ticket))).at("game_accounts").as_array();
+    tw::Check(accounts.size() == 1 && th::String(accounts[0].as_object(), "display_name") == "SyntheticWoW1",
+        "authorized HTTPS account mapping differs");
+    return ticket;
+}
+
+int main(int argc, char** argv)
+{
+    if (argc != 3)
+        return 2;
+    try
+    {
+        Server server(argv[1], argv[2]);
+        asio::io_context io;
+        ssl::context trusted(ssl::context::tls_client);
+        trusted.load_verify_file(argv[1]);
+        trusted.set_verify_mode(ssl::verify_peer);
+
+        Stream bnet(io, trusted);
+        ConnectTls(bnet, server.BnetEndpoint);
+        auto ciid = ConnectBnet(bnet);
+        SendLogon(bnet, 20, Logon());
+        ExpectChallenge(bnet, 20, server.Origin, ciid);
+        Stream web(io, trusted);
+        ConnectTls(web, server.HttpEndpoint);
+        beast::flat_buffer buffer;
+        auto ticket = IssueTicket(web, buffer, server.Origin);
+        Verify(bnet, 21, ticket);
+        auto key = ExpectLogonComplete(bnet, 21, ciid);
+        Verify(bnet, 22, ticket);
+        ExpectStatus(bnet, 22, 3);
+        tw::Check(HttpSend(web, buffer, th::GameAccounts(ticket)).result() == http::status::unauthorized,
+            "BNet-authenticated ticket not consumed");
+        tw::Send(bnet, tw::Request(ConnectionServiceHash, KeepAliveMethod, 23));
+        ExpectStatus(bnet, 23, 0);
+
+        Stream wrongBuild(io, trusted);
+        ConnectTls(wrongBuild, server.BnetEndpoint);
+        ConnectBnet(wrongBuild);
+        SendLogon(wrongBuild, 30, Logon(71542));
+        ExpectStatus(wrongBuild, 30, 0x1C);
+        auto bad = Logon();
+        bad.set_title_id(123);
+        SendLogon(wrongBuild, 31, bad);
+        ExpectStatus(wrongBuild, 31, 0x4D);
+        bad = Logon();
+        bad.set_platform("wrong");
+        SendLogon(wrongBuild, 32, bad);
+        ExpectStatus(wrongBuild, 32, 0x4F);
+        bad = Logon();
+        bad.set_locale("enUS");
+        SendLogon(wrongBuild, 33, bad);
+        ExpectStatus(wrongBuild, 33, 0x4E);
+        Verify(wrongBuild, 34, ticket);
+        ExpectStatus(wrongBuild, 34, 3);
+
+        Stream cached(io, trusted);
+        ConnectTls(cached, server.BnetEndpoint);
+        auto cachedCiid = ConnectBnet(cached);
+        auto second = IssueTicket(web, buffer, server.Origin);
+        SendLogon(cached, 40, Logon(71619, second));
+        auto secondKey = ExpectLogonComplete(cached, 40, cachedCiid);
+        tw::Check(key != secondKey, "session key reused");
+
+        Stream replay(io, trusted);
+        ConnectTls(replay, server.BnetEndpoint);
+        auto replayCiid = ConnectBnet(replay);
+        SendLogon(replay, 50, Logon(71619, second));
+        ExpectChallenge(replay, 50, server.Origin, replayCiid);
+        Verify(replay, 51, second);
+        ExpectStatus(replay, 51, 3);
+        tw::Check(server.Authenticated == 2, "invalid/replay BNet state authenticated");
+
+        Stream unconnected(io, trusted);
+        ConnectTls(unconnected, server.BnetEndpoint);
+        SendLogon(unconnected, 60, Logon());
+        std::array<tw::Byte, 1> byte{};
+        boost::system::error_code error;
+        auto count = unconnected.read_some(asio::buffer(byte), error);
+        tw::Check(bool(error) && !count, "Logon before Connect accepted");
+        std::cout << "BNet v2 TLS + HTTPS local SRP login: Connect, exact build, challenge, ticket, LogonComplete, rejections passed\n";
+        return 0;
+    }
+    catch (std::exception const& error)
+    {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}
