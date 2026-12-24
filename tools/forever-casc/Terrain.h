@@ -330,6 +330,8 @@ struct WmoGroupInventory
     std::uint32_t LiquidTilesY = 0;
     std::uint32_t LiquidHeights = 0;
     std::uint32_t WetTiles = 0;
+    std::array<std::uint32_t, 16> LiquidTileCodes{};
+    std::uint8_t LiquidTileHighFlags = 0;
     std::uint32_t CollisionTriangles = 0;
     std::uint32_t BspTriangles = 0;
     std::uint32_t BspNodes = 0;
@@ -355,6 +357,8 @@ std::vector<std::uint8_t> SerializeSingleM2Placement(M2Placement const& placemen
     std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, std::string_view modelName);
 
 std::uint32_t ResolveWmoLiquidType(WmoRootReference const& root, WmoGroupInventory const& group);
+// Read-only candidate for the legacy type-15 sentinel. Never used by the raw exporter.
+std::optional<std::uint32_t> InferLegacyWmoLiquidType(WmoRootReference const& root, WmoGroupInventory const& group);
 struct WmoRawGroupInput
 {
     std::span<std::uint8_t const> Data;

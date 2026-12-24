@@ -1149,6 +1149,70 @@ void ExportEmbeddedM2Sample(HANDLE storage, WdtTile const& tile, std::filesystem
 }
 #endif
 
+void InventoryFifthWmoLiquid(HANDLE storage, WdtTile const& tile)
+{
+    CollisionPlanBudget budget;
+    auto objects = ReadTileObjectInventory(storage, tile, &budget);
+    auto parent = std::find_if(objects.Wmo.begin(), objects.Wmo.end(), [](WmoPlacement const& p)
+        { return p.FileDataId == 111098 && p.UniqueId == 138950; });
+    if (objects.Wmo.size() != 2 || parent == objects.Wmo.end() || parent->DoodadSet != 0)
+        throw std::runtime_error("unexpected fifth tile WMO placement");
+    auto bytes = ReadCollisionSource(storage, parent->FileDataId, &budget);
+    auto root = ReadWmoRoot(bytes);
+    auto embedded = ReadWmoEmbeddedData(bytes);
+    budget.AccountRoot(root.GroupIds.size(), embedded.Definitions.size());
+    if (root.Flags || root.Groups != 13 || root.GroupIds.size() != 13 ||
+        root.DoodadDefinitions != 451 || embedded.Definitions.size() != 451)
+        throw std::runtime_error("unexpected fifth tile WMO root");
+
+    auto types = ReadCollisionSource(storage, 1371380, &budget);
+    auto materials = ReadCollisionSource(storage, 1132538, &budget);
+    auto typeTable = ReadWdc5(types);
+    auto materialTable = ReadWdc5(materials);
+    std::set<std::uint32_t> expectedWet{111107, 111108, 111109, 111112};
+    std::set<std::uint32_t> seen;
+    std::vector<std::uint16_t> references;
+    std::size_t resolved = 0;
+    for (auto groupId : root.GroupIds)
+    {
+        if (groupId < 111106 || groupId > 111118 || !seen.insert(groupId).second)
+            throw std::runtime_error("unexpected fifth tile WMO group ID");
+        WmoGroupInventory group;
+        ReadWmoGroup(ReadCollisionSource(storage, groupId, &budget), &group);
+        if (ShouldSkipWmoGroup(root, group) || group.LiquidType != 15 ||
+            group.HasLiquid != expectedWet.contains(groupId))
+            throw std::runtime_error("unexpected fifth tile WMO group semantics");
+        references.insert(references.end(), group.DoodadIndices.begin(), group.DoodadIndices.end());
+        if (!group.HasLiquid)
+            continue;
+        std::cout << "legacy_wmo_liquid_group=" << groupId << " root=111098 parent=138950 root_flags=" << root.Flags
+            << " group_flags=" << group.Flags << " raw=" << group.LiquidType << " dimensions="
+            << group.LiquidTilesX << 'x' << group.LiquidTilesY << " heights=" << group.LiquidHeights
+            << " wet_tiles=" << group.WetTiles << " high_flags=" << unsigned(group.LiquidTileHighFlags)
+            << " codes=";
+        for (std::size_t code = 0; code < group.LiquidTileCodes.size(); ++code)
+            std::cout << (code ? "," : "") << group.LiquidTileCodes[code];
+        if (auto type = InferLegacyWmoLiquidType(root, group))
+        {
+            auto record = ReadLiquidType(types, typeTable, *type);
+            std::cout << " candidate_type=" << *type << " material=" << record.MaterialId
+                << " sound_bank=" << record.SoundBank
+                << " material_flags=" << ReadLiquidMaterialFlags(materials, materialTable, record.MaterialId)
+                << " LVF=" << ReadLiquidMaterialFormat(materials, materialTable, record.MaterialId);
+            ++resolved;
+        }
+        else
+            std::cout << " candidate_type=unresolved";
+        std::cout << '\n';
+    }
+    auto selected = SelectWmoDoodads(embedded, parent->DoodadSet, references);
+    if (selected.size() != 451)
+        throw std::runtime_error("fifth WMO retained references do not cover actual definitions");
+    std::cout << "legacy_wmo_liquid_inventory=1 wet_groups=4 uniform_candidates=" << resolved
+        << " selected_defs=" << selected.size() << " source_bytes=" << budget.Bytes
+        << " complete_vmap=false not_entry_authorization=true\n";
+}
+
 void InventoryComplexWmo(HANDLE storage, WdtTile const& tile)
 {
     std::optional<WmoPlacement> placement;
@@ -1463,7 +1527,9 @@ int main(int argc, char** argv)
     bool wmoInventory = argc == 9 && std::string_view(argv[8]) == "--wmo-inventory";
     bool doodadInventory = argc == 9 && std::string_view(argv[8]) == "--wmo-doodad-inventory";
     bool complexInventory = argc == 9 && std::string_view(argv[8]) == "--wmo-complex-inventory";
-    if (argc == 9 && !collisionProbe && !objectInventory && !collisionPlan && !wmoInventory && !doodadInventory && !complexInventory)
+    bool fifthLiquidInventory = argc == 9 && std::string_view(argv[8]) == "--wmo-legacy-liquid-inventory";
+    if (argc == 9 && !collisionProbe && !objectInventory && !collisionPlan && !wmoInventory && !doodadInventory &&
+        !complexInventory && !fifthLiquidInventory)
     {
         std::cerr << "Expected a collision, object, WMO or doodad inventory/plan option after coordinates.\n";
         return 2;
@@ -1855,6 +1921,13 @@ int main(int argc, char** argv)
                 InventoryWmoDoodads(storage.get(), tile);
             if (complexInventory)
                 InventoryComplexWmo(storage.get(), tile);
+            if (fifthLiquidInventory)
+            {
+                if (selectedMap != 1 || tileX != 30 || tileY != 12 || entry.WdtFileDataId != 782779 ||
+                    tile.RootAdt != 784305 || tile.Obj0Adt != 784306 || tile.Obj1Adt != 784307)
+                    throw std::runtime_error("legacy WMO liquid inventory requires exact fifth tile source identity");
+                InventoryFifthWmoLiquid(storage.get(), tile);
+            }
             if (!wmoOutput.empty())
                 ExportSingleWmo(storage.get(), tile, wmoOutput, selectedMap, tileX, tileY);
             if (!wmoLiquidOutput.empty())

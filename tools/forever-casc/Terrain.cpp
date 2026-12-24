@@ -1222,8 +1222,12 @@ static void InspectWmoLiquidGrid(Bytes liquid, WmoGroupInventory& inventory)
     inventory.LiquidTilesY = static_cast<std::uint32_t>(yt);
     inventory.LiquidHeights = static_cast<std::uint32_t>(vertices);
     auto flags = liquid.subspan(30 + vertices * 8);
-    inventory.WetTiles = static_cast<std::uint32_t>(std::count_if(flags.begin(), flags.end(),
-        [](std::uint8_t flag) { return (flag & 0xF) != 0xF; }));
+    for (std::uint8_t flag : flags)
+    {
+        ++inventory.LiquidTileCodes[flag & 0xF];
+        inventory.LiquidTileHighFlags |= flag & 0xF0;
+    }
+    inventory.WetTiles = static_cast<std::uint32_t>(tiles) - inventory.LiquidTileCodes[15];
 }
 
 static CollisionGeometry ReadWmoGroupImpl(Bytes data, WmoGroupInventory* inventory,
@@ -1413,19 +1417,36 @@ CollisionGeometry ReadWmoGroup(Bytes data, WmoGroupInventory* inventory)
     return ReadWmoGroupImpl(data, inventory, nullptr);
 }
 
-std::uint32_t ResolveWmoLiquidType(WmoRootReference const& root, WmoGroupInventory const& group)
+static std::uint32_t MapWmoLiquidType(std::uint32_t id, std::uint32_t flags)
 {
-    Require((root.Flags & 4) && group.HasLiquid && group.LiquidType, "unsupported WMO liquid ID semantics");
-    if (group.LiquidType >= 21)
-        return group.LiquidType;
-    switch ((group.LiquidType - 1) & 3)
+    if (id >= 21)
+        return id;
+    switch ((id - 1) & 3)
     {
-        case 0: return (group.Flags & 0x80000) ? 14 : 13;
+        case 0: return (flags & 0x80000) ? 14 : 13;
         case 1: return 14;
         case 2: return 19;
         case 3: return 20;
     }
     throw std::runtime_error("invalid WMO liquid ID");
+}
+
+std::uint32_t ResolveWmoLiquidType(WmoRootReference const& root, WmoGroupInventory const& group)
+{
+    Require((root.Flags & 4) && group.HasLiquid && group.LiquidType, "unsupported WMO liquid ID semantics");
+    return MapWmoLiquidType(group.LiquidType, group.Flags);
+}
+
+std::optional<std::uint32_t> InferLegacyWmoLiquidType(WmoRootReference const& root, WmoGroupInventory const& group)
+{
+    if ((root.Flags & 4) || !group.HasLiquid || group.LiquidType != 15 || !group.WetTiles)
+        return std::nullopt;
+
+    for (std::uint32_t code = 0; code < 15; ++code)
+        if (group.LiquidTileCodes[code] == group.WetTiles)
+            return MapWmoLiquidType(code + 1, group.Flags);
+
+    return std::nullopt;
 }
 
 std::vector<std::uint8_t> SerializeRawWmo(WmoRootReference const& root, std::span<WmoRawGroupInput const> groups,

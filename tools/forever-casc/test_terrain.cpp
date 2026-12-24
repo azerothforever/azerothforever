@@ -746,8 +746,41 @@ int main()
             throw std::runtime_error("incorrect raw WMO liquid fixture");
         ReadWmoGroup(wetGroup, &details);
         if (details.LiquidTilesX != 1 || details.LiquidTilesY != 1 || details.LiquidHeights != 4
-            || details.WetTiles != 1)
+            || details.WetTiles != 1 || details.LiquidTileCodes[0] != 1 || details.LiquidTileHighFlags)
             throw std::runtime_error("incorrect WMO liquid grid inventory");
+        auto legacyRoot = root;
+        legacyRoot.Flags = 0;
+        auto legacyGrid = [&](std::array<std::uint8_t, 3> flags)
+        {
+            Bytes header = dryHeader;
+            Put(header, 52, 15);
+            Bytes grid(30 + 8 * 8 + 3);
+            Put(grid, 0, 4);
+            Put(grid, 4, 2);
+            Put(grid, 8, 3);
+            Put(grid, 12, 1);
+            std::copy(flags.begin(), flags.end(), grid.end() - flags.size());
+            Add(header, "MLIQ", grid);
+            Bytes result;
+            Add(result, "MVER", wmoVersion);
+            Add(result, "MOGP", header);
+            WmoGroupInventory info;
+            ReadWmoGroup(result, &info);
+            return info;
+        };
+        auto uniform = legacyGrid({0xA0, 0x10, 0x0F});
+        if (uniform.LiquidTileCodes[0] != 2 || uniform.LiquidTileCodes[15] != 1 || uniform.WetTiles != 2 ||
+            uniform.LiquidTileHighFlags != 0xB0 || InferLegacyWmoLiquidType(legacyRoot, uniform) != 13 ||
+            InferLegacyWmoLiquidType(root, uniform) || InferLegacyWmoLiquidType(legacyRoot, details))
+            throw std::runtime_error("incorrect legacy uniform liquid evidence");
+        uniform.Flags |= 0x80000;
+        if (InferLegacyWmoLiquidType(legacyRoot, uniform) != 14 ||
+            InferLegacyWmoLiquidType(legacyRoot, legacyGrid({2, 2, 15})) != 19 ||
+            InferLegacyWmoLiquidType(legacyRoot, legacyGrid({0, 4, 15})) ||
+            InferLegacyWmoLiquidType(legacyRoot, legacyGrid({15, 15, 15})) ||
+            InferLegacyWmoLiquidType(legacyRoot, WmoGroupInventory{}))
+            throw std::runtime_error("ambiguous legacy liquid code accepted or wrong mapping");
+        Reject([&]() { ResolveWmoLiquidType(legacyRoot, uniform); });
         auto namedRoot = root;
         namedRoot.GroupNames = {'a', 'n', 't', 'i', 'p', 'o', 'r', 't', 'a', 'l', 0};
         if (!ShouldSkipWmoGroup(namedRoot, details))
