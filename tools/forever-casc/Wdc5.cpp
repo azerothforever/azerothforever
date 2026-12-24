@@ -85,11 +85,12 @@ static Wdc5Table ReadWdc5Impl(Bytes data, std::size_t fileSize, bool allowEncryp
     std::uint32_t const palletBytes = U32(header, 196);
     std::uint32_t const sectionCount = U32(header, 200);
     bool const inlineClassId = table.LayoutHash == 0xAFC9B0C2 && table.FieldCount == 43 && indexField == 29;
-    unsigned const appearanceIdBits =
+    unsigned const verifiedIdBits =
         table.TableHash == 0x49349C6E && table.LayoutHash == 0x03FAB755 && table.FieldCount == 17 && indexField == 2 ? 10 :
         table.TableHash == 0x2FB7905B && table.LayoutHash == 0xDCC2A86E && table.FieldCount == 13 && indexField == 1 ? 15 :
-        table.TableHash == 0x681D0F3D && table.LayoutHash == 0x9559C358 && table.FieldCount == 11 && indexField == 1 ? 18 : 0;
-    bool const inlineId = inlineClassId || appearanceIdBits;
+        table.TableHash == 0x681D0F3D && table.LayoutHash == 0x9559C358 && table.FieldCount == 11 && indexField == 1 ? 18 :
+        table.TableHash == 0xBFDAF9F1 && table.LayoutHash == 0x7275F5F6 && table.FieldCount == 28 && indexField == 0 ? 19 : 0;
+    bool const inlineId = inlineClassId || verifiedIdBits;
 
     Require((table.Flags & 1) == 0, "sparse WDC5 records are not supported");
     Require(table.RecordSize && table.RecordCount && sectionCount, "empty WDC5 layout is not supported");
@@ -235,8 +236,8 @@ static Wdc5Table ReadWdc5Impl(Bytes data, std::size_t fileSize, bool allowEncryp
                         Require(column.Parameters[1] > 0 && column.Parameters[1] <= 8, "invalid inline class ID width");
                     }
                     else
-                        Require(column.Compression == 5 && column.Parameters[1] == appearanceIdBits,
-                            "unverified appearance ID compression/width");
+                        Require(column.Compression == 5 && column.Parameters[1] == verifiedIdBits,
+                            "unverified inline ID compression/width");
 
                     id = ReadBits(record, std::uint64_t(table.PackedOffset) * 8 + column.Parameters[0],
                         column.Parameters[1]);
@@ -471,12 +472,12 @@ std::vector<Wdc5SuperDistrict> ReadSuperDistricts(Bytes data, Wdc5Table const& t
 
 namespace
 {
-std::vector<std::uint32_t> CompleteCatalogIds(Wdc5Table const& table, std::uint32_t hash,
-    std::uint32_t layout, std::uint32_t fields, std::size_t limit = 2048)
+std::vector<std::uint32_t> ReadableCatalogIds(Wdc5Table const& table, std::uint32_t hash,
+    std::uint32_t layout, std::uint32_t fields, std::size_t limit)
 {
     Require(table.TableHash == hash && table.LayoutHash == layout && table.FieldCount == fields &&
-        table.Columns.size() == fields, "unverified complete catalog layout");
-    Require(!table.EncryptedSections && !table.UnavailableRecords && table.RecordCount == table.RecordIds.size() &&
+        table.Columns.size() == fields, "unverified catalog layout");
+    Require(table.RecordCount == table.RecordIds.size() + table.UnavailableRecords &&
         table.CopyCount == table.RecordCopies.size() && table.RecordIds.size() + table.RecordCopies.size() <= limit,
         "incomplete catalog metadata");
     std::vector<std::uint32_t> ids = table.RecordIds;
@@ -485,6 +486,13 @@ std::vector<std::uint32_t> CompleteCatalogIds(Wdc5Table const& table, std::uint3
     std::sort(ids.begin(), ids.end());
     Require(std::adjacent_find(ids.begin(), ids.end()) == ids.end(), "duplicate catalog id");
     return ids;
+}
+
+std::vector<std::uint32_t> CompleteCatalogIds(Wdc5Table const& table, std::uint32_t hash,
+    std::uint32_t layout, std::uint32_t fields, std::size_t limit = 2048)
+{
+    Require(!table.EncryptedSections && !table.UnavailableRecords, "incomplete catalog metadata");
+    return ReadableCatalogIds(table, hash, layout, fields, limit);
 }
 }
 
@@ -598,6 +606,38 @@ std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fi
         for (auto const& row : ReadCharBaseInfo(data, table))
             out << "charBaseID=" << row.Id << " race=" << unsigned(row.Race) << " class=" << unsigned(row.Class)
                 << " otherFactionRace=" << int(row.OtherFactionRace) << '\n';
+    }
+    else if (fileDataId == 1108759)
+    {
+        for (auto id : ReadableCatalogIds(table, 0xBFDAF9F1, 0x7275F5F6, 28, 20000))
+        {
+            auto row = FindRecord(data, table, id);
+            auto model = ReadScalar32(data, row.Record, table, 1, row.SourceId, 2);
+            Require(model <= 65535, "creature display model outside unsigned short");
+            out << "creatureDisplayID=" << id << " source=" << row.SourceId << " model=" << model << '\n';
+        }
+    }
+    else if (fileDataId == 1365368)
+    {
+        for (auto id : CompleteCatalogIds(table, 0x7F695FA5, 0x0F5449F8, 34, 2048))
+        {
+            auto row = FindRecord(data, table, id);
+            out << "creatureModelID=" << id << " source=" << row.SourceId
+                << " file=" << ReadScalar32(data, row.Record, table, 2, row.SourceId) << '\n';
+        }
+    }
+    else if (fileDataId == 1266277)
+    {
+        for (auto id : ReadableCatalogIds(table, 0x6D100DCB, 0x16D1DD61, 9, 4096))
+        {
+            auto row = FindRecord(data, table, id);
+            auto read = [&](std::size_t field)
+            {
+                return std::bit_cast<std::int32_t>(ReadScalar32(data, row.Record, table, field, row.SourceId));
+            };
+            out << "gameObjectDisplayID=" << id << " source=" << row.SourceId << " file=" << read(1)
+                << " alternate=" << read(5) << " creature=" << read(6) << " item=" << read(7) << '\n';
+        }
     }
     else if (fileDataId == 3490304)
     {

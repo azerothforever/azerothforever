@@ -297,6 +297,10 @@ int main()
             ReadWdc5(option).RecordIds != std::vector<std::uint32_t>{1200} ||
             ReadWdc5(choice).RecordIds != std::vector<std::uint32_t>{65000})
             throw std::runtime_error("appearance inline IDs failed");
+        auto creature = inlineAppearance(0xBFDAF9F1, 0x7275F5F6, 28, 0, 19, 142000);
+        if (ReadWdc5(creature).RecordIds != std::vector<std::uint32_t>{142000})
+            throw std::runtime_error("creature display inline ID failed");
+
         auto rejectInline = [](Bytes const& bytes)
         {
             try { ReadWdc5(bytes); }
@@ -306,6 +310,77 @@ int main()
         rejectInline(inlineAppearance(0x49349C6E, 0x03FAB755, 17, 2, 9, 200));
         rejectInline(inlineAppearance(0x49349C6E, 0x03FAB755, 17, 2, 10, 512));
         rejectInline(inlineAppearance(0x49349C60, 0x03FAB755, 17, 2, 10, 300));
+        rejectInline(inlineAppearance(0xBFDAF9F1, 0x7275F5F6, 28, 0, 18, 120000));
+        rejectInline(inlineAppearance(0xBFDAF9F1, 0x7275F5F6, 28, 0, 19, 262144));
+        rejectInline(inlineAppearance(0xBFDAF9F0, 0x7275F5F6, 28, 0, 19, 142000));
+
+        Wdc5Table display{};
+        display.TableHash = 0xBFDAF9F1;
+        display.LayoutHash = 0x7275F5F6;
+        display.RecordCount = 2;
+        display.UnavailableRecords = 1;
+        display.EncryptedSections = 1;
+        display.RecordSize = 2;
+        display.FieldCount = 28;
+        display.RecordIds = {1};
+        display.Sections = {{0, 1, 0, 0, 0, 0, false}, {2, 1, 0, 0, 0, 0, true}};
+        display.Columns.resize(28);
+        display.Columns[1] = {0, 16, 0, 0, {}};
+        if (DescribeCatalog(Bytes{7, 0}, display, 1108759) != "creatureDisplayID=1 source=1 model=7\n")
+            throw std::runtime_error("display partial fixture mismatch");
+
+        Wdc5Table modelData{};
+        modelData.TableHash = 0x7F695FA5;
+        modelData.LayoutHash = 0x0F5449F8;
+        modelData.RecordCount = 1;
+        modelData.RecordSize = 4;
+        modelData.FieldCount = 34;
+        modelData.RecordIds = {7};
+        modelData.CopyCount = 1;
+        modelData.RecordCopies = {{9, 7}};
+        modelData.Sections = {{0, 1, 0, 0, 0, 1, false}};
+        modelData.Columns.resize(34);
+        modelData.Columns[2] = {0, 32, 0, 0, {}};
+        if (DescribeCatalog(Bytes{42, 0, 0, 0}, modelData, 1365368) !=
+            "creatureModelID=7 source=7 file=42\ncreatureModelID=9 source=7 file=42\n")
+            throw std::runtime_error("model copy fixture mismatch");
+
+        Wdc5Table object{};
+        object.TableHash = 0x6D100DCB;
+        object.LayoutHash = 0x16D1DD61;
+        object.RecordCount = 1;
+        object.RecordSize = 4;
+        object.FieldCount = 9;
+        object.RecordIds = {3};
+        object.CopyCount = 1;
+        object.RecordCopies = {{4, 3}};
+        object.Sections = {{0, 1, 0, 0, 0, 1, false}};
+        object.Columns.resize(9);
+        object.Columns[1] = {0, 32, 0, 0, {}};
+        object.Columns[5] = {0, 0, 0, 2, {1, 0, 0}};
+        object.Columns[6] = {0, 0, 0, 2, {7, 0, 0}};
+        object.Columns[7] = {0, 0, 0, 2, {0xFFFFFFFF, 0, 0}};
+        if (DescribeCatalog(Bytes{0xFF, 0xFF, 0xFF, 0xFF}, object, 1266277) !=
+            "gameObjectDisplayID=3 source=3 file=-1 alternate=1 creature=7 item=-1\n"
+            "gameObjectDisplayID=4 source=3 file=-1 alternate=1 creature=7 item=-1\n")
+            throw std::runtime_error("object signed/copy fixture mismatch");
+
+        auto rejectDisplay = [](Wdc5Table const& t, std::uint32_t fid)
+        {
+            try { (void)DescribeCatalog(Bytes{0, 0, 0, 0}, t, fid); }
+            catch (std::runtime_error const&) { return; }
+            throw std::runtime_error("unverified display catalog accepted");
+        };
+        auto badDisplay = display;
+        badDisplay.Columns[1] = {0, 0, 0, 2, {65536, 0, 0}};
+        rejectDisplay(badDisplay, 1108759);
+        badDisplay = display;
+        badDisplay.LayoutHash ^= 1;
+        rejectDisplay(badDisplay, 1108759);
+        badDisplay = display;
+        badDisplay.UnavailableRecords = 0;
+        rejectDisplay(badDisplay, 1108759);
+
         auto firstIdByte = model[model.size() - 2], secondIdByte = model.back();
         model.push_back(firstIdByte);
         model.push_back(secondIdByte);
