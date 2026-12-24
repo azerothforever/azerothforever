@@ -2,7 +2,7 @@
 
 ## 现有数据库证据与边界
 
-本项目 `data/sql/base/db_auth/account.sql` 使用 `account.id INT UNSIGNED`、InnoDB、旧 SRP salt/verifier 均 BINARY(32)。现有 `updates_include.sql` 已包含 `$/data/sql/updates/db_auth` (RELEASED)，当前最新更新 `2026_11_29_00.sql`。不改变该表或旧账号、密码证明、管理员権限、现有服务器配置。不读写或启动用户现有 `C:/mysql/data`。本阶段只提交 additive migration 和独立 MySQL SDK 同版本的测试（唯一 ignored test data dir，--no-defaults 明确 basedir/datadir，--skip-networking + 唯一本地 named pipe，不注册系统服务，不对外监听；测试账号/密码均合成，测试完成 shutdown）。
+本项目 `data/sql/base/db_auth/account.sql` 使用 `account.id INT UNSIGNED`、InnoDB、旧 SRP salt/verifier 均 BINARY(32)。现有 `updates_include.sql` 已包含 `$/data/sql/updates/db_auth` (RELEASED)，当前最新更新 `2026_11_29_00.sql`。不改变该表或旧账号、密码证明、管理员权限、现有服务器配置。不读写或启动用户现有 `C:/mysql/data`。本阶段只提交 additive migration 和独立 MySQL SDK 同版本的测试（唯一 ignored test data dir，--no-defaults 明确 basedir/datadir，--skip-networking + 唯一本地 shared-memory name，不注册系统服务，不对外监听；测试账号/密码均合成，测试完成 shutdown）。
 
 ## Schema（独立表、无现有数据变更）
 
@@ -19,3 +19,9 @@
 ## 迁移与实际验证
 
 新增 `data/sql/updates/db_auth/2026_12_24_00.sql`，仅三张 `CREATE TABLE IF NOT EXISTS`，不修改既有 `account`/RBAC，不写默认用户。实际 isolated MySQL 8.4.13 使用真实 base `account.sql` 后 source migration 两次，验证三表/外键/约束、独立合成账号、唯一映射/重复拒绝、账号禁用/撤销/过期拒绝、并发两个实际独立连接消费行数之和=1、外键清理，旧表列数/记录不被迁移破坏。只在项目 ignored `build-forever-auth-dbtest/...` 启动独立测试进程；测试完成主动关闭。不写真实用户数据。此验收证明 DB schema 与 SQL 事务契约，不表示已从 C++ 接入实际账号库、更不证明真实 71619 客户端可登录。
+
+### 实际隔离验证 transport 纠正
+首次 named-pipe 测试已隔离关闭，现代 `caching_sha2_password` 拒绝不安全连接（ERROR 2061），对应 [MySQL 8.4 官方 secure transport 说明](https://dev.mysql.com/doc/refman/8.4/en/caching-sha2-pluggable-authentication.html)。改用 Windows `--shared-memory=ON --protocol=MEMORY`，唯一 shared-memory 名称，`--skip-networking --require_secure_transport=ON`；保留安全认证而不是降级插件或禁用校验。
+
+### 实际 DDL 纠正
+MySQL 8.4 `BINARY` 长度上限 255，独立执行收到 ERROR 1074。因此 256-byte verifier 改为 `VARBINARY(256) NOT NULL` + `CHECK OCTET_LENGTH(srp_verifier)=256`，确保精确大端长度且不隐式填充短 verifier。该修复来自真实数据库验证。

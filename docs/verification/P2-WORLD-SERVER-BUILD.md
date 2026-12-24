@@ -9,3 +9,5 @@ cmake --build build-forever-server --config Release --target worldserver
 ```
 
 真实 `worldserver --version` 输出 `AzerothForever rev. 4f77c356f3bc ... (main branch) (Win64, Release, Static)`，exit=0。源码确认 `--version` 在连接数据库之前提前退出；未启动服务器、未连接或修改现有 MySQL data。已验收的是现有核心编译与启动版本自检，不代表目标现代 71619 已登录、进世界或可游玩，现代 auth/realm/world 协议适配继续按 P2-P5。
+
+2026-12-24 09:19:38 +08 增量重编共享 BNet notification batch 修改后，authserver/worldserver Release 均 `exit=0`；两次 `--version` 实际输出 `AzerothForever rev. 06f87a95a228+`，退出码均 0，仍未连接数据库。
