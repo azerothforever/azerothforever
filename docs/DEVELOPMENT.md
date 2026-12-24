@@ -285,5 +285,6 @@ Validate the authenticated account and response layout.
 - [x] P2-A1：本机 MySQL 8.4.13 SDK、完整服务器 CMake 配置、legacy authserver 编译与 --version 通过；worldserver 未完成。
 - [x] P2-B1：现代 BNet RPC envelope 的 wire、边界、分片、合包和异常输入原生单元测试通过。
 - [x] P2-B2A：现代 TLS transport 真实 localhost 回环、证书验证、分片/合包、超时与异常关闭 2/2 通过。
-- [ ] P2-B2B：维护中的 protobuf、Connect/RPC schema、实际 modern 服务入口。
+- [x] P2-B2B1：目标 71619 的 uint32 身份 gate，拒绝旧/截断/错误程序平台地区；未接入真实 Logon。
+- [ ] P2-B2B2：维护中的 protobuf、Connect/RPC schema、实际 modern 服务入口。
 - [ ] P2-C～E：现代账号、Realm、会话与实际客户端认证。

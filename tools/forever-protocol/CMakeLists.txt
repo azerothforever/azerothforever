@@ -8,6 +8,12 @@ target_compile_features(forever_bnet_frame_test PRIVATE cxx_std_20)
 target_include_directories(forever_bnet_frame_test PRIVATE ${FOREVER_NETWORK_DIR})
 add_test(NAME bnet_rpc_frame COMMAND forever_bnet_frame_test)
 
+add_executable(forever_client_build_test test_client_build.cpp)
+target_compile_features(forever_client_build_test PRIVATE cxx_std_20)
+target_include_directories(forever_client_build_test PRIVATE ${FOREVER_NETWORK_DIR}/../Realms)
+add_test(NAME forever_client_build COMMAND forever_client_build_test)
+
+
 option(FOREVER_BNET_TLS_TESTS "Build TLS loopback test with explicit development certificate" OFF)
 if (FOREVER_BNET_TLS_TESTS)
     find_package(Boost 1.78 REQUIRED)
