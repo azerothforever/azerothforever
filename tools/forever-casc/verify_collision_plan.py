@@ -11,6 +11,7 @@ from verify_object_inventory import manifest_tiles, parse as parse_objects, toke
 from verify_map_inventory import number
 
 TILE = (1, 32, 37)
+THIRD_TILE = (0, 31, 43)
 SUMMARY = {"collision_plan_complete", "bytes", "direct", "direct_models", "direct_collision", "direct_empty",
            "parents", "roots", "groups", "retained", "skipped", "liquid_groups", "blocked_groups", "definitions",
            "selected", "selected_collision", "selected_empty", "model_union", "blocked_parents", "dry_candidate",
@@ -131,11 +132,12 @@ def probe(client, tile, mode):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client", type=Path, default=Path("C:/wow/World of Warcraft"))
+    parser.add_argument("--third-tile", action="store_true")
     args = parser.parse_args()
     manifest = BASE / "map-inventory-71619-v1.tsv"
     if manifest.resolve().parent != BASE.resolve() or manifest.stat().st_size > 2 * 1024 * 1024:
         raise ValueError("invalid inventory manifest")
-    tile = manifest_tiles(manifest.read_bytes())[TILE]
+    tile = manifest_tiles(manifest.read_bytes())[THIRD_TILE if args.third_tile else TILE]
     objects = parse_objects(probe(args.client, tile, "--object-inventory"), tile)
     plan = parse(probe(args.client, tile, "--collision-plan"), objects)
     print(json.dumps(plan, sort_keys=True))

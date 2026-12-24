@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from run_map_batch import BASE
-from verify_collision_plan import TILE, GROUP_KEYS, parse as parse_plan, rows, probe
+from verify_collision_plan import TILE, THIRD_TILE, GROUP_KEYS, parse as parse_plan, rows, probe
 from verify_object_inventory import manifest_tiles, parse as parse_objects, tokens
 from verify_map_inventory import number
 
@@ -95,11 +95,12 @@ def closure(output, objects):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client", type=Path, default=Path("C:/wow/World of Warcraft"))
+    parser.add_argument("--third-tile", action="store_true")
     args = parser.parse_args()
     manifest = BASE / "map-inventory-71619-v1.tsv"
     if manifest.resolve().parent != BASE.resolve() or manifest.stat().st_size > 2 * 1024 * 1024:
         raise ValueError("invalid inventory manifest")
-    tile = manifest_tiles(manifest.read_bytes())[TILE]
+    tile = manifest_tiles(manifest.read_bytes())[THIRD_TILE if args.third_tile else TILE]
     objects = parse_objects(probe(args.client, tile, "--object-inventory"), tile)
     print(json.dumps(closure(probe(args.client, tile, "--collision-plan"), objects), sort_keys=True))
 

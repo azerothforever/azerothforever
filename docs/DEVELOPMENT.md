@@ -346,3 +346,5 @@ Validate the authenticated account and response layout.
 - [x] P1-C4：闭合证据限定 Map1(32,37) 真实 raw 315实例（282直接+5 WMO+28嵌入）、88模型、9145唯一三角形，独立 source/registry/mesh 读回一致；输出192416 bytes，拒绝覆盖/异图块/非G3D模式，CASC2/2 Python41/41。仅本地 raw，native VMAP/MMAP待核验。
 
 - [x] P1-C5：Map1(32,37) 原生 VMAP 315 实例/88 模型，MMAP 单 tile；race6 真实点 area221 高度52.9968452、静态无命中、竖直 LoS clear、ground nearest 距0.325870514。2/8 点具有完整局部几何证据，CASC2/2、Python42/42、入口候选1/1、原 pilot 完整回归通过；未授权入场。
+
+- [x] P1-C6：Map0(31,43) 真实碰撞预检 3,575,710 bytes、685/742 直接碰撞、298/464 选中嵌入、19 dry groups、183 读取模型。两 root 引用闭合；113862 声明434/实际392，42 不补造，原 plan 仍阻塞1父项；CASC2/2 Python42/42，未导出。
