@@ -194,6 +194,15 @@ std::optional<LoginSuccess> LocalLoginService::Complete(std::string_view session
     return LoginSuccess{ std::move(*ticket), *serverProof };
 }
 
+void LocalLoginService::DiscardChallenge(std::string_view sessionId)
+{
+    auto digest = Detail::DigestToken(sessionId, ChallengePrefix);
+    if (!digest)
+        return;
+    std::lock_guard lock(_mutex);
+    _pending.erase(*digest);
+}
+
 std::optional<LocalLoginService::AccountId> LocalLoginService::LookupTicket(std::string_view ticket, TimePoint now)
 {
     auto account = _tickets.Lookup(ticket, now);

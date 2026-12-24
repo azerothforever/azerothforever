@@ -21,7 +21,7 @@ using Bn = std::unique_ptr<BIGNUM, decltype(&BN_clear_free)>;
 using Context = std::unique_ptr<BN_CTX, decltype(&BN_CTX_free)>;
 
 // Public 2048-bit v2 group from the referenced SRP6 implementation (RFC 5054 group).
-constexpr char ModulusHex[] =
+constexpr char GroupModulusHex[] =
     "AC6BDB41324A9A9BF166DE5E1389582FAF72B6651987EE07FC3192943DB56050A37329CBB4A099ED8193E0757767A13DD5"
     "2312AB4B03310DCD7F48A9DA04FD50E8083969EDB767B0CF6095179A163AB3661A05FBD5FAAAE82918A9962F0B93B855"
     "F97993EC975EEAA80D740ADBF4FF747359D041D5C33EA71D281E446B14773BCA97B43A23FB801676BD207A436C6481F1"
@@ -59,7 +59,7 @@ Context MakeContext()
 Bn Modulus()
 {
     BIGNUM* raw = nullptr;
-    int parsed = BN_hex2bn(&raw, ModulusHex);
+    int parsed = BN_hex2bn(&raw, GroupModulusHex);
     Bn value(raw, BN_clear_free);
     Require(parsed == 512 && BN_num_bits(value.get()) == 2048);
     return value;
@@ -150,6 +150,11 @@ Value CalculatePublicB(Value const& verifier, Value const& privateB)
     Require(!BN_is_zero(publicB.get()));
     return Fixed(publicB.get());
 }
+}
+
+std::string_view ModulusHex() noexcept
+{
+    return GroupModulusHex;
 }
 
 std::string UsernameDigest(std::string_view normalizedLocalLogin)

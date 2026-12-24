@@ -26,6 +26,7 @@ struct Registration
     Value PasswordVerifier; // fixed-width big-endian, internal storage representation
 };
 
+std::string_view ModulusHex() noexcept;
 std::string UsernameDigest(std::string_view normalizedLocalLogin);
 Value DeriveVerifier(std::string_view srpUsername, std::string_view password, Salt const& salt);
 Registration Register(std::string_view srpUsername, std::string_view password);

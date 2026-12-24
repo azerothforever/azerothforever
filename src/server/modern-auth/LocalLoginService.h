@@ -58,6 +58,7 @@ public:
     std::optional<LoginChallengeReply> Begin(std::string_view login, TimePoint now);
     std::optional<LoginSuccess> Complete(std::string_view sessionId, std::string_view login,
         Srp2::Value const& publicA, Srp2::Proof const& proof, TimePoint now);
+    void DiscardChallenge(std::string_view sessionId);
     std::optional<AccountId> LookupTicket(std::string_view ticket, TimePoint now);
     std::optional<AccountId> ConsumeTicket(std::string_view ticket, TimePoint now);
 
