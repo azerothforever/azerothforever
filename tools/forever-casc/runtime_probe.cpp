@@ -280,6 +280,83 @@ void CheckFifthWmoLiquids(VMAP::ModelInstance* models, uint32 count)
     }
 }
 
+void CheckUndergroundEntryPoint(char** argv)
+{
+    auto parse = [](std::string const& text)
+    {
+        std::size_t consumed = 0;
+        float value = std::stof(text, &consumed);
+        Require(consumed == text.size() && std::isfinite(value), "invalid underground entry coordinate");
+        return value;
+    };
+    float x = parse(argv[3]), y = parse(argv[4]), z = parse(argv[5]);
+    Require(x == 1676.7099609375f && y == 1678.31005859375f && z == 121.66999816894531f,
+        "underground entry requires the exact sixth candidate");
+    namespace fs = std::filesystem;
+    auto root = fs::canonical(argv[2]);
+    Require(root == fs::canonical("build-forever-casc/verification") / "start-collision-0-28-28-native" &&
+        root == fs::absolute(argv[2]).lexically_normal() && !fs::exists(root / "maps") && !fs::exists(root / "mmaps") &&
+        !fs::is_symlink(fs::symlink_status(root / "vmaps")), "unexpected underground native directory");
+    std::size_t files = 0, bytes = 0;
+    for (auto const& file : fs::directory_iterator(root / "vmaps"))
+    {
+        Require(file.is_regular_file() && !file.is_symlink() &&
+            (file.path().extension() == ".vmo" || file.path().filename() == "000.vmtree" ||
+            file.path().filename() == "000_28_28.vmtile"), "unexpected underground VMAP artifact");
+        ++files;
+        bytes += file.file_size();
+    }
+    Require(files == 66 && bytes == 1528587 && fs::file_size(root / "vmaps/000.vmtree") == 9009 &&
+        fs::file_size(root / "vmaps/000_28_28.vmtile") == 41206, "underground VMAP inventory differs");
+
+    VMAP::StaticMapTree tree(0, (root / "vmaps").string());
+    Require(tree.InitMap(VMAP::VMapMgr2::getMapFileName(0)) && tree.LoadMapTile(28, 28) &&
+        tree.isTiled() && tree.numLoadedTiles() == 1, "underground VMAP tile unavailable");
+    VMAP::ModelInstance* models = nullptr;
+    uint32 instances = 0;
+    tree.GetModelInstances(models, instances);
+    Require(models && instances == 479, "underground VMAP instance count differs");
+
+    auto at = [&](float elevation) { return VMAP::VMapMgr2::convertPositionToInternalRep(x, y, elevation); };
+    auto origin = at(z + 0.5f);
+    G3D::Vector3 floorHit;
+    G3D::Vector3 ceilingHit;
+    float floor = tree.getHeight(origin, 2.5f);
+    bool hitFloor = tree.GetObjectHitPos(origin, at(z - 2.f), floorHit, 0.f);
+    bool hitCeiling = tree.GetObjectHitPos(origin, at(z + 10.f), ceilingHit, 0.f);
+    VMAP::LocationInfo location;
+    bool located = tree.GetLocationInfo(origin, location);
+    bool clear = tree.isInLineOfSight(origin, at(z + 2.f), VMAP::ModelIgnoreFlags::Nothing);
+    Require(hitFloor && hitCeiling && located && location.hitInstance && location.hitModel,
+        "underground native floor, ceiling or location not found");
+    auto const& instance = *location.hitInstance;
+    auto const& group = *location.hitModel;
+    Require(instance.ID == 85944 && location.rootId == 712 && group.GetWmoID() == 1490 &&
+        instance.iScale == 1.f && group.GetLiquidType() == 0, "underground native WMO identity differs");
+    auto inverse = G3D::Matrix3::fromEulerAnglesZYX(G3D::toRadians(instance.iRot.y),
+        G3D::toRadians(instance.iRot.x), G3D::toRadians(instance.iRot.z)).inverse();
+    auto local = inverse * (origin - instance.iPos);
+    float down = 2.5f, up = 9.5f;
+    bool groupDown = group.IntersectRay(G3D::Ray(local, inverse * G3D::Vector3(0,0,-1)), down, false);
+    bool groupUp = group.IntersectRay(G3D::Ray(local, inverse * G3D::Vector3(0,0,1)), up, false);
+    Require(groupDown && groupUp, "underground source group local ray missing");
+    float groupFloor = origin.z - down, groupCeiling = origin.z + up;
+    std::cout << "underground_entry_point_probed=true map=0 tile_x=28 tile_y=28 world_x=" << x
+        << " world_y=" << y << " saved_z=" << z << " instances=" << instances
+        << " parent=" << instance.ID << " root_id=" << location.rootId << " group_id=" << group.GetWmoID()
+        << " floor=" << floor << " down_hit=" << floorHit.z << " ceiling=" << ceilingHit.z
+        << " location_ground=" << location.ground_Z << " group_floor=" << groupFloor
+        << " group_ceiling=" << groupCeiling << " headroom=" << ceilingHit.z - floor
+        << " vertical_los=" << clear << " nav_status=unavailable not_entry_authorization=true\n";
+    Require(std::isfinite(floor) && std::isfinite(ceilingHit.z) &&
+        std::abs(floor - 121.670416348f) < 0.01f && std::abs(ceilingHit.z - 128.306157695f) < 0.01f &&
+        std::abs(floor - floorHit.z) < 0.01f && std::abs(location.ground_Z - floor) < 0.01f &&
+        std::abs(groupFloor - floor) < 0.01f && std::abs(groupCeiling - ceilingHit.z) < 0.01f &&
+        ceilingHit.z - floor > 2.f && clear, "underground native collision evidence differs");
+    tree.UnloadMapTile(28, 28);
+    tree.UnloadMap();
+}
+
 void CheckEntryPoint(char** argv, std::string_view mode)
 {
     bool const second = mode == "--entry-point-1-32-37";
@@ -535,11 +612,13 @@ void CheckEntryPoint(char** argv, std::string_view mode)
 int main(int argc, char** argv)
 {
     std::string_view mode = argc > 1 ? argv[1] : "";
+    bool undergroundEntry = argc == 6 && mode == "--underground-entry-point-0-28-28";
     bool entryPoint = argc == 6 && (mode == "--entry-point" || mode == "--entry-point-1-32-37" ||
         mode == "--entry-point-0-31-43" || mode == "--modern-entry-point-1-39-33" ||
         mode == "--modern-entry-point-1-30-12" ||
         mode == "--modern-nav-entry-point-1-39-33" || mode == "--modern-nav-entry-point-1-30-12");
-    if (!entryPoint && argc != 3 && argc != 4 && !(argc == 8 && std::string(argv[1]) == "--map-only"))
+    if (!entryPoint && !undergroundEntry && argc != 3 && argc != 4 &&
+        !(argc == 8 && std::string(argv[1]) == "--map-only"))
     {
         std::cerr << "Usage: forever_runtime_probe <verified-map> <verified-vmaps-dir> [mmap-data-dir]\n"
             "       forever_runtime_probe --entry-point <verified-pilot-data-dir> x y z\n"
@@ -548,12 +627,18 @@ int main(int argc, char** argv)
             "       forever_runtime_probe --modern-entry-point-1-39-33 <verified-fourth-data-dir> x y z\n"
             "       forever_runtime_probe --modern-entry-point-1-30-12 <verified-fifth-data-dir> x y z\n"
             "       forever_runtime_probe --modern-nav-entry-point-1-39-33 <verified-modern-mmap-dir> x y z\n"
-            "       forever_runtime_probe --modern-nav-entry-point-1-30-12 <verified-fifth-mmap-dir> x y z\n";
+            "       forever_runtime_probe --modern-nav-entry-point-1-30-12 <verified-fifth-mmap-dir> x y z\n"
+            "       forever_runtime_probe --underground-entry-point-0-28-28 <verified-sixth-native-dir> x y z\n";
         return 2;
     }
     try
     {
         std::cout << std::setprecision(9);
+        if (undergroundEntry)
+        {
+            CheckUndergroundEntryPoint(argv);
+            return 0;
+        }
         if (entryPoint)
         {
             CheckEntryPoint(argv, mode);

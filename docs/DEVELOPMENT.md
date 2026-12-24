@@ -380,3 +380,5 @@ Validate the authenticated account and response layout.
 - [x] P1-D8a：race5第六图块地表138.553比保存121.67高16.883，真实 parent85944/root110650、局部组110655/逻辑1490 AABB唯一包含保存点；组2650顶点/3034 BSP面，支持地下 WMO 假设但未证实脚下 floor。27 groups全干、598实际定义引用与set并集全闭合，root106695缺20、set0空，保留1 plan blocker；不补造定义。源 plan 2705782 bytes、370 direct+5 WMO+104 embedded预计479实例；普通/native Release、CASC2/2、Python67/67、style、第五raw回归、错误图块拒绝。未改坐标、未导出、无入场授权。
 
 - [x] P1-D8b：第六 raw 479实例（370 direct、5 WMO、104 embedded）64模型/34659三角面/66文件693165B，实际source2705782B；所有父变换/27组逻辑ID/BSP/AABB及引用精确匹配，106695 actual118、selected0。原始组三角面1694/2879 Z121.670416348（与保存Z差0.000418m）、2431 Z128.306157695，支持真实地下层结构。仍待实际 native tree floor/ceiling/LoS/LocationInfo；CASC2/2、Python69/69、普通/native、style、第四第五raw以及3负例通过。
+
+- [x] P1-D8c：第六 native VMAP 实际479实例/64模型/66文件1528587 bytes，整树、父与逻辑组1490原生 down/floor/LocationInfo 均121.670418、上射线128.306152、净空6.63573456m、LoS clear，真实地下地面与保存点差0.00042m。现代地表高16.883m不改变保存点。8/8候选实验性静态几何、7/8局部寻路；CASC2/2、Python71/71、协议1/1、native Release/style、过去图块/完整 pilot 及错误候选负例通过。未授权入场，待干 MTR2 与地下 MMAP。
