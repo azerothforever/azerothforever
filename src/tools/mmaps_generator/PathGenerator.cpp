@@ -56,7 +56,9 @@ MeshData PrepareModernTile(Config const& config, int map, int x, int y, bool sil
     unsigned int threads)
 {
     bool const fifth = map == 1 && x == 30 && y == 12;
-    ModernRequire((fifth || (map == 1 && x == 39 && y == 33)) && silent && !hasFile && threads >= 1 && threads <= 2 &&
+    bool const sixth = map == 0 && x == 28 && y == 28;
+    ModernRequire((sixth || fifth || (map == 1 && x == 39 && y == 33)) &&
+        silent && !hasFile && threads >= 1 && threads <= 2 &&
         !config.ShouldSkipLiquid() && !config.IsDebugOutputEnabled() && config.OffMeshConnections().empty(),
         "modern experiment requires exact single tile, silent, one or two threads, liquids and no offmesh links");
     auto settings = config.GetConfigForTile(map, x, y);
@@ -67,11 +69,14 @@ MeshData PrepareModernTile(Config const& config, int map, int x, int y, bool sil
         "modern experiment requires verified default Recast settings");
     namespace fs = std::filesystem;
     auto base = fs::canonical("build-forever-casc/verification");
-    auto target = base / (fifth ? "start-collision-1-30-12-modern-mmap" : "start-collision-1-39-33-modern-mmap");
-    auto origin = base / (fifth ? "start-collision-1-30-12-native" : "start-collision-1-39-33-native");
-    auto terrainName = fifth ? "modern-1-30-12.mterrain" : "modern-1-39-33.mterrain";
-    auto vmapTileName = fifth ? "001_30_12.vmtile" : "001_39_33.vmtile";
-    std::size_t expectedFiles = fifth ? 97 : 164;
+    auto target = base / (sixth ? "start-collision-0-28-28-modern-mmap" :
+        fifth ? "start-collision-1-30-12-modern-mmap" : "start-collision-1-39-33-modern-mmap");
+    auto origin = base / (sixth ? "start-collision-0-28-28-native" :
+        fifth ? "start-collision-1-30-12-native" : "start-collision-1-39-33-native");
+    auto terrainName = sixth ? "modern-0-28-28.mterrain" : fifth ? "modern-1-30-12.mterrain" : "modern-1-39-33.mterrain";
+    auto vmapTileName = sixth ? "000_28_28.vmtile" : fifth ? "001_30_12.vmtile" : "001_39_33.vmtile";
+    auto vmapTreeName = sixth ? "000.vmtree" : "001.vmtree";
+    std::size_t expectedFiles = sixth ? 66 : fifth ? 97 : 164;
     ModernRequire(fs::canonical(config.DataDirPath()) == target && fs::canonical(target) == target &&
         !fs::exists(target / "maps") && fs::canonical(target / "mmaps") == target / "mmaps" &&
         fs::is_empty(target / "mmaps") && fs::space(target).available >= (1ULL << 30),
@@ -89,19 +94,21 @@ MeshData PrepareModernTile(Config const& config, int map, int x, int y, bool sil
         ModernRequire(totalBytes <= 64 * 1024 * 1024 &&
             bytes == ReadModernFile(origin / "vmaps" / path.filename()), "modern VMAP copy differs");
     }
-    ModernRequire(fileCount == expectedFiles && totalBytes == (fifth ? 1605041 : 1405905) &&
-        fs::file_size(target / "vmaps/001.vmtree") == (fifth ? 12549 : 11789) &&
-        fs::file_size(target / "vmaps" / vmapTileName) == (fifth ? 53074 : 46796), "modern VMAP identity differs");
+    ModernRequire(fileCount == expectedFiles && totalBytes == (sixth ? 1528587 : fifth ? 1605041 : 1405905) &&
+        fs::file_size(target / "vmaps" / vmapTreeName) == (sixth ? 9009 : fifth ? 12549 : 11789) &&
+        fs::file_size(target / "vmaps" / vmapTileName) == (sixth ? 41206 : fifth ? 53074 : 46796),
+        "modern VMAP identity differs");
     auto bytes = ReadModernFile(target / terrainName);
-    ModernRequire(bytes.size() == (fifth ? 159623 : 205658) && bytes == ReadModernFile(origin / terrainName),
-        "modern terrain copy differs");
-    auto grid = ReadModernTerrain(bytes, 71619, map, x, y, 782779, fifth ? 784305 : 786440);
+    ModernRequire(bytes.size() == (sixth ? 152616 : fifth ? 159623 : 205658) &&
+        bytes == ReadModernFile((sixth ? base : origin) / terrainName), "modern terrain copy differs");
+    auto grid = ReadModernTerrain(bytes, 71619, map, x, y, sixth ? 775971 : 782779,
+        sixth ? 777127 : fifth ? 784305 : 786440);
     auto mesh = BuildModernTerrainMesh(grid, x, y);
-    int groundTriangles = fifth ? 65536 : 65456;
-    int terrainLiquidVerts = fifth ? 1215 : 9234;
-    int terrainLiquidTris = fifth ? 708 : 11184;
+    int groundTriangles = sixth ? 65440 : fifth ? 65536 : 65456;
+    int terrainLiquidVerts = sixth ? 0 : fifth ? 1215 : 9234;
+    int terrainLiquidTris = sixth ? 0 : fifth ? 708 : 11184;
     ModernRequire(mesh.Ground.Vertices.size() == 37120 && mesh.Ground.Triangles.size() == groundTriangles &&
-        mesh.HoleSquares == (fifth ? 0 : 20) && mesh.Liquids.size() == (fifth ? 15 : 114),
+        mesh.HoleSquares == (sixth ? 24 : fifth ? 0 : 20) && mesh.Liquids.size() == (sixth ? 0 : fifth ? 15 : 114),
         "modern ground geometry differs");
 
     MeshData input;
@@ -136,6 +143,16 @@ MeshData PrepareModernTile(Config const& config, int map, int x, int y, bool sil
     ModernRequire(loader.loadVMap(map, y, x, input) && input.solidTris.size() > groundTriangles * 3 &&
         input.liquidVerts.size() == liquidVerts * 3 && input.liquidTris.size() == liquidTris * 3 &&
         input.liquidType.size() == liquidTris, "modern VMAP liquid or collision input differs");
+    if (sixth)
+    {
+        ModernRequire(input.solidVerts.size() % 3 == 0 && input.solidTris.size() % 3 == 0,
+            "sixth solid mesh dimensions differ");
+        for (int i = 0; i < input.solidVerts.size(); ++i)
+            ModernRequire(std::isfinite(input.solidVerts[i]), "nonfinite sixth solid vertex");
+        for (int i = 0; i < input.solidTris.size(); ++i)
+            ModernRequire(input.solidTris[i] >= 0 && input.solidTris[i] < input.solidVerts.size() / 3,
+                "sixth solid triangle index differs");
+    }
     for (int i = 0; i < input.liquidVerts.size(); ++i)
         ModernRequire(std::isfinite(input.liquidVerts[i]), "nonfinite modern liquid vertex");
     for (int i = 0; i < input.liquidTris.size(); ++i)
@@ -339,10 +356,11 @@ int main(int argc, char** argv)
             MapBuilder builder(&config.value(), mapnum, threads);
             builder.buildSingleTile(mapnum, tileX, tileY, &input);
             auto output = std::filesystem::path(config->MMapsPath());
-            auto tileName = tileX == 30 ? "0011230.mmtile" : "0013339.mmtile";
-            ModernRequire(std::filesystem::is_regular_file(output / "001.mmap") &&
+            auto tileName = mapnum == 0 ? "0002828.mmtile" : tileX == 30 ? "0011230.mmtile" : "0013339.mmtile";
+            auto mmapName = mapnum == 0 ? "000.mmap" : "001.mmap";
+            ModernRequire(std::filesystem::is_regular_file(output / mmapName) &&
                 std::filesystem::is_regular_file(output / tileName) &&
-                std::filesystem::file_size(output / "001.mmap") == 28 &&
+                std::filesystem::file_size(output / mmapName) == 28 &&
                 std::filesystem::file_size(output / tileName) > 0,
                 "modern experiment did not generate exact mmap files");
             printf("modern_mmap_experiment_generated=true not_entry_authorization=true\n");

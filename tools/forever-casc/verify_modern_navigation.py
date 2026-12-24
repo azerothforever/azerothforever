@@ -35,8 +35,8 @@ NAV_FIELDS = {"mmap_tiles","polygons","ground","water","nav_found","nearest_worl
 
 
 def inspect_headers(root, key=KEY):
-    params=struct.unpack("<5f2I",(root/"mmaps/001.mmap").read_bytes())
-    data=(root/f"mmaps/001{key[2]:02}{key[1]:02}.mmtile").read_bytes()
+    params=struct.unpack("<5f2I",(root/f"mmaps/{key[0]:03}.mmap").read_bytes())
+    data=(root/f"mmaps/{key[0]:03}{key[2]:02}{key[1]:02}.mmtile").read_bytes()
     hdr=struct.unpack_from("<IIIIB3x f3B1x III ffff",data)
     if (hdr[:5]!=(0x4D4D4150,7,20,len(data)-56,1) or hdr[5:12]!=(60.,2,6,6,2000,80,25)
             or not all(math.isfinite(x) for x in params[:5]) or params[5]!=1

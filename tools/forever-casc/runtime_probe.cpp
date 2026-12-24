@@ -280,7 +280,7 @@ void CheckFifthWmoLiquids(VMAP::ModelInstance* models, uint32 count)
     }
 }
 
-void CheckUndergroundEntryPoint(char** argv)
+void CheckUndergroundEntryPoint(char** argv, bool navigation)
 {
     auto parse = [](std::string const& text)
     {
@@ -294,9 +294,35 @@ void CheckUndergroundEntryPoint(char** argv)
         "underground entry requires the exact sixth candidate");
     namespace fs = std::filesystem;
     auto root = fs::canonical(argv[2]);
-    Require(root == fs::canonical("build-forever-casc/verification") / "start-collision-0-28-28-native" &&
-        root == fs::absolute(argv[2]).lexically_normal() && !fs::exists(root / "maps") && !fs::exists(root / "mmaps") &&
-        !fs::is_symlink(fs::symlink_status(root / "vmaps")), "unexpected underground native directory");
+    auto base = fs::canonical("build-forever-casc/verification");
+    Require(root == base / (navigation ? "start-collision-0-28-28-modern-mmap" : "start-collision-0-28-28-native") &&
+        root == fs::absolute(argv[2]).lexically_normal() && !fs::exists(root / "maps") &&
+        fs::exists(root / "mmaps") == navigation && !fs::is_symlink(fs::symlink_status(root / "vmaps")),
+        "unexpected underground native directory");
+    if (navigation)
+    {
+        auto readTerrain = [](fs::path const& path)
+        {
+            Require(fs::is_regular_file(path) && fs::canonical(path) == path && fs::file_size(path) == 152616,
+                "underground MTR2 file differs");
+            std::ifstream stream(path, std::ios::binary);
+            std::vector<uint8> bytes(152616);
+            Require(bool(stream.read(reinterpret_cast<char*>(bytes.data()), bytes.size())) &&
+                stream.peek() == std::char_traits<char>::eof(), "underground MTR2 read failed");
+            return bytes;
+        };
+        auto terrain = readTerrain(root / "modern-0-28-28.mterrain");
+        Require(terrain == readTerrain(base / "modern-0-28-28.mterrain"), "underground MTR2 copy differs");
+        auto grid = ReadModernTerrain(terrain, 71619, 0, 28, 28, 775971, 777127);
+        Require(grid.Layers.empty(), "underground MTR2 unexpectedly wet");
+        auto point = TerrainSamplePoint{static_cast<float>((32.0 - x / 533.33333 - 28) * 128),
+            static_cast<float>((32.0 - y / 533.33333 - 28) * 128)};
+        auto surface = SampleModernTerrain(grid, point);
+        Require(surface.AreaId == 154 && !surface.Hole && std::abs(surface.Height - 138.5533905f) < 0.01f,
+            "underground modern terrain surface differs");
+        std::cout << "underground_mtr2_surface=" << surface.Height << " area=" << surface.AreaId
+            << " hole=" << surface.Hole << " liquid_layers=" << grid.Layers.size() << '\n';
+    }
     std::size_t files = 0, bytes = 0;
     for (auto const& file : fs::directory_iterator(root / "vmaps"))
     {
@@ -353,6 +379,96 @@ void CheckUndergroundEntryPoint(char** argv)
         std::abs(floor - floorHit.z) < 0.01f && std::abs(location.ground_Z - floor) < 0.01f &&
         std::abs(groupFloor - floor) < 0.01f && std::abs(groupCeiling - ceilingHit.z) < 0.01f &&
         ceilingHit.z - floor > 2.f && clear, "underground native collision evidence differs");
+    if (navigation)
+    {
+        float targetX = x - 4.f, targetY = y + 3.f;
+        auto targetAt = [&](float elevation)
+            { return VMAP::VMapMgr2::convertPositionToInternalRep(targetX, targetY, elevation); };
+        // Independent projection of source group 110655 at this exact XY identifies the lower surface.
+        auto targetOrigin = targetAt(120.718853f + 0.5f);
+        G3D::Vector3 targetFloorHit, targetCeilingHit;
+        VMAP::LocationInfo targetInfo;
+        float targetFloor = tree.getHeight(targetOrigin, 2.5f);
+        bool targetHit = tree.GetObjectHitPos(targetOrigin, targetAt(118.718853f), targetFloorHit, 0.f);
+        bool targetRoof = tree.GetObjectHitPos(targetOrigin, targetAt(134.f), targetCeilingHit, 0.f);
+        bool targetLocated = tree.GetLocationInfo(targetOrigin, targetInfo);
+        bool targetClear = tree.isInLineOfSight(targetOrigin, targetAt(122.718853f), VMAP::ModelIgnoreFlags::Nothing);
+        Require(targetHit && targetRoof && targetLocated && targetInfo.hitInstance && targetInfo.hitModel &&
+            targetInfo.hitInstance->ID == 85944 && targetInfo.rootId == 712 && targetInfo.hitModel->GetWmoID() == 1490 &&
+            std::isfinite(targetFloor) && std::abs(targetFloor - 120.718853f) < 0.01f &&
+            std::abs(targetFloor - targetFloorHit.z) < 0.01f && std::abs(targetFloor - targetInfo.ground_Z) < 0.01f &&
+            std::abs(targetCeilingHit.z - 132.038927f) < 0.01f && targetClear,
+            "underground target native group or floor/ceiling differs");
+        std::cout << "underground_target_probed=true world_x=" << targetX << " world_y=" << targetY
+            << " floor=" << targetFloor << " ceiling=" << targetCeilingHit.z << " parent=" << targetInfo.hitInstance->ID
+            << " root_id=" << targetInfo.rootId << " group_id=" << targetInfo.hitModel->GetWmoID()
+            << " vertical_los=" << targetClear << '\n';
+
+        fs::current_path(root);
+        sConfigMgr->Configure("mmap-probe.conf", {});
+        Require(sConfigMgr->LoadAppConfigs(), "underground MMAP config unavailable");
+        auto mesh = MMAP::MMapMgr::LoadNavMesh(0);
+        Require(mesh && MMAP::MMapMgr::LoadTile(mesh.get(), 0, 28, 28), "underground MMAP tile unavailable");
+        auto query = MMAP::MMapMgr::CreateNavMeshQuery(mesh.get());
+        Require(query != nullptr, "underground Detour query unavailable");
+        unsigned tiles = 0, polygons = 0, ground = 0, water = 0;
+        dtNavMesh const& loaded = *mesh;
+        for (int i = 0; i < loaded.getMaxTiles(); ++i)
+        {
+            auto const* tile = loaded.getTile(i);
+            if (!tile || !tile->header)
+                continue;
+            ++tiles;
+            polygons += tile->header->polyCount;
+            for (int j = 0; j < tile->header->polyCount; ++j)
+            {
+                ground += (tile->polys[j].flags & NAV_GROUND) != 0;
+                water += (tile->polys[j].flags & NAV_WATER) != 0;
+            }
+        }
+        Require(tiles == 1 && polygons && ground == polygons && !water, "underground dry Detour flags differ");
+        float start[]{y, floor, x}, end[]{targetY, targetFloor, targetX}, extents[]{2.f, 2.f, 2.f};
+        float nearestStart[3]{}, nearestEnd[3]{};
+        dtQueryFilter filter;
+        filter.setIncludeFlags(NAV_GROUND);
+        dtPolyRef startRef{}, endRef{};
+        auto startStatus = query->findNearestPoly(start, extents, &filter, &startRef, nearestStart);
+        auto endStatus = query->findNearestPoly(end, extents, &filter, &endRef, nearestEnd);
+        Require(dtStatusSucceed(startStatus) && dtStatusSucceed(endStatus), "underground nearest query failed");
+        bool nearFloor = startRef && endRef && dtVdist(start, nearestStart) <= 2.f && dtVdist(end, nearestEnd) <= 2.f &&
+            std::abs(nearestStart[1] - floor) <= 1.5f && std::abs(nearestEnd[1] - targetFloor) <= 1.5f;
+        std::array<dtPolyRef,256> path{};
+        int count = 0, points = 0;
+        bool found = false;
+        if (nearFloor)
+        {
+            auto status = query->findPath(startRef, endRef, nearestStart, nearestEnd, &filter, path.data(), &count,
+                static_cast<int>(path.size()));
+            if (dtStatusSucceed(status) && !dtStatusDetail(status, DT_PARTIAL_RESULT) &&
+                !dtStatusDetail(status, DT_BUFFER_TOO_SMALL) && count > 0 && path[count-1] == endRef)
+            {
+                std::array<float,256*3> straight{};
+                std::array<unsigned char,256> flags{};
+                status = query->findStraightPath(nearestStart, nearestEnd, path.data(), count, straight.data(),
+                    flags.data(), nullptr, &points, static_cast<int>(flags.size()));
+                found = dtStatusSucceed(status) && !dtStatusDetail(status, DT_BUFFER_TOO_SMALL) && points >= 2 &&
+                    (flags.front() & DT_STRAIGHTPATH_START) && (flags[points-1] & DT_STRAIGHTPATH_END) &&
+                    dtVdist(straight.data(), nearestStart) < .01f &&
+                    dtVdist(straight.data()+3*(points-1), nearestEnd) < .01f;
+            }
+        }
+        std::cout << "underground_nav_probed=true map=0 tile_x=28 tile_y=28 mmap_tiles=" << tiles
+            << " polygons=" << polygons << " ground=" << ground << " water=" << water
+            << " start_found=" << bool(startRef) << " target_found=" << bool(endRef)
+            << " near_floor=" << nearFloor;
+        if (startRef && endRef)
+            std::cout << " start_world=" << nearestStart[2] << ',' << nearestStart[0] << ',' << nearestStart[1]
+                << " target_world=" << nearestEnd[2] << ',' << nearestEnd[0] << ',' << nearestEnd[1]
+                << " start_distance=" << dtVdist(start,nearestStart) << " target_distance=" << dtVdist(end,nearestEnd);
+        std::cout << " path_found=" << found << " path_polygons=" << count << " path_points=" << points
+            << " not_entry_authorization=true\n";
+        Require(nearFloor && found, "underground Detour path or floor projection not verified");
+    }
     tree.UnloadMapTile(28, 28);
     tree.UnloadMap();
 }
@@ -612,7 +728,8 @@ void CheckEntryPoint(char** argv, std::string_view mode)
 int main(int argc, char** argv)
 {
     std::string_view mode = argc > 1 ? argv[1] : "";
-    bool undergroundEntry = argc == 6 && mode == "--underground-entry-point-0-28-28";
+    bool undergroundNav = argc == 6 && mode == "--underground-nav-entry-point-0-28-28";
+    bool undergroundEntry = undergroundNav || (argc == 6 && mode == "--underground-entry-point-0-28-28");
     bool entryPoint = argc == 6 && (mode == "--entry-point" || mode == "--entry-point-1-32-37" ||
         mode == "--entry-point-0-31-43" || mode == "--modern-entry-point-1-39-33" ||
         mode == "--modern-entry-point-1-30-12" ||
@@ -628,7 +745,8 @@ int main(int argc, char** argv)
             "       forever_runtime_probe --modern-entry-point-1-30-12 <verified-fifth-data-dir> x y z\n"
             "       forever_runtime_probe --modern-nav-entry-point-1-39-33 <verified-modern-mmap-dir> x y z\n"
             "       forever_runtime_probe --modern-nav-entry-point-1-30-12 <verified-fifth-mmap-dir> x y z\n"
-            "       forever_runtime_probe --underground-entry-point-0-28-28 <verified-sixth-native-dir> x y z\n";
+            "       forever_runtime_probe --underground-entry-point-0-28-28 <verified-sixth-native-dir> x y z\n"
+            "       forever_runtime_probe --underground-nav-entry-point-0-28-28 <verified-sixth-mmap-dir> x y z\n";
         return 2;
     }
     try
@@ -636,7 +754,7 @@ int main(int argc, char** argv)
         std::cout << std::setprecision(9);
         if (undergroundEntry)
         {
-            CheckUndergroundEntryPoint(argv);
+            CheckUndergroundEntryPoint(argv, undergroundNav);
             return 0;
         }
         if (entryPoint)
