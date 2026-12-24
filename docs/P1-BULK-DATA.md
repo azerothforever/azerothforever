@@ -28,3 +28,8 @@
 ### 批量空间与下一步
 
 当前 C 盘实际可用约 5.62 GB（十进制）；既有单 tile MAPS 样本 200540 字节、mixed VMAP 样本目录约 43.8 MB、MMAP 验证目录约 45.1 MB（含日志/配置）。这些不是稳定每 tile 成本，模型共享与稀疏差异很大，不能直接估算全图完成空间；但现有空间不足以无上限运行全量批任务。B2 先实现有界 manifest 与小批实测、避免重复几何、使用显式输出容量预算；只写 ignored 验证目录，不删除用户文件或使用现有正式地图。待获得充足空间与独立覆盖验证后再扩展。
+
+
+## B1c 可恢复数值清单
+
+`--map-inventory --inventory-output <new .tsv>` 保存数值 Map/WDT/ADT ID、坐标/缺失状态、固定 build/layout header 和完成计数 footer，严格限制新文件位于 ignored verification 目录，禁止覆盖。真实 `build-forever-casc/verification/map-inventory-71619-v1.tsv` 220909 bytes、75 map rows / 3322 tile rows / 3322 root refs / 6 encrypted unavailable，独立 Python 验证器检查 target、列、唯一 tile、对应 WDT、root 状态和 footer，2/2 unittest（含截断、重复、错 root、错 WDT、错版本/计数拒绝）及实际 manifest 校验通过。SHA256 `2262cf5e168115da38e8f0e6d73a5e625f820d8796ef963a09e9706e6f2a2943`。清单是本地元数据，未上传，也不是 ADT 已解包/已生成 MAPS 的证明。下一步 B2 仅对已校验 root 引用做容量受限小批转换。

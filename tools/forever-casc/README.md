@@ -90,3 +90,10 @@ Read-only bulk map/WDT inventory (no exports):
 ```
 
 Target 71619: 75/81 readable Map rows, 69 readable WDTs, 3322 present/root tile references. Exit 3 denotes encrypted unavailable Map rows; exit 4 means a complete Map table with field/WDT failures. Codes and metadata do not imply validated ADT outputs. See [P1-BULK](../../docs/P1-BULK-DATA.md).
+
+Optional resumable numeric manifest (new file only in ignored verification path):
+
+```powershell
+.\build-forever-casc\Release\forever_casc_probe.exe "C:\wow\World of Warcraft" 1349477 --map-inventory --inventory-output build-forever-casc/verification/map-inventory-71619-v1.tsv
+python tools/forever-casc/verify_map_inventory.py build-forever-casc/verification/map-inventory-71619-v1.tsv
+```

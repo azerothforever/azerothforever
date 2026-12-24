@@ -878,11 +878,17 @@ int Fail(char const* message)
 
 int main(int argc, char** argv)
 {
-    bool mapInventory = argc == 4 && std::string_view(argv[3]) == "--map-inventory";
+    bool mapInventory = argc >= 4 && std::string_view(argv[3]) == "--map-inventory";
+    bool inventoryFile = mapInventory && argc == 6 && std::string_view(argv[4]) == "--inventory-output";
+    if (mapInventory && argc != 4 && !inventoryFile)
+    {
+        std::cerr << "Map inventory accepts only optional --inventory-output PATH.\n";
+        return 2;
+    }
     if (argc != 3 && !mapInventory && argc != 6 && argc != 8 && argc != 9 && argc != 10 && argc != 11)
     {
         std::cerr << "Usage: forever_casc_probe <client root> <DB2 FileDataID> "
-            "[--map-inventory | mapId tileX tileY [worldX worldY [--map-output path]]]\n";
+            "[--map-inventory [--inventory-output path] | mapId tileX tileY [worldX worldY [--map-output path]]]\n";
         return 2;
     }
 
@@ -903,7 +909,7 @@ int main(int argc, char** argv)
     std::uint32_t selectedMap = 0;
     std::uint32_t tileX = 0;
     std::uint32_t tileY = 0;
-    if (argc >= 6 && (fileDataId != 1349477 || !ParseUint(argv[3], selectedMap) ||
+    if (!mapInventory && argc >= 6 && (fileDataId != 1349477 || !ParseUint(argv[3], selectedMap) ||
         !ParseUint(argv[4], tileX) || !ParseUint(argv[5], tileY) || tileX >= 64 || tileY >= 64))
     {
         std::cerr << "Terrain selection requires Map.db2 and valid mapId/tileX/tileY.\n";
@@ -1094,6 +1100,16 @@ int main(int argc, char** argv)
             auto maps = ReadMapInventory(data, table);
             struct WdtResult { std::optional<WdtInventory> Inventory; std::string Error; };
             std::map<std::uint32_t, WdtResult> wdts;
+            std::ostringstream manifest;
+            if (inventoryFile)
+                manifest << "# target_build=" << TargetBuild << " map_layout=D43AFAC3 declared=" << table.RecordCount
+                    << " unavailable=" << table.UnavailableRecords << '\n'
+                    << "kind\tmap_id\twdt_id\tx\ty\troot_adt\tobj0_adt\tobj1_adt\ttex0_adt\tstatus\n";
+            auto mapLine = [&](std::uint32_t mapId, std::uint32_t wdtId, std::string_view status)
+            {
+                if (inventoryFile)
+                    manifest << "map\t" << mapId << '\t' << wdtId << "\t\t\t\t\t\t\t" << status << '\n';
+            };
             std::size_t fieldFailures = 0, noWdt = 0, wdtFailures = 0, readableWdtMaps = 0,
                 emptyWdtMaps = 0, presentTiles = 0, rootTiles = 0;
             for (auto const& entry : maps)
@@ -1102,12 +1118,14 @@ int main(int argc, char** argv)
                 if (!entry.Reference)
                 {
                     ++fieldFailures;
+                    mapLine(entry.MapId, 0, "unreadable_fields");
                     std::cout << " status=unreadable_fields reason=" << entry.Failure << '\n';
                     continue;
                 }
                 if (entry.Reference->WdtFileDataId <= 0)
                 {
                     ++noWdt;
+                    mapLine(entry.MapId, 0, "no_wdt_reference");
                     std::cout << " status=no_wdt_reference\n";
                     continue;
                 }
@@ -1123,6 +1141,7 @@ int main(int argc, char** argv)
                 if (!result.Inventory)
                 {
                     ++wdtFailures;
+                    mapLine(entry.MapId, id, "unreadable_or_unsupported_wdt");
                     std::cout << " status=unreadable_or_unsupported_wdt reason=" << result.Error << '\n';
                     continue;
                 }
@@ -1131,6 +1150,13 @@ int main(int argc, char** argv)
                 if (wdt.PresentTiles.empty()) ++emptyWdtMaps;
                 presentTiles += wdt.PresentTiles.size();
                 rootTiles += wdt.TilesWithRootId;
+                mapLine(entry.MapId, id, wdt.PresentTiles.empty()
+                    ? (wdt.HasGlobalWmoChunk ? "wdt_global_wmo_metadata" : "wdt_empty") : "wdt_metadata");
+                if (inventoryFile)
+                    for (auto const& tile : wdt.PresentTiles)
+                        manifest << "tile\t" << entry.MapId << '\t' << id << '\t' << tile.X << '\t' << tile.Y
+                            << '\t' << tile.RootAdt << '\t' << tile.Obj0Adt << '\t' << tile.Obj1Adt << '\t'
+                            << tile.Tex0Adt << '\t' << (tile.RootAdt ? "root_reference" : "missing_root_reference") << '\n';
                 std::cout << " status=metadata_only presentTiles=" << wdt.PresentTiles.size()
                     << " rootIds=" << wdt.TilesWithRootId << " maid=" << wdt.HasFileDataIds
                     << " globalWmoChunk=" << wdt.HasGlobalWmoChunk << '\n';
@@ -1140,6 +1166,15 @@ int main(int argc, char** argv)
                 << " readable_wdt_maps=" << readableWdtMaps << " empty_wdt_maps=" << emptyWdtMaps
                 << " unique_wdt_attempts=" << wdts.size() << " present_tile_refs=" << presentTiles
                 << " root_id_tile_refs=" << rootTiles << " raw_asset_exports=0\n";
+            if (inventoryFile)
+            {
+                manifest << "# complete=1 map_rows=" << maps.size() << " tile_rows=" << presentTiles
+                    << " root_rows=" << rootTiles << " encrypted_unavailable=" << table.UnavailableRecords << '\n';
+                std::string content = manifest.str();
+                auto bytes = std::span(reinterpret_cast<std::uint8_t const*>(content.data()), content.size());
+                WriteVerificationArtifact(argv[5], bytes, ".tsv");
+                std::cout << "inventory_manifest=" << argv[5] << " bytes=" << content.size() << '\n';
+            }
             return partial ? 3 : (fieldFailures || wdtFailures ? 4 : 0);
         }
         else if (argc >= 6)
