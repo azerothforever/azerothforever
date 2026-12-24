@@ -1,0 +1,14 @@
+# P1-C2 / P4-A：角色种族职业基础数据
+
+## 预先设计（2026-12-24）
+
+目标客户端仍为 wowf cn 1.60.1.71619。使用目标本地 CASC 只读实测，参考 GPL-2.0 [ForeverCore 719197e DB2Metadata](https://github.com/Karrz1/ForeverCore/blob/719197e82751d95831b72f6cc01f2d2ee14f907c/src/server/game/DataStores/DB2Metadata.h) 与 [DB2Structure](https://github.com/Karrz1/ForeverCore/blob/719197e82751d95831b72f6cc01f2d2ee14f907c/src/server/game/DataStores/DB2Structure.h)，不可直接假定参考 build 的游戏规则。
+
+实际头部读取成功：
+- ChrRaces 1305311，table 53F1783C / layout 4F44C796 / 51 fields，58/58。
+- ChrClasses 1361031，table F5889D8C / layout AFC9B0C2 / 43 fields，9/9。
+- CharBaseInfo 1343386，table 3067A8F8 / layout FEC46FB7 / 3 fields，56/56，recordSize 2（需按列压缩逐字段读）。
+ 
+先扩展 strict WDC5 读取输出所有 race/class record ID（仅目录存在性，不等于可创建），以及 CharBaseInfo 的三个 signed byte 字段 race、class、otherFactionRace。限制正 race/class 与有界 signed other，未知布局/缺失加密记录/重复组合拒绝。独立校验 CharBaseInfo 每个非零 race/class 都存在于实际同版目录；otherFactionRace 仅保留原值，不能擅自映射可玩阵营。测试合成 direct/common/重复/压缩值越界和错误 layout，真实数据仅输出数值元数据，不提交原始文件。
+
+此阶段仅为 P4-A 数据基础。角色可创建还需要明确 playable flag/variant/Realm 规则、服务端 playercreateinfo、授权账号、外观和命名验证。未验证的组合不开放角色创建，也不更改现有角色库。
