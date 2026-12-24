@@ -274,7 +274,7 @@ Validate the authenticated account and response layout.
 - [x] P1-V7F2B：最后大型 7962574 的 273 group、3,786 实例、955,905 WMO 面、split 善后及两种液体原生读回。
 - [x] P1-V8：统一实际 4,469 碰撞实例、230 模型、311 WMO 组与 3 份液体，完整测试 tile 原生装配与精确读回。
 - [x] P1-V9A：核心原生 GridTerrainData 与 VMAP 实际加载，4,469 实例、地形、水面、洞、碰撞、视线和 WMO 液体变换均通过。
-- [ ] P1-V9B：使用原生 MMAP generator 和 Detour 验证测试 tile 导航。
+- [x] P1-V9B：原生 MMAP generator 与 MMapMgr/Detour 验证通过；5,442 polygon、5,078 ground polygon，真实起始点附近路径到达。
 - [ ] P1 后续：现代运行时 DB2 数据接入、全图 MAPS/VMAP/MMAP 产物及必要角色创建数据。
 - [ ] 按 P0-P5 进行后续实现，逐项更新验收记录。
 

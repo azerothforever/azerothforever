@@ -1,17 +1,24 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "Config.h"
 #include "GridTerrainData.h"
+#include "MMapMgr.h"
+#include "MapDefines.h"
 #include "MapTree.h"
 #include "ModelIgnoreFlags.h"
 #include "ModelInstance.h"
 #include "VMapDefinitions.h"
 #include "VMapMgr2.h"
 #include "WorldModel.h"
+#include <DetourCommon.h>
+#include <DetourNavMeshQuery.h>
 #include <G3D/Matrix3.h>
 #include <G3D/Ray.h>
 #include <G3D/Vector3.h>
 #include <G3D/g3dmath.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <filesystem>
 #include <iomanip>
 #include <iostream>
 #include <stdexcept>
@@ -138,13 +145,73 @@ void CheckVmap(std::string const& path)
     tree.UnloadMap();
     Require(tree.numLoadedTiles() == 0, "native tile did not unload");
 }
+
+void CheckMmap(std::string const& mapPath, std::string const& dataPath)
+{
+    GridTerrainData terrain;
+    Require(terrain.Load(mapPath) == TerrainMapDataReadResult::Success, "native MAPS reload failed");
+    std::filesystem::current_path(dataPath);
+    sConfigMgr->Configure("mmap-probe.conf", {});
+    Require(sConfigMgr->LoadAppConfigs(), "native MMAP probe config load failed");
+    auto mesh = MMAP::MMapMgr::LoadNavMesh(0);
+    Require(mesh && MMAP::MMapMgr::LoadTile(mesh.get(), 0, 48, 32), "native MMAP load failed");
+    auto query = MMAP::MMapMgr::CreateNavMeshQuery(mesh.get());
+    Require(query != nullptr, "native Detour query init failed");
+    int tiles = 0, polygons = 0, ground = 0;
+    dtNavMesh const& loaded = *mesh;
+    for (int i = 0; i < loaded.getMaxTiles(); ++i)
+    {
+        auto const* tile = loaded.getTile(i);
+        if (!tile || !tile->header)
+            continue;
+        ++tiles;
+        polygons += tile->header->polyCount;
+        for (int j = 0; j < tile->header->polyCount; ++j)
+            ground += (tile->polys[j].flags & NAV_GROUND) != 0;
+    }
+    std::cout << "mmap_tiles=" << tiles << " polygons=" << polygons << " ground=" << ground << '\n';
+    Require(tiles == 1 && polygons > 0 && ground > 0, "native MMAP contains no ground mesh");
+
+    constexpr float x1 = -8949.95f, y1 = -132.493f, x2 = -8941.95f, y2 = -127.493f;
+    float start[] = { y1, terrain.getHeight(x1, y1), x1 };
+    float end[] = { y2, terrain.getHeight(x2, y2), x2 };
+    float extents[] = { 3.0f, 5.0f, 3.0f };
+    float nearestStart[3], nearestEnd[3];
+    dtQueryFilter filter;
+    filter.setIncludeFlags(NAV_GROUND);
+    dtPolyRef startRef = 0, endRef = 0;
+    Require(dtStatusSucceed(query->findNearestPoly(start, extents, &filter, &startRef, nearestStart)) && startRef,
+        "start ground polygon not found");
+    Require(dtStatusSucceed(query->findNearestPoly(end, extents, &filter, &endRef, nearestEnd)) && endRef,
+        "end ground polygon not found");
+    Require(dtVdist(start, nearestStart) <= 5.0f && dtVdist(end, nearestEnd) <= 5.0f,
+        "ground projection too far from terrain");
+    std::array<dtPolyRef, 256> path{};
+    int count = 0;
+    dtStatus status = query->findPath(startRef, endRef, nearestStart, nearestEnd, &filter,
+        path.data(), &count, static_cast<int>(path.size()));
+    Require(dtStatusSucceed(status) && !dtStatusDetail(status, DT_PARTIAL_RESULT | DT_BUFFER_TOO_SMALL) &&
+        count > 0 && path[0] == startRef && path[count - 1] == endRef, "native ground path did not reach destination");
+    std::array<float, 256 * 3> straight{};
+    std::array<unsigned char, 256> flags{};
+    int points = 0;
+    status = query->findStraightPath(nearestStart, nearestEnd, path.data(), count, straight.data(),
+        flags.data(), nullptr, &points, static_cast<int>(flags.size()));
+    Require(dtStatusSucceed(status) && !dtStatusDetail(status, DT_BUFFER_TOO_SMALL) && points >= 2 &&
+        (flags[0] & DT_STRAIGHTPATH_START) && (flags[points - 1] & DT_STRAIGHTPATH_END) &&
+        dtVdist(straight.data(), nearestStart) < 0.01f &&
+        dtVdist(straight.data() + (points - 1) * 3, nearestEnd) < 0.01f, "native straight path incomplete");
+    std::cout << "native_mmap_path=true polygons=" << count << " points=" << points
+        << " start_world=" << nearestStart[2] << ',' << nearestStart[0] << ',' << nearestStart[1]
+        << " end_world=" << nearestEnd[2] << ',' << nearestEnd[0] << ',' << nearestEnd[1] << '\n';
+}
 }
 
 int main(int argc, char** argv)
 {
-    if (argc != 3)
+    if (argc != 3 && argc != 4)
     {
-        std::cerr << "Usage: forever_runtime_probe <verified-map> <verified-vmaps-dir>\n";
+        std::cerr << "Usage: forever_runtime_probe <verified-map> <verified-vmaps-dir> [mmap-data-dir]\n";
         return 2;
     }
     try
@@ -152,6 +219,8 @@ int main(int argc, char** argv)
         std::cout << std::setprecision(9);
         CheckTerrain(argv[1]);
         CheckVmap(argv[2]);
+        if (argc == 4)
+            CheckMmap(argv[1], argv[3]);
         std::cout << "native_runtime_verified=true\n";
         return 0;
     }
