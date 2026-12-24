@@ -68,6 +68,19 @@ struct LiquidFormatResolution
     std::uint32_t SoundBank = 0;
 };
 
+struct LiquidLayer
+{
+    std::uint16_t Cell, Index, Type, Raw;
+    std::uint32_t Effective, SoundBank;
+    std::uint8_t X, Y, Width, Height;
+    float Minimum, Maximum;
+    std::uint64_t Coverage;
+    bool HasAttributes;
+    std::uint64_t Fishable, Deep;
+    std::vector<float> Heights;
+    std::vector<std::uint8_t> Depth;
+};
+
 struct TerrainGrid
 {
     std::array<std::uint16_t, 256> Area{};
@@ -117,7 +130,12 @@ struct AdtTerrain
 WdtTile ReadWdtTile(std::span<std::uint8_t const> data, std::uint32_t x, std::uint32_t y);
 AdtTerrain ReadAdtTerrain(std::span<std::uint8_t const> data,
     std::optional<TerrainSamplePoint> point = std::nullopt,
-    std::span<LiquidFormatResolution const> resolutions = {}, TerrainGrid* grid = nullptr);
+    std::span<LiquidFormatResolution const> resolutions = {}, TerrainGrid* grid = nullptr,
+    std::vector<LiquidLayer>* layers = nullptr);
+
+std::vector<std::uint8_t> SerializeLiquidLayers(std::span<LiquidLayer const> layers,
+    std::uint32_t build, std::uint32_t map, std::uint16_t tileX, std::uint16_t tileY,
+    std::uint32_t wdt, std::uint32_t root);
 
 std::vector<std::uint8_t> SerializeLegacyMap(TerrainGrid const& grid, std::uint32_t build);
 

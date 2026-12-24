@@ -41,6 +41,11 @@ std::uint32_t U32(Bytes data, std::size_t offset)
     return value;
 }
 
+std::uint64_t U64(Bytes data, std::size_t offset)
+{
+    return U32(data, offset) | (std::uint64_t(U32(data, offset + 4)) << 32);
+}
+
 std::uint16_t U16(Bytes data, std::size_t offset)
 {
     Require(offset <= data.size() && data.size() - offset >= 2, "truncated terrain short");
@@ -84,7 +89,7 @@ void SetOnce(Bytes& destination, Bytes chunk)
 }
 
 void InspectMh2o(Bytes data, AdtTerrain& terrain, std::span<LiquidFormatResolution const> resolutions,
-    TerrainGrid* grid)
+    TerrainGrid* grid, std::vector<LiquidLayer>* layers)
 {
     constexpr std::size_t HeaderBytes = 256 * 12;
     constexpr std::size_t LayerBytes = 24;
@@ -176,7 +181,7 @@ void InspectMh2o(Bytes data, AdtTerrain& terrain, std::span<LiquidFormatResoluti
             if (std::find(terrain.LiquidPairs.begin(), terrain.LiquidPairs.end(), pair) == terrain.LiquidPairs.end())
                 terrain.LiquidPairs.push_back(pair);
 
-            if (grid || !resolutions.empty())
+            if (grid || layers || !resolutions.empty())
             {
                 auto resolved = std::find_if(resolutions.begin(), resolutions.end(), [&](auto const& entry)
                     { return entry.Type == type && entry.Raw == format; });
@@ -191,6 +196,21 @@ void InspectMh2o(Bytes data, AdtTerrain& terrain, std::span<LiquidFormatResoluti
                     float value = F32(data, vertex + v * 4);
                     terrain.MinLiquidVertex = std::min(terrain.MinLiquidVertex, value);
                     terrain.MaxLiquidVertex = std::max(terrain.MaxLiquidVertex, value);
+                }
+
+                if (layers)
+                {
+                    LiquidLayer layer{ static_cast<std::uint16_t>(pos / 12), static_cast<std::uint16_t>(index),
+                        type, format, resolved->Effective, resolved->SoundBank, static_cast<std::uint8_t>(x),
+                        static_cast<std::uint8_t>(y), static_cast<std::uint8_t>(width), static_cast<std::uint8_t>(height),
+                        minimum, maximum, coverage, attributes != 0, attributes ? U64(data, attributes) : 0,
+                        attributes ? U64(data, attributes + 8) : 0, {}, {} };
+                    for (unsigned v = 0; v < vertices; ++v)
+                        layer.Heights.push_back(F32(data, vertex + v * 4));
+
+                    auto depth = data.subspan(vertex + vertices * 4, vertices);
+                    layer.Depth.assign(depth.begin(), depth.end());
+                    layers->push_back(std::move(layer));
                 }
 
                 ++terrain.LiquidVertexLayers;
@@ -302,8 +322,9 @@ WdtTile ReadWdtTile(Bytes data, std::uint32_t x, std::uint32_t y)
 }
 
 AdtTerrain ReadAdtTerrain(Bytes data, std::optional<TerrainSamplePoint> point,
-    std::span<LiquidFormatResolution const> resolutions, TerrainGrid* grid)
+    std::span<LiquidFormatResolution const> resolutions, TerrainGrid* grid, std::vector<LiquidLayer>* layers)
 {
+    Require(!layers || (!grid && layers->empty()), "liquid layers require an empty separate destination");
     constexpr std::size_t CellHeaderSize = 128;
     constexpr std::uint32_t CellsPerTile = 256;
     constexpr std::uint32_t SamplesPerCell = 145;
@@ -332,7 +353,7 @@ AdtTerrain ReadAdtTerrain(Bytes data, std::optional<TerrainSamplePoint> point,
         {
             Require(!seenMh2o, "duplicate ADT MH2O chunk");
             seenMh2o = true;
-            InspectMh2o(chunk.Data, result, resolutions, grid);
+            InspectMh2o(chunk.Data, result, resolutions, grid, layers);
             continue;
         }
 
@@ -494,6 +515,10 @@ AdtTerrain ReadAdtTerrain(Bytes data, std::optional<TerrainSamplePoint> point,
         Require(std::all_of(seenCorners.begin(), seenCorners.end(), [](bool seen) { return seen; }),
             "incomplete terrain grid");
     }
+    if (layers)
+        Require(result.LegacyLiquidCells == 0 && result.LiquidLayers != 0 &&
+            result.LiquidLayers == layers->size(), "liquid layer export would lose source information");
+
     return result;
 }
 
@@ -511,6 +536,12 @@ void Append32(std::vector<std::uint8_t>& bytes, std::uint32_t value)
         bytes.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
 }
 
+void Append64(std::vector<std::uint8_t>& bytes, std::uint64_t value)
+{
+    Append32(bytes, static_cast<std::uint32_t>(value));
+    Append32(bytes, static_cast<std::uint32_t>(value >> 32));
+}
+
 void AppendFloat(std::vector<std::uint8_t>& bytes, float value)
 {
     Require(std::isfinite(value), "nonfinite legacy map value");
@@ -521,6 +552,67 @@ void FourCC(std::vector<std::uint8_t>& bytes, std::string_view text)
 {
     bytes.insert(bytes.end(), text.begin(), text.end());
 }
+}
+
+std::vector<std::uint8_t> SerializeLiquidLayers(std::span<LiquidLayer const> layers,
+    std::uint32_t build, std::uint32_t map, std::uint16_t tileX, std::uint16_t tileY,
+    std::uint32_t wdt, std::uint32_t root)
+{
+    Require(build == 71619 && tileX < 64 && tileY < 64 && wdt && root &&
+        !layers.empty() && layers.size() <= 16384, "invalid liquid sidecar identity or layer count");
+    std::vector<std::uint8_t> out;
+    FourCC(out, "MLQ2");
+    Append32(out, 1);
+    Append32(out, build);
+    Append32(out, map);
+    Append16(out, tileX);
+    Append16(out, tileY);
+    Append32(out, wdt);
+    Append32(out, root);
+    Append32(out, static_cast<std::uint32_t>(layers.size()));
+    std::optional<std::uint16_t> cell;
+    unsigned next = 0;
+    for (LiquidLayer const& layer : layers)
+    {
+        if (cell != layer.Cell)
+        {
+            Require(!cell || *cell < layer.Cell, "unordered liquid cell");
+            cell = layer.Cell;
+            next = 0;
+        }
+        Require(layer.Cell < 256 && layer.Index < 64 && layer.Index == next++ && layer.Effective == 0,
+            "invalid liquid layer index or format");
+        Require(layer.Width && layer.Height && layer.X + layer.Width <= 8 && layer.Y + layer.Height <= 8 &&
+            std::isfinite(layer.Minimum) && std::isfinite(layer.Maximum) && layer.Minimum <= layer.Maximum,
+            "invalid liquid layer geometry");
+        std::uint64_t allowed = 0;
+        for (unsigned y = layer.Y; y < unsigned(layer.Y + layer.Height); ++y)
+            for (unsigned x = layer.X; x < unsigned(layer.X + layer.Width); ++x)
+                allowed |= std::uint64_t(1) << (y * 8 + x);
+
+        unsigned vertices = (layer.Width + 1) * (layer.Height + 1);
+        Require(!(layer.Coverage & ~allowed) && (layer.HasAttributes || (!layer.Fishable && !layer.Deep)) &&
+            layer.Heights.size() == vertices && layer.Depth.size() == vertices, "invalid liquid layer data");
+        Append16(out, layer.Cell);
+        Append16(out, layer.Index);
+        Append16(out, layer.Type);
+        Append16(out, layer.Raw);
+        Append32(out, layer.Effective);
+        Append32(out, layer.SoundBank);
+        out.insert(out.end(), { layer.X, layer.Y, layer.Width, layer.Height });
+        AppendFloat(out, layer.Minimum);
+        AppendFloat(out, layer.Maximum);
+        Append64(out, layer.Coverage);
+        out.insert(out.end(), { static_cast<std::uint8_t>(layer.HasAttributes), 0, 0, 0 });
+        Append64(out, layer.Fishable);
+        Append64(out, layer.Deep);
+        Append32(out, vertices);
+        for (float height : layer.Heights)
+            AppendFloat(out, height);
+
+        out.insert(out.end(), layer.Depth.begin(), layer.Depth.end());
+    }
+    return out;
 }
 
 std::vector<std::uint8_t> SerializeLegacyMap(TerrainGrid const& grid, std::uint32_t build)

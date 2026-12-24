@@ -198,6 +198,47 @@ int main()
             throw std::runtime_error("overlapping differing-type layer topology mismatch");
         Reject([&]() { auto bad = layered; Put(bad, 4, 65); inspectLayers(bad); });
 
+        // Preserve all layers, including the third layer's empty coverage, and cell attributes.
+        std::size_t vertexStart = layered.size();
+        layered.resize(vertexStart + 60 + 16);
+        Put(layered, 8, static_cast<std::uint32_t>(vertexStart + 60));
+        Put(layered, vertexStart + 60, 0x1234);
+        Put(layered, vertexStart + 68, 0x5678);
+        for (unsigned i = 0; i < 3; ++i)
+        {
+            Put(layered, 3072 + i * 24 + 20, static_cast<std::uint32_t>(vertexStart + i * 20));
+            for (unsigned v = 0; v < 4; ++v)
+            {
+                Put(layered, vertexStart + i * 20 + v * 4, std::bit_cast<std::uint32_t>(5.0f + i + v));
+                layered[vertexStart + i * 20 + 16 + v] = static_cast<std::uint8_t>(i * 4 + v);
+            }
+        }
+        Bytes layeredAdt = adt;
+        Add(layeredAdt, "MH2O", layered);
+        std::array<LiquidFormatResolution, 2> layerFormats{{{1, 0, 0, 0}, {2, 0, 0, 1}}};
+        std::vector<LiquidLayer> layers;
+        ReadAdtTerrain(layeredAdt, std::nullopt, layerFormats, nullptr, &layers);
+        if (layers.size() != 3 || layers[0].Coverage != 1 || layers[1].Coverage != 1 || layers[2].Coverage ||
+            !layers[2].HasAttributes || layers[2].Fishable != 0x1234 || layers[2].Deep != 0x5678 ||
+            layers[2].Heights != std::vector<float>{7, 8, 9, 10} ||
+            layers[2].Depth != std::vector<std::uint8_t>{8, 9, 10, 11} || layers[1].SoundBank != 1)
+            throw std::runtime_error("liquid layer source values not preserved");
+
+        auto layerBytes = SerializeLiquidLayers(layers, 71619, 1, 30, 12, 782779, 784305);
+        if (layerBytes.size() != 32 + 3 * (60 + 20) || std::string(layerBytes.begin(), layerBytes.begin() + 4) != "MLQ2")
+            throw std::runtime_error("liquid sidecar wire size or magic mismatch");
+
+        Reject([&]() { SerializeLiquidLayers(layers, 71618, 1, 30, 12, 782779, 784305); });
+        Reject([&]() { auto invalid = layers; invalid[0].Coverage = 2;
+            SerializeLiquidLayers(invalid, 71619, 1, 30, 12, 782779, 784305); });
+        Reject([&]() { auto invalid = layers; invalid[1].Index = 0;
+            SerializeLiquidLayers(invalid, 71619, 1, 30, 12, 782779, 784305); });
+        Reject([&]() { std::vector<LiquidLayer> invalid;
+            ReadAdtTerrain(layeredAdt, std::nullopt, {}, nullptr, &invalid); });
+        Reject([&]() { auto bad = layered; bad.resize(vertexStart + 59); Bytes truncated = adt;
+            Add(truncated, "MH2O", bad); std::vector<LiquidLayer> invalid;
+            ReadAdtTerrain(truncated, std::nullopt, layerFormats, nullptr, &invalid); });
+
         mh2o.resize(3097 + 20);
         Put(mh2o, 3092, 3097);
         for (std::size_t i = 0; i < 4; ++i)

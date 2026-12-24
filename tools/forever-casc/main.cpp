@@ -888,7 +888,7 @@ int main(int argc, char** argv)
     if (argc != 3 && !mapInventory && argc != 6 && argc != 8 && argc != 9 && argc != 10 && argc != 11)
     {
         std::cerr << "Usage: forever_casc_probe <client root> <DB2 FileDataID> "
-            "[--map-inventory [--inventory-output path] | mapId tileX tileY [worldX worldY [--map-output path]]]\n";
+            "[--map-inventory [--inventory-output path] | mapId tileX tileY [worldX worldY [--map-output path | --liquid-output path]]]\n";
         return 2;
     }
 
@@ -949,6 +949,7 @@ int main(int argc, char** argv)
     }
 
     std::filesystem::path output;
+    std::filesystem::path liquidOutput;
     std::filesystem::path modelOutput;
     std::filesystem::path placementOutput;
     std::filesystem::path tileOutput;
@@ -966,6 +967,8 @@ int main(int argc, char** argv)
     {
         if (std::string_view(argv[8]) == "--map-output")
             output = argv[9];
+        else if (std::string_view(argv[8]) == "--liquid-output")
+            liquidOutput = argv[9];
         else if (std::string_view(argv[8]) == "--m2-output")
         {
             collisionProbe = true;
@@ -994,7 +997,7 @@ int main(int argc, char** argv)
 #endif
         else
         {
-            std::cerr << "Expected --map-output, --m2-output, --placement-output, --m2-tile-output, "
+            std::cerr << "Expected --map-output, --liquid-output, --m2-output, --placement-output, --m2-tile-output, "
                 "--wmo-output or --wmo-liquid-output.\n";
             return 2;
         }
@@ -1240,11 +1243,22 @@ int main(int argc, char** argv)
                         << " effective_vertex_format=" << effectiveFormat << '\n';
                 }
                 auto grid = output.empty() ? nullptr : std::make_unique<TerrainGrid>();
-                AdtTerrain liquid = ReadAdtTerrain(adt, point, resolutions, grid.get());
+                std::vector<LiquidLayer> layers;
+                AdtTerrain liquid = ReadAdtTerrain(adt, point, resolutions, grid.get(),
+                    liquidOutput.empty() ? nullptr : &layers);
                 std::cout << "liquid_vertices_validated=true layers=" << liquid.LiquidVertexLayers
                     << " heightSamples=" << liquid.LiquidHeightSamples << " depthBytes=" << liquid.LiquidDepthBytes
                     << " wetSquares=" << liquid.WetSquares << " minVertexHeight=" << liquid.MinLiquidVertex
                     << " maxVertexHeight=" << liquid.MaxLiquidVertex << '\n';
+                if (!liquidOutput.empty())
+                {
+                    auto bytes = SerializeLiquidLayers(layers, TargetBuild, selectedMap,
+                        static_cast<std::uint16_t>(tileX), static_cast<std::uint16_t>(tileY),
+                        static_cast<std::uint32_t>(entry.WdtFileDataId), tile.RootAdt);
+                    WriteVerificationArtifact(liquidOutput, bytes, ".mliq2");
+                    std::cout << "liquid_artifact=" << liquidOutput.string() << " bytes=" << bytes.size()
+                        << " format_version=1 experimental=true\n";
+                }
                 if (grid)
                 {
                     auto bytes = SerializeLegacyMap(*grid, TargetBuild);
@@ -1253,6 +1267,8 @@ int main(int argc, char** argv)
                         << " format_version=9 experimental=true\n";
                 }
             }
+            else if (!liquidOutput.empty())
+                throw std::runtime_error("no verified MH2O layers for liquid sidecar");
             else if (!output.empty())
             {
                 auto grid = std::make_unique<TerrainGrid>();
