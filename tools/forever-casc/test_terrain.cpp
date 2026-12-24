@@ -3,6 +3,7 @@
  */
 
 #include "Terrain.h"
+#include <cmath>
 #include <limits>
 #include <set>
 #include <bit>
@@ -277,6 +278,47 @@ int main()
                 source->Hole != candidate.Hole)
                 throw std::runtime_error("modern terrain sample differs from source ADT");
         }
+        auto mesh = BuildModernTerrainMesh(*readBack, 30, 12);
+        if (mesh.Ground.Vertices.size() != 37120 || mesh.Ground.Triangles.size() != 65536 - 20 ||
+            mesh.HoleSquares != 5 || mesh.Liquids.size() != 3 ||
+            mesh.Liquids[0].Mesh.Triangles.size() != 2 || mesh.Liquids[1].Mesh.Triangles.size() != 2 ||
+            !mesh.Liquids[2].Mesh.Triangles.empty())
+            throw std::runtime_error("modern mesh counts differ");
+        auto const& v = mesh.Ground.Vertices;
+        auto const& faces = mesh.Ground.Triangles;
+        if (std::abs(v[0][0] - 1066.66666f) > 0.001f || std::abs(v[0][2] - 10666.6666f) > 0.002f ||
+            v[8][0] != v[145][0] || v[8][2] != v[145][2] || v[8][1] == v[145][1] ||
+            faces[0] != std::array<std::uint32_t, 3>{9,1,0} ||
+            faces[1] != std::array<std::uint32_t, 3>{17,9,0} ||
+            faces[2] != std::array<std::uint32_t, 3>{9,18,1} ||
+            faces[3] != std::array<std::uint32_t, 3>{17,18,9})
+            throw std::runtime_error("modern mesh coordinates, seam or source faces differ");
+        auto checkWinding = [&](ModernMesh const& part)
+        {
+            for (auto const& face : part.Triangles)
+            {
+                auto const& a = part.Vertices.at(face[0]);
+                auto const& b = part.Vertices.at(face[1]);
+                auto const& c = part.Vertices.at(face[2]);
+                if ((b[2]-a[2])*(c[0]-a[0]) - (b[0]-a[0])*(c[2]-a[2]) <= 0)
+                    throw std::runtime_error("modern mesh winding differs");
+            }
+        };
+        checkWinding(mesh.Ground);
+        for (auto const& item : mesh.Liquids)
+            checkWinding(item.Mesh);
+        if (std::any_of(faces.begin(), faces.end(), [](auto const& face)
+            { return std::find(face.begin(), face.end(), 28) != face.end(); }))
+            throw std::runtime_error("modern high-resolution hole emitted faces");
+        Reject([&]() { BuildModernTerrainMesh(*readBack, 64, 12); });
+        Reject([&]() { auto bad = std::make_unique<ModernTerrainGrid>(*readBack);
+            bad->Cells[0].Heights[0] = std::numeric_limits<float>::quiet_NaN();
+            BuildModernTerrainMesh(*bad, 30, 12); });
+        Reject([&]() { auto bad = std::make_unique<ModernTerrainGrid>(*readBack);
+            bad->Cells[1].HoleBits = 1ULL << 32; BuildModernTerrainMesh(*bad, 30, 12); });
+        Reject([&]() { auto bad = std::make_unique<ModernTerrainGrid>(*readBack);
+            bad->Layers[0].Coverage = 2; BuildModernTerrainMesh(*bad, 30, 12); });
+
         Reject([&]() { SampleModernTerrain(*readBack, TerrainSamplePoint{128, 0}); });
         Reject([&]() { SampleModernTerrain(*readBack, TerrainSamplePoint{0, std::numeric_limits<float>::quiet_NaN()}); });
         Reject([&]() { ReadModernTerrain(modernBytes, 71619, 1, 30, 13, 782779, 784305); });

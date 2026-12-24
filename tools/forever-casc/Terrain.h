@@ -112,6 +112,27 @@ struct ModernTerrainGrid
     std::vector<LiquidLayer> Layers;
 };
 
+struct ModernMesh
+{
+    std::vector<std::array<float, 3>> Vertices;
+    std::vector<std::array<std::uint32_t, 3>> Triangles;
+};
+
+struct ModernLiquidMesh
+{
+    std::uint32_t SourceIndex{};
+    ModernMesh Mesh;
+};
+
+struct ModernTerrainMesh
+{
+    ModernMesh Ground;
+    std::vector<ModernLiquidMesh> Liquids;
+    std::uint32_t HoleSquares{};
+};
+
+ModernTerrainMesh BuildModernTerrainMesh(ModernTerrainGrid const& grid, std::uint16_t tileX, std::uint16_t tileY);
+
 struct AdtTerrain
 {
     std::uint32_t Version;

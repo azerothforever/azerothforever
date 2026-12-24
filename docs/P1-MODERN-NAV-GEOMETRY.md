@@ -11,3 +11,20 @@
 - read-only CLI `forever_liquid_query --mesh file build map tileX tileY WDT root` 读取严格 MTR2；输出 solid 和逐层 model counts、源字段、确定性 FNV-1a64 指纹（LE float32 顶点与 u32 索引，非安全哈希），并实际检验每面索引有效、y-up 绕向为正；提供 bounds。Python 独立从 MTR2 原始字节重建顶点/面和同样指纹比较。既有 source SHA256 仍负责真实数据身份，FNV 仅几何对照。不上载、不写网格文件。
 - 合成测试低/高 hole、不同 cell seam、地形在湿面下仍保留、双层重叠及不同 type、空层、非法 tile/area/hole mode/NaN/coverage、具体坐标和 triangle winding。真实两 MTR2 各37120 ground vertices：1(30,12) 无洞65536 ground tris、15 layers/1215 liquid vertices/354 wet squares/708 liquid tris；1(39,33) 2 high hole cells，实际 hole squares 由 bit 计算，114 layers/9234 liquid verts/5592 wet squares/11184 tris。实际每层 fingerprint/type/coverage 与独立计算一致；不假设任何液层语义。
 - 编译普通/native CASC，C++/Python、style、原查询回归。记录真实 aggregate，不提交游戏资产。下一步用真实 geometry 与第四 VMAP 设计有界 Recast/Detour 实验生成、经验证的 liquid type 分类和层保真规则；目前不能宣称现代 MMAP 可用或客户端可入场。
+
+## P1-D5 真实独立几何验证
+
+| 图块 | ground verts/triangles | exact holes | ground FNV-1a64 | liquid layers/verts/triangles | type IDs |
+|---|---|---:|---:|---|---|
+|1(30,12)|37120/65536|0|9099817983811243313|15/1215/708|1319|
+|1(39,33)|37120/65456|20|1223732630411533414|114/9234/11184|1240,1250|
+
+两图块现代 MTR2/原 MLQ2 hash 完全不变。普通和 native G3D Release 实际 `forever_liquid_query --mesh` 只读输出由独立 Python 全量重建后精确对照，每一个 source layer 的 type/raw/SoundBank/cell/index/coverage、顶点/三角数量、LE float32+u32 FNV 指纹和 bounds 均一致。全部 face 的索引与 Recast frame 正绕向检查通过，第四图块 20 个真实 high-res hole square 恰减少80 ground faces；未合并或删除重叠液层。保留原 ground 遮挡信息而不猜测液体/寻路分类。CASC2/2、Python56/56、普通和 native Release、style；6 点 MTR2 原查询真实回归通过。
+
+复验：
+
+```powershell
+python -B tools/forever-casc/verify_modern_mesh.py
+```
+
+所有输出为只读证据，`nav_status=unavailable`；未生成 MMAP，不代表角色已入场。下一阶段在 opt-in 本地实验生成器中适配第四图块经验证的液体类别与 Recast 输入，并验证真实 Detour 结果。

@@ -807,6 +807,81 @@ TerrainSample SampleModernTerrain(ModernTerrainGrid const& grid, TerrainSamplePo
     return TerrainSample{ height, cell.Area, (cell.HoleBits & (std::uint64_t(1) << bit)) != 0 };
 }
 
+ModernTerrainMesh BuildModernTerrainMesh(ModernTerrainGrid const& grid, std::uint16_t tileX, std::uint16_t tileY)
+{
+    Require(tileX < 64 && tileY < 64 && grid.Layers.size() <= 16384, "invalid modern mesh tile or layer count");
+    ModernTerrainMesh result;
+    result.Ground.Vertices.reserve(256 * 145);
+    result.Ground.Triangles.reserve(128 * 128 * 4);
+    auto position = [&](double column, double row, float height)
+    {
+        Require(std::isfinite(height), "nonfinite modern mesh vertex");
+        return std::array<float, 3>{
+            static_cast<float>((32.0 - tileX - column / 128) * 533.33333),
+            height,
+            static_cast<float>((32.0 - tileY - row / 128) * 533.33333)
+        };
+    };
+
+    for (std::uint32_t cellIndex = 0; cellIndex < grid.Cells.size(); ++cellIndex)
+    {
+        ModernTerrainCell const& cell = grid.Cells[cellIndex];
+        Require(cell.HighResolutionHoles || cell.HoleBits <= 0xFFFF, "invalid modern mesh hole bits");
+        std::uint32_t base = cellIndex * 145;
+        unsigned x = cellIndex % 16 * 8, y = cellIndex / 16 * 8;
+        // Keep the source's interleaved corner and centre vertices, including cell-border duplicates.
+        for (unsigned r = 0; r <= 8; ++r)
+        {
+            for (unsigned c = 0; c <= 8; ++c)
+                result.Ground.Vertices.push_back(position(x + c, y + r, cell.Heights[r * 17 + c]));
+            if (r < 8)
+                for (unsigned c = 0; c < 8; ++c)
+                    result.Ground.Vertices.push_back(position(x + c + 0.5, y + r + 0.5, cell.Heights[r * 17 + c + 9]));
+        }
+        for (unsigned r = 0; r < 8; ++r)
+            for (unsigned c = 0; c < 8; ++c)
+            {
+                unsigned bit = cell.HighResolutionHoles ? r * 8 + c : (r / 2) * 4 + c / 2;
+                if (cell.HoleBits & (std::uint64_t(1) << bit))
+                {
+                    ++result.HoleSquares;
+                    continue;
+                }
+                std::uint32_t nw = base + r * 17 + c, ne = nw + 1, sw = nw + 17, se = sw + 1, center = nw + 9;
+                result.Ground.Triangles.insert(result.Ground.Triangles.end(),
+                    { {center, ne, nw}, {sw, center, nw}, {center, se, ne}, {sw, se, center} });
+            }
+    }
+
+    result.Liquids.reserve(grid.Layers.size());
+    LiquidLayer const* previous = nullptr;
+    for (std::uint32_t i = 0; i < grid.Layers.size(); ++i)
+    {
+        LiquidLayer const& layer = grid.Layers[i];
+        ValidateLiquidLayer(layer, previous);
+        previous = &layer;
+        ModernLiquidMesh item;
+        item.SourceIndex = i;
+        auto& mesh = item.Mesh;
+        unsigned x = layer.Cell % 16 * 8 + layer.X, y = layer.Cell / 16 * 8 + layer.Y;
+        unsigned stride = layer.Width + 1;
+        for (unsigned r = 0; r <= layer.Height; ++r)
+            for (unsigned c = 0; c <= layer.Width; ++c)
+                mesh.Vertices.push_back(position(x + c, y + r, layer.Heights[r * stride + c]));
+        for (unsigned r = 0; r < layer.Height; ++r)
+            for (unsigned c = 0; c < layer.Width; ++c)
+            {
+                unsigned bit = (layer.Y + r) * 8 + layer.X + c;
+                if (!(layer.Coverage & (std::uint64_t(1) << bit)))
+                    continue;
+                std::uint32_t nw = r * stride + c, ne = nw + 1, sw = nw + stride, se = sw + 1;
+                mesh.Triangles.insert(mesh.Triangles.end(), { {nw, se, ne}, {nw, sw, se} });
+            }
+        result.Liquids.push_back(std::move(item));
+    }
+    return result;
+}
+
 std::vector<std::uint8_t> SerializeLegacyMap(TerrainGrid const& grid, std::uint32_t build)
 {
     Require(build == 71619, "unverified legacy map source build");
