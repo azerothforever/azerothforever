@@ -24,3 +24,11 @@
 严格复用完整 table/layout/field 检查：ChrRaceXChrModel (race0, model1, sex2, allowedSlots3)；ChrModel (sex3, display4, flags6)；ChrCustomizationOption (flags3, model4, requirement10)；ChrCustomizationChoice (option2, requirement3, visibilityRequirement4)。输出每条 numeric 行，signed byte/int 保留原值。choice 表独立上限 16384，仅扩展该已验证目录，其他表保留 2048。
 
 独立 Python 读取同一 target 的 race、各外观表，验证精确数量、ID 唯一、race 与 model、option 与 model、choice 与 option 的引用。对 0/负值或不同 sex 等异常分开计数，不推断可用性；不能将不存在关系算成有效可选项。Requirement/visibility 只保留 ID 并统计，尚未读取实际条件表不做授权。输出仅统计，所有数值证据不写入数据库或角色。
+
+### A3b 真实结果
+
+Win64 CASC C++ 2/2（0.03 秒），Python 5/5；独立脚本真实读出完整目录且 exit0：
+- 116/116 race-model 关系均有真实 race 和 model；26 个关系的 sex 值与 model sex 不同，因此保留差异，未推断 unisex 或可选规则；相同 sex 的去重 model 有 78 个。
+- 1165/1173 option 指向已存在 model，另 8 个 model 非正值单独保留，未发现缺失的正数 model ID。
+- 10449/10449 choice 指向存在的 option，未找到缺失引用。159 个 option requirement 为正；10449 个 choice requirement 全为正，且 29 个 choice visibility requirement 为正，无负 requirement/visibility。需进一步校验条件表，禁止把引用存在当作授权。
+- 下一阶段真实额外目录头：ChrCustomizationReq 3450453，61431A65/CA154412，49 物理记录+447 copy、全部可读、9 fields；CharacterLoadout 1344281，E00A47FB/713CE8BB，123 declared/114 可读/9 加密不可读（exit3）、5 fields；CharacterLoadoutItem 1302846，65C39BA7/0C7A1862，846/846、2 fields。后续需保守解析 2 元素 race mask，尊重加密缺失和 copy，不凭空填补。

@@ -472,12 +472,12 @@ std::vector<Wdc5SuperDistrict> ReadSuperDistricts(Bytes data, Wdc5Table const& t
 namespace
 {
 std::vector<std::uint32_t> CompleteCatalogIds(Wdc5Table const& table, std::uint32_t hash,
-    std::uint32_t layout, std::uint32_t fields)
+    std::uint32_t layout, std::uint32_t fields, std::size_t limit = 2048)
 {
     Require(table.TableHash == hash && table.LayoutHash == layout && table.FieldCount == fields &&
         table.Columns.size() == fields, "unverified complete catalog layout");
     Require(!table.EncryptedSections && !table.UnavailableRecords && table.RecordCount == table.RecordIds.size() &&
-        table.CopyCount == table.RecordCopies.size() && table.RecordIds.size() + table.RecordCopies.size() <= 2048,
+        table.CopyCount == table.RecordCopies.size() && table.RecordIds.size() + table.RecordCopies.size() <= limit,
         "incomplete catalog metadata");
     std::vector<std::uint32_t> ids = table.RecordIds;
     for (auto const& [id, source] : table.RecordCopies)
@@ -535,6 +535,15 @@ std::vector<Wdc5ClassCreation> ReadClassCreation(Bytes data, Wdc5Table const& ta
     return rows;
 }
 
+namespace
+{
+std::int32_t SignedCatalogByte(std::uint32_t value)
+{
+    Require(value <= 255 || value >= 0xFFFFFF80U, "catalog signed byte outside range");
+    return std::bit_cast<std::int8_t>(static_cast<std::uint8_t>(value));
+}
+}
+
 std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fileDataId)
 {
     std::ostringstream out;
@@ -576,6 +585,54 @@ std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fi
         for (auto const& row : ReadCharBaseInfo(data, table))
             out << "charBaseID=" << row.Id << " race=" << unsigned(row.Race) << " class=" << unsigned(row.Class)
                 << " otherFactionRace=" << int(row.OtherFactionRace) << '\n';
+    }
+    else if (fileDataId == 3490304)
+    {
+        for (auto id : CompleteCatalogIds(table, 0xA7E150FE, 0xA203BC29, 4))
+        {
+            auto row = FindRecord(data, table, id);
+            auto race = SignedCatalogByte(ReadScalar32(data, row.Record, table, 0, row.SourceId, 1));
+            auto model = std::bit_cast<std::int32_t>(ReadScalar32(data, row.Record, table, 1, row.SourceId));
+            auto sex = SignedCatalogByte(ReadScalar32(data, row.Record, table, 2, row.SourceId, 1));
+            auto slots = ReadScalar32(data, row.Record, table, 3, row.SourceId);
+            out << "raceModelID=" << id << " race=" << race << " model=" << model << " sex=" << sex
+                << " slots=" << slots << '\n';
+        }
+    }
+    else if (fileDataId == 3384313)
+    {
+        for (auto id : CompleteCatalogIds(table, 0x49349C6E, 0x03FAB755, 17))
+        {
+            auto row = FindRecord(data, table, id);
+            auto sex = SignedCatalogByte(ReadScalar32(data, row.Record, table, 3, row.SourceId, 1));
+            auto display = std::bit_cast<std::int32_t>(ReadScalar32(data, row.Record, table, 4, row.SourceId));
+            auto flags = ReadScalar32(data, row.Record, table, 6, row.SourceId);
+            out << "modelID=" << id << " sex=" << sex << " display=" << display << " flags=" << flags << '\n';
+        }
+    }
+    else if (fileDataId == 3384247)
+    {
+        for (auto id : CompleteCatalogIds(table, 0x2FB7905B, 0xDCC2A86E, 13))
+        {
+            auto row = FindRecord(data, table, id);
+            auto flags = ReadScalar32(data, row.Record, table, 3, row.SourceId);
+            auto model = std::bit_cast<std::int32_t>(ReadScalar32(data, row.Record, table, 4, row.SourceId));
+            auto req = std::bit_cast<std::int32_t>(ReadScalar32(data, row.Record, table, 10, row.SourceId));
+            out << "appearanceOptionID=" << id << " model=" << model << " flags=" << flags
+                << " requirement=" << req << '\n';
+        }
+    }
+    else if (fileDataId == 3450554)
+    {
+        for (auto id : CompleteCatalogIds(table, 0x681D0F3D, 0x9559C358, 11, 16384))
+        {
+            auto row = FindRecord(data, table, id);
+            auto option = ReadScalar32(data, row.Record, table, 2, row.SourceId);
+            auto req = std::bit_cast<std::int32_t>(ReadScalar32(data, row.Record, table, 3, row.SourceId));
+            auto vis = std::bit_cast<std::int32_t>(ReadScalar32(data, row.Record, table, 4, row.SourceId));
+            out << "appearanceChoiceID=" << id << " option=" << option << " requirement=" << req
+                << " visibility=" << vis << '\n';
+        }
     }
     else if (fileDataId == 1371380)
     {

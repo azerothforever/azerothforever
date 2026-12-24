@@ -313,6 +313,26 @@ int main()
         Put(model, 216, 2);
         rejectInline(model);
 
+        Wdc5Table appearance{};
+        appearance.TableHash = 0xA7E150FE;
+        appearance.LayoutHash = 0xA203BC29;
+        appearance.RecordCount = 1;
+        appearance.RecordSize = 4;
+        appearance.FieldCount = 4;
+        appearance.RecordIds = {1};
+        appearance.Sections = {{0, 1, 0, 0, 0, 0, false}};
+        appearance.Columns = {{0, 0, 0, 2, {95, 0, 0}}, {0, 32, 0, 0, {}},
+            {0, 0, 0, 2, {0xFFFFFFFF, 0, 0}}, {0, 0, 0, 2, {17, 0, 0}}};
+        if (DescribeCatalog(Bytes{7, 0, 0, 0}, appearance, 3490304) !=
+            "raceModelID=1 race=95 model=7 sex=-1 slots=17\n")
+            throw std::runtime_error("race/model relationship fixture mismatch");
+        appearance.Columns[0].Parameters[0] = 256;
+        bool badAppearance = false;
+        try { DescribeCatalog(Bytes{7, 0, 0, 0}, appearance, 3490304); }
+        catch (std::runtime_error const&) { badAppearance = true; }
+        if (!badAppearance)
+            throw std::runtime_error("out-of-range race/model byte accepted");
+
         bool rejected = false;
         Put(inlineData, 156, 0);
         try
