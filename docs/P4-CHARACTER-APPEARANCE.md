@@ -32,3 +32,11 @@ Win64 CASC C++ 2/2（0.03 秒），Python 5/5；独立脚本真实读出完整�
 - 1165/1173 option 指向已存在 model，另 8 个 model 非正值单独保留，未发现缺失的正数 model ID。
 - 10449/10449 choice 指向存在的 option，未找到缺失引用。159 个 option requirement 为正；10449 个 choice requirement 全为正，且 29 个 choice visibility requirement 为正，无负 requirement/visibility。需进一步校验条件表，禁止把引用存在当作授权。
 - 下一阶段真实额外目录头：ChrCustomizationReq 3450453，61431A65/CA154412，49 物理记录+447 copy、全部可读、9 fields；CharacterLoadout 1344281，E00A47FB/713CE8BB，123 declared/114 可读/9 加密不可读（exit3）、5 fields；CharacterLoadoutItem 1302846，65C39BA7/0C7A1862，846/846、2 fields。后续需保守解析 2 元素 race mask，尊重加密缺失和 copy，不凭空填补。
+
+## A3c / P4-A4 条件和开局装备依赖（实施前）
+
+根据上面三表真实头部及参考 DB2Structure：
+- ChrCustomizationReq 完整 49+447 copy，字段 1 Flags、2 ClassMask、3 RegionGroupMask、4 AchievementID、5 QuestID、6 OverrideArchive、7 ItemModifiedAppearanceID、8 双元素 RaceMask。读取全部 ID 含已验证 copy，条件只保留原始值与引用，不解释解锁。
+- CharacterLoadout 部分可读（114/123），字段 0 class signed byte、1 purpose signed int、2 context byte、3 未知 signed int、4 双元素 RaceMask。参考将 purpose 9 用于创建角色；该字段只生成候选数据。对 9 不可读行保持明确未知，绝不推断缺失行。
+- CharacterLoadoutItem 完整 846，字段 0 loadout unsigned16、1 item unsigned32。独立验证所有 item→loadout 关联，未可读引用按未知记录单列，不能归入已验证创建清单；不自动创建物品、写 DB 或复制游戏资产。
+- 只支持已观察到的 WDC5 palletArray 两槽（compression4，array size2，index width 1..32，严格区间），保留两组 uint32 原值，不凭空组合 race bit。测试合成 palette index、错误 array size、越界、复制 ID、部分加密记录；真实独立脚本校验 Option/Choice 正数 requirement references、loadout item references 与目录实际一致。明确不授权任何创建/外观。
