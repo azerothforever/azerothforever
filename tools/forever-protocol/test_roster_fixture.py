@@ -12,6 +12,12 @@ def prepare_roster(db, env, bound_account, bound_game):
     db.run(migration, database)
     db.run(migration, database)
     assert db.run("SELECT COUNT(*) FROM forever_character_roster;", database).stdout.strip() == "0"
+    location_migration = (db.repo / "data/sql/updates/pending_db_characters/rev_1798086100000000000.sql").read_text(
+        encoding="utf-8-sig")
+    db.run(location_migration, database)
+    db.run(location_migration, database)
+    assert db.run("SELECT COUNT(*) FROM forever_character_location;", database).stdout.strip() == "0"
+
 
     def row(bnet, game, realm, region, guid, name, pos):
         raw_guid = guid.to_bytes(8, "little") + bytes(7) + bytes([12])
@@ -42,8 +48,29 @@ def prepare_roster(db, env, bound_account, bound_game):
     rejected = db.run(prefix + f"({realm},101,201,2,UNHEX(REPEAT('00',16)),X'41',1,1,0,1,0);",
                       database, require_success=False)
     assert rejected.returncode != 0, "zero GUID constraint failed"
+    def location(realm_id, guid, bnet, game, region, map_id=1, build=71619, revision=7, x="1.25"):
+        raw_guid = guid.to_bytes(8, "little") + bytes(7) + bytes([12])
+        return (f"({realm_id},UNHEX('{raw_guid.hex()}'),{bnet},{game},{region},{build},{map_id},"
+                f"{x},-2.5,3.75,0.5,{revision})")
+
+    loc_prefix = ("INSERT INTO forever_character_location(realm_address,guid,bnet_account_id,game_account_id,"
+                  "game_region,client_build,map_id,position_x,position_y,position_z,orientation,revision) VALUES ")
+    locations = [location(realm, 1, 101, 201, 2),
+                 location(realm, 3, 102, 201, 2),  # stale location belongs to a different owner
+                 location(realm, 4, 102, 202, 2, map_id=2, revision=9),
+                 location(realm + 1, 1, 101, 201, 2, map_id=3, revision=11)]
+    db.run(loc_prefix + ",".join(locations) + ";", database)
+    for bad in (location(realm, 2, 101, 201, 2, build=71542),
+                location(realm, 2, 101, 201, 2, map_id=-1),
+                location(realm, 2, 101, 201, 2, revision=0),
+                location(realm, 2, 101, 201, 2, x="NULL")):
+        assert db.run(loc_prefix + bad + ";", database, require_success=False).returncode != 0
+    assert db.run("SELECT COUNT(*) FROM forever_character_location;", database).stdout.strip() == "4"
+
     db.run(f"CREATE USER '{user}'@'localhost' IDENTIFIED BY '{password}';"
-           f"GRANT SELECT ON {database}.forever_character_roster TO '{user}'@'localhost';")
+           f"GRANT SELECT ON {database}.forever_character_roster TO '{user}'@'localhost';"
+           f"GRANT SELECT ON {database}.forever_character_location TO '{user}'@'localhost';")
     grants = db.run(f"SHOW GRANTS FOR '{user}'@'localhost';").stdout
-    assert "GRANT SELECT ON" in grants and "ALL PRIVILEGES" not in grants
+    assert grants.count("GRANT SELECT ON") == 2 and "ALL PRIVILEGES" not in grants
+    assert "forever_character_roster" in grants and "forever_character_location" in grants
     env.update(AF_ROSTER_TEST_DATABASE=database, AF_ROSTER_TEST_USER=user, AF_ROSTER_TEST_PASSWORD=password)

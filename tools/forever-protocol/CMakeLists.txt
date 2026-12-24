@@ -269,7 +269,8 @@ if (FOREVER_BNET_MYSQL_TESTS)
     set(FOREVER_AUTH_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../src/server/modern-auth)
     add_executable(forever_mysql_repository_test test_mysql_repository.cpp
         ${FOREVER_AUTH_DIR}/OpaqueToken.cpp ${FOREVER_AUTH_DIR}/LoginTicketStore.cpp
-        ${FOREVER_AUTH_DIR}/Srp2.cpp ${FOREVER_AUTH_DIR}/LocalLoginService.cpp ${FOREVER_AUTH_DIR}/ModernAuthRepository.cpp)
+        ${FOREVER_AUTH_DIR}/Srp2.cpp ${FOREVER_AUTH_DIR}/LocalLoginService.cpp ${FOREVER_AUTH_DIR}/ModernAuthRepository.cpp
+        ${FOREVER_NETWORK_DIR}/ModernCharacterPacket.cpp ${FOREVER_NETWORK_DIR}/ModernMovementPacket.cpp)
     target_compile_features(forever_mysql_repository_test PRIVATE cxx_std_20)
     target_include_directories(forever_mysql_repository_test PRIVATE ${FOREVER_AUTH_DIR} ${FOREVER_MYSQL_INCLUDE})
     target_compile_definitions(forever_mysql_repository_test PRIVATE BOOST_ALL_NO_LIB)

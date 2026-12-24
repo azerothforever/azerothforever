@@ -16,3 +16,7 @@ P4 的独立现代 roster 已按认证 WorldIdentity 查询；P5-A1 能独立编
 真实临时 AFModernTest_ MySQL (shared memory, --no-defaults --skip-networking)，仅 characters 合成库与 SELECT-only 账户，授权 scope/guid 命中，错 bnet/game/realm/region/guid、缺 location、错 owner、旧 build、无效 revision、负 map、非法位置拒绝；用户本机常规 C:\mysql\data 不访问。准备 SQL/DDL 只在临时库应用，测试账户不能写。两账户同 realm、跨 realm GUID 验证，真实传回明确 24-byte 候选初始化值仅作为独立测试向量，不开启正式登录。全协议回归与 SQL/C++ style。
 
 后续 P5-B2 另行设计位置/地图/角色状态授权及场景初始化（地图库存仅为局部证据），必须验证 world identity 和 selected GUID exact match、存在且可用的地形、碰撞和加载状态；不根据客户端位置直接写库。任何正式信任缺失仍保持拒绝。
+
+## P5-B1 实测
+
+Win64 Release 编译受影响 MySQL repository、World connection、bnetserver 成功；全协议 CTest 24/24（52.85 秒），隔离 MySQL 专项 33.22 秒，临时 shared-memory 服务正常停止。两次幂等迁移无初始行，4 条位置 fixture 精确验证 Bnet/game/realm/region/GUID，拒绝缺失、stale owner、跨账户、无效 GUID、错误 build，两个 realm 的相同 GUID 获得各自独立位置，正确角色的持续读取 revision 不变；负 map、旧 build、零 revision、NULL 由 DDL 拒绝。仅两个 SELECT 权限，24-byte candidate initialization 与此前独立向量一致。C++ 及新增 pending SQL scoped codestyle 均通过；未操作用户现有数据库、未进入正式 World handler。

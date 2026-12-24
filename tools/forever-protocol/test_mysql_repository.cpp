@@ -5,6 +5,7 @@
 #include "ModernAuthRepository.h"
 #include "ModernCharacterRosterRepository.h"
 #include "test_srp2_client.h"
+#include <array>
 #include <cstdlib>
 #include <iostream>
 #include <stdexcept>
@@ -76,6 +77,45 @@ void CheckCharacterRoster(ModernDbOptions options)
     }
     rows = roster.List(a);
     Check(rows && rows->size() == 3, "roster connection unusable after rejected rows");
+
+    auto makeGuid = [](std::uint8_t id)
+    {
+        Forever::World::ModernGuid guid{};
+        guid[0] = id;
+        guid.back() = 12;
+        return guid;
+    };
+    auto location = roster.ReadLocation(a, makeGuid(1));
+    Check(location && location->Identity == a && location->Guid == makeGuid(1) && location->Map == 1 &&
+        location->Revision == 7 && location->Position == Forever::World::WorldPosition{1.25f, -2.5f, 3.75f, 0.5f},
+        "scoped character saved position mismatch");
+    auto candidate = Forever::World::EncodeWorldInitialization({location->Map, location->Position, 17});
+    std::array<std::uint8_t, 24> expected{1, 0, 0, 0, 0, 0, 0xA0, 0x3F, 0, 0, 0x20, 0xC0,
+        0, 0, 0x70, 0x40, 0, 0, 0, 0x3F, 17, 0, 0, 0};
+    Check(candidate == expected, "saved location candidate wire mismatch");
+    Check(!roster.ReadLocation(a, makeGuid(2)) && !roster.ReadLocation(a, makeGuid(3)) &&
+        !roster.ReadLocation(a, makeGuid(4)) && !roster.ReadLocation(a, {}) &&
+        !roster.ReadLocation(a, makeGuid(99)), "missing, stale or foreign location accepted");
+    scope = a; scope.BnetAccount = 102;
+    Check(!roster.ReadLocation(scope, makeGuid(1)) && !roster.ReadLocation(scope, makeGuid(3)),
+        "foreign Bnet or stale location owner accepted");
+    scope = a; scope.GameAccount = 203;
+    Check(!roster.ReadLocation(scope, makeGuid(1)), "foreign game account accepted");
+    scope = a; ++scope.GameRegion;
+    Check(!roster.ReadLocation(scope, makeGuid(1)), "foreign region accepted");
+    scope = a; scope.Build = 71542;
+    Check(!roster.ReadLocation(scope, makeGuid(1)), "wrong build accepted");
+    scope = a; ++scope.RealmAddress;
+    auto otherRealm = roster.ReadLocation(scope, makeGuid(1));
+    Check(otherRealm && otherRealm->Identity == scope && otherRealm->Map == 3 && otherRealm->Revision == 11 &&
+        !roster.ReadLocation(scope, makeGuid(3)), "same GUID in independent realm was confused");
+    scope = a; scope.BnetAccount = 102; scope.GameAccount = 202;
+    auto otherOwner = roster.ReadLocation(scope, makeGuid(4));
+    Check(otherOwner && otherOwner->Identity == scope && otherOwner->Map == 2 && otherOwner->Revision == 9,
+        "independent owner's saved location mismatch");
+    auto repeated = roster.ReadLocation(a, makeGuid(1));
+    Check(repeated && repeated->Revision == 7, "location read mutated saved state");
+    std::cout << "Isolated position: exact owner/GUID, non-stale scope, location absence and 24-byte candidate passed\n";
 
     options.Database = Env("AF_AUTH_TEST_DATABASE");
     bool rejected = false;

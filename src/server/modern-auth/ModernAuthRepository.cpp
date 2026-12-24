@@ -7,6 +7,7 @@
 #include "../shared/Realms/ForeverClientBuild.h"
 #include "ModernCharacterRosterRepository.h"
 #include <array>
+#include <cmath>
 #include <mutex>
 #include <mysql.h>
 #include <openssl/crypto.h>
@@ -173,6 +174,20 @@ MYSQL_BIND Number(std::uint8_t& value)
     bind.is_unsigned = true;
     return bind;
 }
+MYSQL_BIND Number(std::int32_t& value)
+{
+    MYSQL_BIND bind{};
+    bind.buffer_type = MYSQL_TYPE_LONG;
+    bind.buffer = &value;
+    return bind;
+}
+MYSQL_BIND Number(float& value)
+{
+    MYSQL_BIND bind{};
+    bind.buffer_type = MYSQL_TYPE_FLOAT;
+    bind.buffer = &value;
+    return bind;
+}
 MYSQL_BIND Text(std::string_view text, unsigned long& length)
 {
     MYSQL_BIND bind{};
@@ -212,6 +227,13 @@ constexpr std::string_view RosterListSql =
     "SELECT guid,name,race,character_class,sex,level,slot_position FROM forever_character_roster "
     "WHERE bnet_account_id=? AND game_account_id=? AND realm_address=? AND game_region=? "
     "ORDER BY slot_position,guid LIMIT 65";
+
+constexpr std::string_view CharacterLocationSql =
+    "SELECT l.guid,l.client_build,l.map_id,l.position_x,l.position_y,l.position_z,l.orientation,l.revision "
+    "FROM forever_character_roster r JOIN forever_character_location l ON l.realm_address=r.realm_address "
+    "AND l.guid=r.guid AND l.bnet_account_id=r.bnet_account_id AND l.game_account_id=r.game_account_id "
+    "AND l.game_region=r.game_region WHERE r.bnet_account_id=? AND r.game_account_id=? "
+    "AND r.realm_address=? AND r.game_region=? AND r.guid=? AND l.client_build=? LIMIT 2";
 
 constexpr std::string_view TicketPrefix = "TC-";
 
@@ -646,6 +668,7 @@ void ModernCharacterRosterRepository::ValidateSchema()
     ThreadScope thread;
     std::lock_guard lock(_impl->Mutex);
     Statement probe(_impl->Db.get(), RosterListSql);
+    Statement locationProbe(_impl->Db.get(), CharacterLocationSql);
 }
 
 std::optional<std::vector<ModernCharacterSummary>> ModernCharacterRosterRepository::List(World::WorldIdentity identity)
@@ -685,5 +708,44 @@ std::optional<std::vector<ModernCharacterSummary>> ModernCharacterRosterReposito
         return {};
 
     return result;
+}
+
+std::optional<ModernCharacterLocation> ModernCharacterRosterRepository::ReadLocation(
+    World::WorldIdentity identity, World::ModernGuid guid)
+{
+    if (!World::ValidWorldIdentity(identity) || !guid.back())
+        return {};
+
+    ThreadScope thread;
+    std::lock_guard lock(_impl->Mutex);
+    Statement stmt(_impl->Db.get(), CharacterLocationSql);
+    unsigned long guidLength = 0;
+    std::array params{ Number(identity.BnetAccount), Number(identity.GameAccount), Number(identity.RealmAddress),
+        Number(identity.GameRegion), Binary(guid, guidLength), Number(identity.Build) };
+    stmt.Execute(params);
+
+    ModernCharacterLocation row{ identity, {}, -1, {}, 0 };
+    std::uint32_t build = 0;
+    unsigned long returnedGuidLength = 0;
+    std::array columns{ Binary(row.Guid, returnedGuidLength), Number(build), Number(row.Map),
+        Number(row.Position.X), Number(row.Position.Y), Number(row.Position.Z), Number(row.Position.Orientation),
+        Number(row.Revision) };
+    std::array<bool, 8> nulls{};
+    for (std::size_t i = 0; i < columns.size(); ++i)
+        columns[i].is_null = &nulls[i];
+
+    if (stmt.Result(columns) != 1 || !stmt.Next())
+        return {};
+
+    for (bool missing : nulls)
+        if (missing)
+            return {};
+
+    if (returnedGuidLength != row.Guid.size() || row.Guid != guid || build != identity.Build || row.Map < 0 ||
+        !row.Revision || !std::isfinite(row.Position.X) || !std::isfinite(row.Position.Y) ||
+        !std::isfinite(row.Position.Z) || !std::isfinite(row.Position.Orientation) || stmt.Next())
+        return {};
+
+    return row;
 }
 }

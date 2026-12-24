@@ -6,6 +6,7 @@
 #define AZEROTHFOREVER_MODERN_CHARACTER_ROSTER_REPOSITORY_H
 
 #include "../shared/Network/ModernCharacterPacket.h"
+#include "../shared/Network/ModernMovementPacket.h"
 #include "ModernAuthRepository.h"
 #include <cstdint>
 #include <memory>
@@ -26,6 +27,16 @@ struct ModernCharacterSummary
     std::uint32_t Position = 0;
 };
 
+// Saved location candidate only. It is not evidence of terrain availability or permission to enter the world.
+struct ModernCharacterLocation
+{
+    World::WorldIdentity Identity;
+    World::ModernGuid Guid;
+    std::int32_t Map;
+    World::WorldPosition Position;
+    std::uint64_t Revision;
+};
+
 // Separate read-only characters connection. Call on bounded work, never the socket IO strand.
 class ModernCharacterRosterRepository
 {
@@ -40,6 +51,8 @@ public:
     // nullopt means invalid or inconsistent data; an empty vector means a successful empty result.
     // Database errors throw and must be handled as unavailable, never mapped to an empty roster.
     std::optional<std::vector<ModernCharacterSummary>> List(World::WorldIdentity identity);
+    // Missing / invalid candidate is nullopt; database errors throw.
+    std::optional<ModernCharacterLocation> ReadLocation(World::WorldIdentity identity, World::ModernGuid guid);
 
 private:
     class Impl;
