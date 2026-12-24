@@ -356,3 +356,5 @@ Validate the authenticated account and response layout.
 - [x] P1-D1：两个多层图块真实开局点 MLQ2 精确覆盖为空（cell167/47），原 pilot 点为空，旧9点不同层回归仍通过；独立第三条 Map0(28,28) source-only height138.553 与旧 z121.67 差16.883，无 MAPS/MLQ2。CASC2/2 Python46/46，3/8 几何仍 unavailable，不丢弃其他液层或搬迁角色。
 
 - [x] P1-D2：两个多层图块真实碰撞预检 1(30,12) 542direct/434collision、635selected/181collision、4 wet groups/1父阻塞；1(39,33)574direct/425collision、129selected/108collision、24 dry groups、root110985 缺12但引用闭合、1父阻塞、共享 root107915 三 placements。另0(28,28)642direct/5roots/27groups inventory only。CASC2/2 Python49/49，无导出。
+
+- [x] P1-D3a：独立 MTR2 现代地形组合格式核心采集/严格序列化/读回/采样，合成保留256 cell/37120高度、完整洞位、32位area、MFBO、MLQ2全部液层，旧 MAPS 限制不变；普通/native Release、CASC2/2 Python49/49 style通过，待真实导出。

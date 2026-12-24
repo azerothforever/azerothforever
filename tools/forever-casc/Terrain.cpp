@@ -59,6 +59,20 @@ float F32(Bytes data, std::size_t offset)
     return value;
 }
 
+// Same four-triangle interpolation for source and modern terrain cells.
+float InterpolateTerrain(float row, float column, float h00, float h10, float h01, float h11, float center)
+{
+    if (row + column < 1)
+    {
+        if (row > column)
+            return h00 * (1 - row - column) + h10 * (row - column) + center * (2 * column);
+        return h00 * (1 - row - column) + h01 * (column - row) + center * (2 * row);
+    }
+    if (row > column)
+        return h11 * (row + column - 1) + h10 * (row - column) + center * (2 * (1 - row));
+    return h11 * (row + column - 1) + h01 * (column - row) + center * (2 * (1 - column));
+}
+
 struct Chunk
 {
     std::array<char, 4> Name;
@@ -322,9 +336,17 @@ WdtTile ReadWdtTile(Bytes data, std::uint32_t x, std::uint32_t y)
 }
 
 AdtTerrain ReadAdtTerrain(Bytes data, std::optional<TerrainSamplePoint> point,
-    std::span<LiquidFormatResolution const> resolutions, TerrainGrid* grid, std::vector<LiquidLayer>* layers)
+    std::span<LiquidFormatResolution const> resolutions, TerrainGrid* grid, std::vector<LiquidLayer>* layers,
+    ModernTerrainGrid* modern)
 {
-    Require(!layers || (!grid && layers->empty()), "liquid layers require an empty separate destination");
+    Require(!layers || (!grid && !modern && layers->empty()), "liquid layers require an empty separate destination");
+    if (modern)
+    {
+        Require(!grid && !layers && modern->Layers.empty() && modern->FlightBounds.empty(),
+            "modern terrain requires an empty separate destination");
+        Require(data.size() <= 128 * 1024 * 1024, "modern terrain source exceeds bound");
+        layers = &modern->Layers;
+    }
     constexpr std::size_t CellHeaderSize = 128;
     constexpr std::uint32_t CellsPerTile = 256;
     constexpr std::uint32_t SamplesPerCell = 145;
@@ -357,10 +379,11 @@ AdtTerrain ReadAdtTerrain(Bytes data, std::optional<TerrainSamplePoint> point,
             continue;
         }
 
-        if (chunk.Is("MFBO") && grid)
+        if (chunk.Is("MFBO") && (grid || modern))
         {
-            Require(grid->FlightBounds.empty() && chunk.Data.size() == 36, "invalid ADT MFBO flight bounds");
-            grid->FlightBounds.assign(chunk.Data.begin(), chunk.Data.end());
+            auto& flight = modern ? modern->FlightBounds : grid->FlightBounds;
+            Require(flight.empty() && chunk.Data.size() == 36, "invalid ADT MFBO flight bounds");
+            flight.assign(chunk.Data.begin(), chunk.Data.end());
         }
 
         if (!chunk.Is("MCNK"))
@@ -421,6 +444,16 @@ AdtTerrain ReadAdtTerrain(Bytes data, std::optional<TerrainSamplePoint> point,
             result.MaxHeight = std::max(result.MaxHeight, height);
         }
 
+        if (modern)
+        {
+            ModernTerrainCell& cell = modern->Cells[y * 16 + x];
+            cell.Area = U32(chunk.Data, 52);
+            cell.HighResolutionHoles = (U32(chunk.Data, 0) & 0x10000) != 0;
+            cell.HoleBits = cell.HighResolutionHoles ? U64(chunk.Data, 20) : U16(chunk.Data, 60);
+            for (std::size_t i = 0; i < cell.Heights.size(); ++i)
+                cell.Heights[i] = base + F32(heights, i * 4);
+        }
+
         if (grid)
         {
             std::uint32_t area = U32(chunk.Data, 52);
@@ -479,19 +512,7 @@ AdtTerrain ReadAdtTerrain(Bytes data, std::optional<TerrainSamplePoint> point,
             float h01 = heightAt(r * 17 + c + 1);
             float h11 = heightAt((r + 1) * 17 + c + 1);
             float center = heightAt(r * 17 + c + 9);
-            float height = 0;
-            // Interpolate the matching triangle of the four-corner / center terrain mesh.
-            if (row + column < 1)
-            {
-                if (row > column)
-                    height = h00 * (1 - row - column) + h10 * (row - column) + center * (2 * column);
-                else
-                    height = h00 * (1 - row - column) + h01 * (column - row) + center * (2 * row);
-            }
-            else if (row > column)
-                height = h11 * (row + column - 1) + h10 * (row - column) + center * (2 * (1 - row));
-            else
-                height = h11 * (row + column - 1) + h01 * (column - row) + center * (2 * (1 - column));
+            float height = InterpolateTerrain(row, column, h00, h10, h01, h11, center);
 
             bool hole = false;
             if (U32(chunk.Data, 0) & 0x10000)
@@ -695,6 +716,95 @@ std::vector<LiquidSquareSample> QueryLiquidLayers(std::span<LiquidLayer const> l
         result.push_back(sample);
     }
     return result;
+}
+
+std::vector<std::uint8_t> SerializeModernTerrain(ModernTerrainGrid const& grid,
+    std::uint32_t build, std::uint32_t map, std::uint16_t tileX, std::uint16_t tileY,
+    std::uint32_t wdt, std::uint32_t root)
+{
+    Require(grid.FlightBounds.empty() || grid.FlightBounds.size() == 36, "invalid modern terrain flight bounds");
+    auto liquid = SerializeLiquidLayers(grid.Layers, build, map, tileX, tileY, wdt, root);
+    constexpr std::size_t HeaderBytes = 40, CellBytes = 596, MaxBytes = 8 * 1024 * 1024;
+    std::size_t size = HeaderBytes + CellBytes * grid.Cells.size() + grid.FlightBounds.size() + liquid.size();
+    Require(size <= MaxBytes, "modern terrain container exceeds bound");
+    std::vector<std::uint8_t> out;
+    out.reserve(size);
+    FourCC(out, "MTR2");
+    Append32(out, 1);
+    Append32(out, build);
+    Append32(out, map);
+    Append16(out, tileX);
+    Append16(out, tileY);
+    Append32(out, wdt);
+    Append32(out, root);
+    Append32(out, static_cast<std::uint32_t>(grid.Cells.size()));
+    Append32(out, static_cast<std::uint32_t>(grid.FlightBounds.size()));
+    Append32(out, static_cast<std::uint32_t>(liquid.size()));
+    for (ModernTerrainCell const& cell : grid.Cells)
+    {
+        Require(cell.HighResolutionHoles || cell.HoleBits <= 0xFFFF, "invalid low-resolution hole bits");
+        Append32(out, cell.Area);
+        Append32(out, cell.HighResolutionHoles ? 1 : 0);
+        Append64(out, cell.HoleBits);
+        for (float height : cell.Heights)
+            AppendFloat(out, height);
+    }
+    out.insert(out.end(), grid.FlightBounds.begin(), grid.FlightBounds.end());
+    out.insert(out.end(), liquid.begin(), liquid.end());
+    Require(out.size() == size, "invalid modern terrain container size");
+    return out;
+}
+
+ModernTerrainGrid ReadModernTerrain(Bytes data, std::uint32_t build, std::uint32_t map,
+    std::uint16_t tileX, std::uint16_t tileY, std::uint32_t wdt, std::uint32_t root)
+{
+    constexpr std::size_t HeaderBytes = 40, CellBytes = 596, Cells = 256, MaxBytes = 8 * 1024 * 1024;
+    Require(data.size() >= HeaderBytes + CellBytes * Cells && data.size() <= MaxBytes,
+        "invalid modern terrain container size");
+    Require(U32(data, 0) == 0x3252544D && U32(data, 4) == 1 && build == 71619 &&
+        U32(data, 8) == build && U32(data, 12) == map && tileX < 64 && tileY < 64 &&
+        U16(data, 16) == tileX && U16(data, 18) == tileY && wdt && root &&
+        U32(data, 20) == wdt && U32(data, 24) == root && U32(data, 28) == Cells,
+        "invalid modern terrain identity");
+    std::size_t flightBytes = U32(data, 32), liquidBytes = U32(data, 36);
+    std::size_t pos = HeaderBytes + CellBytes * Cells;
+    Require((flightBytes == 0 || flightBytes == 36) && flightBytes <= data.size() - pos &&
+        liquidBytes == data.size() - pos - flightBytes, "invalid modern terrain payload lengths");
+
+    ModernTerrainGrid grid;
+    grid.Layers = ReadLiquidLayers(data.subspan(pos + flightBytes, liquidBytes), build, map, tileX, tileY, wdt, root);
+    grid.FlightBounds.assign(data.begin() + pos, data.begin() + pos + flightBytes);
+    pos = HeaderBytes;
+    for (ModernTerrainCell& cell : grid.Cells)
+    {
+        cell.Area = U32(data, pos);
+        std::uint32_t mode = U32(data, pos + 4);
+        cell.HoleBits = U64(data, pos + 8);
+        Require(mode <= 1 && (mode == 1 || cell.HoleBits <= 0xFFFF), "invalid modern terrain hole bits");
+        cell.HighResolutionHoles = mode == 1;
+        for (std::size_t i = 0; i < cell.Heights.size(); ++i)
+            cell.Heights[i] = F32(data, pos + 16 + i * 4);
+        pos += CellBytes;
+    }
+    return grid;
+}
+
+TerrainSample SampleModernTerrain(ModernTerrainGrid const& grid, TerrainSamplePoint point)
+{
+    Require(std::isfinite(point.Row) && std::isfinite(point.Column) && point.Row >= 0 &&
+        point.Row < 128 && point.Column >= 0 && point.Column < 128, "modern terrain sample outside tile");
+    auto y = static_cast<std::size_t>(point.Row) / 8, x = static_cast<std::size_t>(point.Column) / 8;
+    float row = point.Row - 8 * y, column = point.Column - 8 * x;
+    auto r = static_cast<std::size_t>(row), c = static_cast<std::size_t>(column);
+    row -= static_cast<float>(r);
+    column -= static_cast<float>(c);
+    ModernTerrainCell const& cell = grid.Cells[y * 16 + x];
+    auto const& h = cell.Heights;
+    float height = InterpolateTerrain(row, column, h[r * 17 + c], h[(r + 1) * 17 + c],
+        h[r * 17 + c + 1], h[(r + 1) * 17 + c + 1], h[r * 17 + c + 9]);
+    Require(std::isfinite(height), "nonfinite modern terrain sample");
+    auto bit = cell.HighResolutionHoles ? r * 8 + c : (r / 2) * 4 + c / 2;
+    return TerrainSample{ height, cell.Area, (cell.HoleBits & (std::uint64_t(1) << bit)) != 0 };
 }
 
 std::vector<std::uint8_t> SerializeLegacyMap(TerrainGrid const& grid, std::uint32_t build)

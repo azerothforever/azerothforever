@@ -238,6 +238,57 @@ int main()
         if (SerializeLiquidLayers(decoded, 71619, 1, 30, 12, 782779, 784305) != layerBytes)
             throw std::runtime_error("liquid sidecar byte roundtrip mismatch");
 
+        // The modern container must keep cell-local heights, native hole masks, full area IDs, and all liquid layers.
+        Bytes modernAdt = layeredAdt;
+        constexpr std::size_t FirstCell = 20, SecondCell = FirstCell + 724;
+        Put(modernAdt, FirstCell, 0x10000);
+        Put(modernAdt, FirstCell + 52, 70000);
+        modernAdt[FirstCell + 21] = 4; // high-resolution hole at row 1, column 2 only
+        Put(modernAdt, SecondCell + 60, 1); // low-resolution hole covers a 2x2 square
+        Bytes flight(36, 9);
+        Add(modernAdt, "MFBO", flight);
+        auto modernGrid = std::make_unique<ModernTerrainGrid>();
+        auto modernSource = ReadAdtTerrain(modernAdt, TerrainSamplePoint{1.25f, 2.25f},
+            layerFormats, nullptr, nullptr, modernGrid.get());
+        if (!modernSource.Sample || !modernSource.Sample->Hole || modernGrid->Cells[0].Area != 70000 ||
+            !modernGrid->Cells[0].HighResolutionHoles || modernGrid->Cells[0].HoleBits != 1024 ||
+            modernGrid->Cells[1].HighResolutionHoles || modernGrid->Cells[1].HoleBits != 1 || modernGrid->FlightBounds != flight)
+            throw std::runtime_error("modern source terrain collection differs");
+
+        auto modernBytes = SerializeModernTerrain(*modernGrid, 71619, 1, 30, 12, 782779, 784305);
+        if (modernBytes.size() != 40 + 596 * 256 + 36 + layerBytes.size() ||
+            std::string(modernBytes.begin(), modernBytes.begin() + 4) != "MTR2" ||
+            !std::equal(layerBytes.rbegin(), layerBytes.rend(), modernBytes.rbegin()))
+            throw std::runtime_error("modern terrain wire format or layer payload differs");
+        auto readModern = [](Bytes const& bytes)
+        {
+            return ReadModernTerrain(bytes, 71619, 1, 30, 12, 782779, 784305);
+        };
+        auto readBack = std::make_unique<ModernTerrainGrid>(readModern(modernBytes));
+        if (SerializeModernTerrain(*readBack, 71619, 1, 30, 12, 782779, 784305) != modernBytes)
+            throw std::runtime_error("modern terrain byte roundtrip differs");
+        for (TerrainSamplePoint point : { TerrainSamplePoint{0.25f, 0.25f}, TerrainSamplePoint{1.25f, 2.25f},
+            TerrainSamplePoint{1.25f, 3.25f}, TerrainSamplePoint{1.75f, 8.75f},
+            TerrainSamplePoint{0.75f, 8.25f}, TerrainSamplePoint{127.75f, 127.75f} })
+        {
+            auto source = ReadAdtTerrain(modernAdt, point, layerFormats).Sample;
+            auto candidate = SampleModernTerrain(*readBack, point);
+            if (!source || source->Height != candidate.Height || source->AreaId != candidate.AreaId ||
+                source->Hole != candidate.Hole)
+                throw std::runtime_error("modern terrain sample differs from source ADT");
+        }
+        Reject([&]() { SampleModernTerrain(*readBack, TerrainSamplePoint{128, 0}); });
+        Reject([&]() { SampleModernTerrain(*readBack, TerrainSamplePoint{0, std::numeric_limits<float>::quiet_NaN()}); });
+        Reject([&]() { ReadModernTerrain(modernBytes, 71619, 1, 30, 13, 782779, 784305); });
+        Reject([&]() { auto bad = modernBytes; bad.pop_back(); readModern(bad); });
+        Reject([&]() { auto bad = modernBytes; bad.push_back(0); readModern(bad); });
+        Reject([&]() { auto bad = modernBytes; Put(bad, 44, 2); readModern(bad); });
+        Reject([&]() { auto bad = modernBytes; Put(bad, 40 + 596 + 12, 1); readModern(bad); });
+        Reject([&]() { auto bad = modernBytes; Put(bad, 56, 0x7FC00000); readModern(bad); });
+        Reject([&]() { auto bad = modernBytes; Put(bad, 40 + 596 * 256 + 36 + 24, 1); readModern(bad); });
+        Reject([&]() { auto oldGrid = std::make_unique<TerrainGrid>();
+            ReadAdtTerrain(modernAdt, std::nullopt, layerFormats, oldGrid.get()); });
+
         auto samples = QueryLiquidLayers(decoded, 0, 0.25, 0.75);
         if (samples.size() != 2 || samples[0].Index != 0 || samples[1].Type != 2 ||
             samples[0].CandidateHeight != 6.75 || samples[1].CandidateHeight != 7.75 ||

@@ -15,3 +15,7 @@ P1-D1/D2 确认 Map1(30,12) 和 Map1(39,33) 真实源数据包含多层 MH2O；�
 ## 验收与后续
 
 格式保留 37,120 个有限 float32 地形高度、256 个完整 area/hole cell、原 MFBO 和所有液层/洞位信息；负例失败不写输出。普通和 native CASC Release 回归、C++/Python 测试、style；仅提交代码与文档，记录真实大小/hash/候选点证据。生产世界地图和寻路接入需单独验证；没有真实客户端认证或玩法成功声明。
+
+## D3a 实施与合成验证
+
+实现独立 ModernTerrainGrid/Cell 源采集、MTR2 v1 serializer/reader、与原 ADT 共享四三角形插值采样；对 256×145 真实顺序高度、32 位 area、两种洞位、MFBO、完整 MLQ2 payload 做结构和身份检查。合成 ADT 使用高分辨率单格洞、低分辨率 2×2 洞、70000 area、36 bytes MFBO 和原多层液体，精确 roundtrip 与源候选点比较通过；错误 identity/版本、洞位、NaN、截断、尾部、内嵌液层身份及旧 MAPS 拒绝均验证。普通 CASC Release、native G3D Release 编译成功，CASC C++ 2/2，既有 Python49/49，C++ style 全通过。尚未真实图块导出；下一 D3b 增加固定身份 CLI 与真实源独立验证。

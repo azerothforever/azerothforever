@@ -97,6 +97,21 @@ struct TerrainGrid
     bool HasHoles = false;
 };
 
+struct ModernTerrainCell
+{
+    std::uint32_t Area{};
+    bool HighResolutionHoles{};
+    std::uint64_t HoleBits{};
+    std::array<float, 145> Heights{};
+};
+
+struct ModernTerrainGrid
+{
+    std::array<ModernTerrainCell, 256> Cells{};
+    std::vector<std::uint8_t> FlightBounds;
+    std::vector<LiquidLayer> Layers;
+};
+
 struct AdtTerrain
 {
     std::uint32_t Version;
@@ -133,7 +148,17 @@ WdtTile ReadWdtTile(std::span<std::uint8_t const> data, std::uint32_t x, std::ui
 AdtTerrain ReadAdtTerrain(std::span<std::uint8_t const> data,
     std::optional<TerrainSamplePoint> point = std::nullopt,
     std::span<LiquidFormatResolution const> resolutions = {}, TerrainGrid* grid = nullptr,
-    std::vector<LiquidLayer>* layers = nullptr);
+    std::vector<LiquidLayer>* layers = nullptr, ModernTerrainGrid* modern = nullptr);
+
+std::vector<std::uint8_t> SerializeModernTerrain(ModernTerrainGrid const& grid,
+    std::uint32_t build, std::uint32_t map, std::uint16_t tileX, std::uint16_t tileY,
+    std::uint32_t wdt, std::uint32_t root);
+
+ModernTerrainGrid ReadModernTerrain(std::span<std::uint8_t const> data,
+    std::uint32_t build, std::uint32_t map, std::uint16_t tileX, std::uint16_t tileY,
+    std::uint32_t wdt, std::uint32_t root);
+
+TerrainSample SampleModernTerrain(ModernTerrainGrid const& grid, TerrainSamplePoint point);
 
 std::vector<std::uint8_t> SerializeLiquidLayers(std::span<LiquidLayer const> layers,
     std::uint32_t build, std::uint32_t map, std::uint16_t tileX, std::uint16_t tileY,
