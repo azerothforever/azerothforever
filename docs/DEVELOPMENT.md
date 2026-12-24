@@ -336,3 +336,5 @@ Validate the authenticated account and response layout.
 - [x] P5-B2：精确身份/角色候选位置与 ADT/native MAPS 双重核验；8 个真实候选点 5 个几何匹配、3 个证据不足（1 个源高度差大），全协议 25/25、CASC Python 28/28；不等同游戏入场授权。
 
 - [x] P5-B3：真实 pilot 精确开局点 native MAPS/VMAP/MMAP 核验，地表83.530838、静态射线无命中、竖直 LoS clear、ground nearest 距0.247612；其余7点无完整证据，CASC 2/2、Python30/30、候选专项1/1，未授予进入世界权限。
+
+- [x] P1-C1：三张实际开局图块对象/根头有界清单通过，15 roots base group 引用完整；Map1(32,37) 330 M2、5 roots/7 groups/205 defs 优先，Map0(31,43) 742 M2、2 roots/19 groups/506 defs；C++ 2/2、Python33/33，未生成新 VMAP。

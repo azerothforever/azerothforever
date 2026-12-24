@@ -346,6 +346,35 @@ int main()
             throw std::runtime_error("M2 placement deduplication failed");
 
         Reject([&]() { auto conflicting = repeated; conflicting[2].Scale += 1; DeduplicateM2Placements(conflicting); });
+        std::array objectSources{refs, refs};
+        auto objectInventory = BuildObjectTileInventory(objectSources);
+        if (objectInventory.M2Source != 2 || objectInventory.WmoSource != 2 ||
+            objectInventory.M2 != refs.M2Placements || objectInventory.Wmo != refs.WmoPlacements)
+            throw std::runtime_error("tile object duplicate accounting mismatch");
+
+        Reject([&]() { auto bad = objectSources; bad[1].WmoPlacements[0].DoodadSet++;
+            BuildObjectTileInventory(bad); });
+        Reject([&]() { auto bad = objectSources; bad[1].M2Placements[0].Scale++;
+            BuildObjectTileInventory(bad); });
+        Reject([&]() { auto bad = refs; bad.WmoPlacements[0].UniqueId = bad.M2Placements[0].UniqueId;
+            BuildObjectTileInventory(std::span(&bad, 1)); });
+        Reject([&]() { auto bad = refs; bad.WmoPlacements[0].UniqueId = 0;
+            BuildObjectTileInventory(std::span(&bad, 1)); });
+        Reject([&]() { auto bad = refs; bad.WmoPlacements[0].Scale = 0;
+            BuildObjectTileInventory(std::span(&bad, 1)); });
+        Reject([&]() { auto bad = refs; bad.WmoPlacements[0].Lower[0] = 1;
+            bad.WmoPlacements[0].Upper[0] = 0; BuildObjectTileInventory(std::span(&bad, 1)); });
+        Reject([&]() { auto bad = refs; bad.M2Placements[0].Position[0] = std::numeric_limits<float>::quiet_NaN();
+            BuildObjectTileInventory(std::span(&bad, 1)); });
+        Reject([&]() { auto bad = refs; bad.LegacyNameCount++; BuildObjectTileInventory(std::span(&bad, 1)); });
+        Reject([&]() { auto bad = refs; bad.M2Placements.resize(MaxTilePlacements + 1, instance);
+            bad.DoodadCount = static_cast<std::uint32_t>(bad.M2Placements.size());
+            BuildObjectTileInventory(std::span(&bad, 1)); });
+        Reject([&]() { ObjectReferences bad; for (std::uint32_t i = 1; i <= MaxTileModels + 1; ++i)
+            { auto p = instance; p.FileDataId = p.UniqueId = i; bad.M2Placements.push_back(p); }
+            bad.DoodadCount = static_cast<std::uint32_t>(bad.M2Placements.size());
+            BuildObjectTileInventory(std::span(&bad, 1)); });
+        Reject([&]() { ReadObjectReferences(obj, 1); });
         Reject([&]() { Bytes bad = obj; bad.pop_back(); ReadObjectReferences(bad); });
         Bytes model(282);
         model[0] = 'M';

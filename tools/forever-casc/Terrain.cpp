@@ -799,7 +799,7 @@ std::uint32_t WmoVersion(Bytes data, std::size_t& offset)
 }
 }
 
-ObjectReferences ReadObjectReferences(Bytes data)
+ObjectReferences ReadObjectReferences(Bytes data, std::size_t maxPlacements)
 {
     std::size_t pos = 0;
     Version(data, pos);
@@ -813,6 +813,9 @@ ObjectReferences ReadObjectReferences(Bytes data)
 
         std::size_t stride = m2 ? 36 : 64;
         Require(chunk.Data.size() % stride == 0, "invalid model placement record length");
+        std::size_t existing = std::size_t(references.DoodadCount) + references.WmoCount;
+        Require(existing <= maxPlacements && chunk.Data.size() / stride <= maxPlacements - existing,
+            "object placement count exceeds bound");
         for (std::size_t offset = 0; offset < chunk.Data.size(); offset += stride)
         {
             for (std::size_t coordinate = 8; coordinate < 32; coordinate += 4)
@@ -1357,6 +1360,59 @@ std::vector<M2Placement> DeduplicateM2Placements(std::span<M2Placement const> pl
     for (auto const& entry : unique)
         result.push_back(entry.second);
 
+    return result;
+}
+
+ObjectTileInventory BuildObjectTileInventory(std::span<ObjectReferences const> sources)
+{
+    Require(!sources.empty() && sources.size() <= 2, "expected one or two object ADT sources");
+    ObjectTileInventory result;
+    std::vector<M2Placement> m2;
+    std::map<std::uint32_t, WmoPlacement> wmo;
+    auto finite = [](auto const& vec)
+    {
+        return std::all_of(vec.begin(), vec.end(), [](float value) { return std::isfinite(value); });
+    };
+    for (ObjectReferences const& source : sources)
+    {
+        Require(!source.LegacyNameCount && source.M2Placements.size() == source.DoodadCount &&
+            source.WmoPlacements.size() == source.WmoCount, "unsupported or incomplete object references");
+        std::size_t existing = result.M2Source + result.WmoSource;
+        Require(existing <= MaxTilePlacements && source.DoodadCount <= MaxTilePlacements - existing &&
+            source.WmoCount <= MaxTilePlacements - existing - source.DoodadCount, "tile placement count exceeds bound");
+        result.M2Source += source.DoodadCount;
+        result.WmoSource += source.WmoCount;
+        for (auto const& placement : source.M2Placements)
+        {
+            Require(finite(placement.Position) && finite(placement.Rotation), "invalid M2 transform");
+            m2.push_back(placement);
+        }
+        for (auto const& placement : source.WmoPlacements)
+        {
+            Require(placement.FileDataId && placement.UniqueId && (placement.Flags & 8) &&
+                (!(placement.Flags & 4) || placement.Scale) && finite(placement.Position) &&
+                finite(placement.Rotation) && finite(placement.Lower) && finite(placement.Upper),
+                "invalid WMO source placement");
+            for (unsigned i = 0; i < 3; ++i)
+                Require(placement.Lower[i] <= placement.Upper[i], "invalid WMO placement bounds");
+
+            auto [entry, inserted] = wmo.emplace(placement.UniqueId, placement);
+            Require(inserted || entry->second == placement, "conflicting WMO UniqueId");
+        }
+    }
+    result.M2 = DeduplicateM2Placements(m2);
+    std::set<std::uint32_t> m2Ids, wmoIds;
+    for (auto const& placement : result.M2)
+    {
+        Require(!wmo.contains(placement.UniqueId), "M2/WMO UniqueId conflict");
+        m2Ids.insert(placement.FileDataId);
+    }
+    for (auto const& [id, placement] : wmo)
+    {
+        result.Wmo.push_back(placement);
+        wmoIds.insert(placement.FileDataId);
+    }
+    Require(m2Ids.size() + wmoIds.size() <= MaxTileModels, "tile model count exceeds bound");
     return result;
 }
 

@@ -14,3 +14,15 @@ P5-B3 只有 Map0(32,48) 已完整核验 VMAP/MMAP；P1-B3 另外两张开局图
 ## 验收
 
 C++ CASC 回归及 Python 独立检查通过，三张实际 tile source 身份和数量一致、无 WMO missing 被掩盖，报告优先选择及 blockers；不宣称任何新图块已具有 VMAP/MMAP，生产世界不变。
+
+## P1-C1 实测
+
+CASC C++ 回归 2/2（0.28 秒），Python 33/33，C++ codestyle 全通过。三张实际对象图块只读重新核对，全部 Obj0/Obj1 对应 WDT manifest、无 legacy 名称、无跨类型 ID 冲突、重复数为零；15 个 WMO root 的 base group 引用全部完整，仍未遍历子组或导出。
+
+| map(tileX,tileY) | M2 placements / models | WMO parents / roots | base groups | root embedded defs | 未支持父 placement flags |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0(32,48) | 785 / 76 | 8 / 8 | 327 | 7133 | 0 |
+| 0(31,43) | 742 / 122 | 2 / 2 | 19 | 506 | 0 |
+| 1(32,37) | 330 / 96 | 5 / 5 | 7 | 205 | 0 |
+
+两张缺完整 VMAP/MMAP 的图块均有 WMO，不能当 M2-only 输出。按实际 group、embedded defs、M2 模型数而非只看 root 数量，优先 Map1(32,37)：5 roots 113164/113167/113169/113172/113174，共 7 group、205 root embedded defs；现有完整局部 MAPS。Map0(31,43) 之后处理 110345/113862（19 groups）。此阶段没有生成任何原始资产/模型，后续先做精确 WMO parent/组与实际嵌入选择预检，再有界输出。

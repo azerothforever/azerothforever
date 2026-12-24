@@ -275,6 +275,68 @@ void ExportSingleWmo(HANDLE storage, WdtTile const& tile, std::filesystem::path 
         << " omitted=" << placements.size() - instances << " complete_vmap=false\n";
 }
 
+void InventoryObjectTile(HANDLE storage, WdtTile const& tile)
+{
+    if (!tile.Obj0Adt || !tile.Obj1Adt || tile.Obj0Adt == tile.Obj1Adt)
+        throw std::runtime_error("missing or duplicate object ADT identity");
+
+    auto first = ReadObjectReferences(ReadTerrainFile(storage, tile.Obj0Adt), MaxTilePlacements);
+    std::size_t firstCount = std::size_t(first.DoodadCount) + first.WmoCount;
+    std::array sources{ std::move(first), ReadObjectReferences(ReadTerrainFile(storage, tile.Obj1Adt),
+        MaxTilePlacements - firstCount) };
+    auto inventory = BuildObjectTileInventory(sources);
+    std::set<std::uint32_t> m2Models;
+    std::map<std::uint32_t, std::size_t> wmoRoots;
+    std::size_t unsupported = 0, scaled = 0;
+    for (auto const& placement : inventory.M2)
+        m2Models.insert(placement.FileDataId);
+
+    for (auto const& placement : inventory.Wmo)
+    {
+        ++wmoRoots[placement.FileDataId];
+        unsupported += (placement.Flags & ~0xC) != 0;
+        scaled += (placement.Flags & 4) != 0 && placement.Scale != 1024;
+    }
+
+    bool complete = true;
+    std::uint64_t groups = 0, definitions = 0;
+    std::size_t readRoots = 0;
+    for (auto const& [id, count] : wmoRoots)
+    {
+        try
+        {
+            auto root = ReadWmoRoot(ReadTerrainFile(storage, id));
+            std::set<std::uint32_t> unique(root.GroupIds.begin(), root.GroupIds.end());
+            bool refsComplete = unique.size() == root.Groups && root.GroupIds.size() == root.Groups;
+            complete &= refsComplete;
+            ++readRoots;
+            groups += root.Groups;
+            definitions += root.DoodadDefinitions;
+            std::cout << "object_inventory_root=" << id << " instances=" << count
+                << " groups=" << root.Groups << " group_refs=" << root.GroupIds.size()
+                << " unique_refs=" << unique.size() << " lod_slots=" << root.LodGroupSlots
+                << " num_lod=" << root.NumLod << " embedded_defs=" << root.DoodadDefinitions
+                << " doodad_sets=" << root.DoodadSets << " root_flags=" << root.Flags
+                << " mods=" << root.HasDoodadSets << " modd=" << root.HasDoodadDefinitions
+                << " modi=" << root.HasDoodadFileIds << " refs_complete=" << refsComplete << '\n';
+        }
+        catch (std::runtime_error const& ex)
+        {
+            complete = false;
+            std::cout << "object_inventory_root_error=" << id << " instances=" << count << " reason=" << ex.what() << '\n';
+        }
+    }
+    std::cout << "object_inventory_complete=" << complete << " obj0=" << tile.Obj0Adt << " obj1=" << tile.Obj1Adt
+        << " m2_source=" << inventory.M2Source << " m2_unique=" << inventory.M2.size()
+        << " m2_duplicates=" << inventory.M2Source - inventory.M2.size() << " m2_models=" << m2Models.size()
+        << " wmo_source=" << inventory.WmoSource << " wmo_unique=" << inventory.Wmo.size()
+        << " wmo_duplicates=" << inventory.WmoSource - inventory.Wmo.size() << " wmo_roots=" << wmoRoots.size()
+        << " readable_roots=" << readRoots << " groups=" << groups << " embedded_defs=" << definitions
+        << " unsupported_placement_flags=" << unsupported << " nonunit_scaled=" << scaled << " complete_vmap=false\n";
+    if (!complete)
+        throw std::runtime_error("incomplete object root inventory");
+}
+
 void InventoryWmoTile(HANDLE storage, WdtTile const& tile)
 {
     std::set<std::uint32_t> roots;
@@ -939,12 +1001,13 @@ int main(int argc, char** argv)
     }
 
     bool collisionProbe = argc == 9 && std::string_view(argv[8]) == "--collision-probe";
+    bool objectInventory = argc == 9 && std::string_view(argv[8]) == "--object-inventory";
     bool wmoInventory = argc == 9 && std::string_view(argv[8]) == "--wmo-inventory";
     bool doodadInventory = argc == 9 && std::string_view(argv[8]) == "--wmo-doodad-inventory";
     bool complexInventory = argc == 9 && std::string_view(argv[8]) == "--wmo-complex-inventory";
-    if (argc == 9 && !collisionProbe && !wmoInventory && !doodadInventory && !complexInventory)
+    if (argc == 9 && !collisionProbe && !objectInventory && !wmoInventory && !doodadInventory && !complexInventory)
     {
-        std::cerr << "Expected --collision-probe, --wmo-inventory or --wmo-doodad-inventory after coordinates.\n";
+        std::cerr << "Expected --collision-probe, --object-inventory, --wmo-inventory or --wmo-doodad-inventory after coordinates.\n";
         return 2;
     }
 
@@ -1283,6 +1346,8 @@ int main(int argc, char** argv)
                 ProbeCollision(storage.get(), tile, modelOutput, placementOutput, selectedMap, tileX, tileY);
             if (!tileOutput.empty())
                 ExportM2Tile(storage.get(), tile, tileOutput, selectedMap, tileX, tileY);
+            if (objectInventory)
+                InventoryObjectTile(storage.get(), tile);
             if (wmoInventory)
                 InventoryWmoTile(storage.get(), tile);
             if (doodadInventory)

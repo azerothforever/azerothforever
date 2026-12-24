@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -179,6 +180,8 @@ struct WmoPlacement
     std::uint16_t DoodadSet;
     std::uint16_t NameSet;
     std::uint16_t Scale;
+
+    bool operator==(WmoPlacement const&) const = default;
 };
 
 struct ObjectReferences
@@ -191,6 +194,19 @@ struct ObjectReferences
     std::vector<std::uint32_t> WmoIds;
     std::vector<WmoPlacement> WmoPlacements;
 };
+
+inline constexpr std::size_t MaxTilePlacements = 16384;
+inline constexpr std::size_t MaxTileModels = 4096;
+
+struct ObjectTileInventory
+{
+    std::size_t M2Source = 0;
+    std::size_t WmoSource = 0;
+    std::vector<M2Placement> M2;
+    std::vector<WmoPlacement> Wmo;
+};
+
+ObjectTileInventory BuildObjectTileInventory(std::span<ObjectReferences const> sources);
 
 struct CollisionGeometry
 {
@@ -254,7 +270,8 @@ struct WmoGroupInventory
     bool HasWideMaterials = false;
 };
 
-ObjectReferences ReadObjectReferences(std::span<std::uint8_t const> data);
+ObjectReferences ReadObjectReferences(std::span<std::uint8_t const> data,
+    std::size_t maxPlacements = std::numeric_limits<std::size_t>::max());
 CollisionGeometry ReadM2Collision(std::span<std::uint8_t const> data);
 WmoRootReference ReadWmoRoot(std::span<std::uint8_t const> data);
 CollisionGeometry ReadWmoGroup(std::span<std::uint8_t const> data, WmoGroupInventory* inventory = nullptr);
