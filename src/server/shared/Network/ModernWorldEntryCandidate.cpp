@@ -57,9 +57,7 @@ WorldEntryAssessment AssessWorldEntryLocalGeometry(WorldIdentity const& identity
         return terrain;
 
     auto const& e = *evidence;
-    if (e.Location.Identity != location.Identity || e.Location.Guid != location.Guid ||
-        e.Location.Map != location.Map || e.Location.Position != location.Position ||
-        e.Location.Revision != location.Revision || !e.VerticalLos)
+    if (e.Location != location || !e.VerticalLos)
         return Result::EvidenceMismatch;
 
     auto const& p = location.Position;

@@ -20,6 +20,7 @@ struct ModernCharacterLocation
     std::int32_t Map;
     WorldPosition Position;
     std::uint64_t Revision;
+    bool operator==(ModernCharacterLocation const&) const = default;
 };
 
 struct TerrainPointEvidence

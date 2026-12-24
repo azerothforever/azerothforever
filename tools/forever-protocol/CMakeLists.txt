@@ -46,6 +46,13 @@ target_compile_features(forever_world_entry_test PRIVATE cxx_std_20)
 target_include_directories(forever_world_entry_test PRIVATE ${FOREVER_NETWORK_DIR})
 add_test(NAME modern_world_entry_candidate COMMAND forever_world_entry_test)
 
+add_executable(forever_world_state_test test_world_candidate_state.cpp
+    ${FOREVER_NETWORK_DIR}/ModernWorldCandidateState.cpp ${FOREVER_NETWORK_DIR}/ModernWorldEntryCandidate.cpp
+    ${FOREVER_NETWORK_DIR}/ModernMovementPacket.cpp ${FOREVER_NETWORK_DIR}/ModernCharacterPacket.cpp)
+target_compile_features(forever_world_state_test PRIVATE cxx_std_20)
+target_include_directories(forever_world_state_test PRIVATE ${FOREVER_NETWORK_DIR})
+add_test(NAME modern_world_candidate_state COMMAND forever_world_state_test)
+
 option(FOREVER_WORLD_CIPHER_TESTS "Build modern World AES-GCM record tests" OFF)
 if (FOREVER_WORLD_CIPHER_TESTS)
     find_package(OpenSSL REQUIRED)
