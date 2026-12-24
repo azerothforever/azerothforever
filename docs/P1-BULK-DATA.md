@@ -38,3 +38,9 @@
 ## B2a 确定性小批计划（尚不导出）
 
 `plan_map_batch.py` 独立校验整个 TSV，再按 map/y/x 排序挑选有 root 引用的图块；已完成的经过验证 ledger key 可过滤（CLI 当前不把未验证已有输出当作完成）。默认8、最多32 tiles，1–64 MiB 显式预算，预留至少1 GiB，按每 tile 1 MiB 临时 MAPS-only 上限计划；后续实际转换必须测量并强制预算。Python 2/2 测试验证选择、去重过滤、错误预算和空间不足。实际 local 71619 manifest 在可用约5.60GB时按4 tiles/4MiB计划 Map0 (35–38,20)，root IDs 778497、778692、778882、779067；尚未提取，未来逐 tile verify/atomic artifact/ledger 后才称已完成。
+
+## B2b 单 tile 转换、恢复与 native 校验（实施前设计）
+
+- 仅支持 71619 MAPS，目标取 manifest 中唯一 map/x/y + WDT/root reference；运行前重新验证 inventory SHA256，实际探针输出的 map/tile/root/WDT 与选中条目不符则拒绝。选择 tile 内部固定采样点，独立 Python 结构解析（包含高度、区域、洞）、原始 ADT 插值及原生 GridTerrainData 三方比对；洞返回 INVALID_HEIGHT，不能伪装为有地形。原生工具增加独立 --map-only，不宣称同时验证 VMAP/MMAP。
+- 无液体 tile 只在 256 个 MCNK 完整、无 legacy liquid 且无未解析 MH2O layer 时序列化无液体 section。未知液体、多个 layer、无法无损表示的洞/共享高度仍失败，不以空值补齐。
+- 批次输出限制在项目 build-forever-casc/verification 直接子目录，单次最多 32 tile/64 MiB、每 tile 暂存上限 1 MiB、实际每步检查剩余磁盘 1 GiB 安全线。固定临时文件名便于识别中断，最终文件不覆盖；每条成功记录包含 manifest SHA256、build、map/x/y、WDT/root、采样、长度、SHA256，成功前原子发布，恢复时重新校验文件及证据；失败显式记录，不把未验证文件纳入完成集合。若中断留下未登记文件需人工确认或选择新目录，不覆盖或猜测完成。单进程独占输出目录，禁止并行修改 ledger。记录仅本地 ignored，绝不提交导出文件。
