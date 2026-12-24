@@ -288,4 +288,5 @@ Validate the authenticated account and response layout.
 - [x] P2-B2B1：目标 71619 的 uint32 身份 gate，拒绝旧/截断/错误程序平台地区；未接入真实 Logon。
 - [ ] P2-B2B2：维护中的 protobuf、Connect/RPC schema、实际 modern 服务入口。
 - [x] P2-C1：现代 SRP2 v2/SHA256 原生密码证明、独立向量、随机性及无效证明/重放拒绝；4/4 回归通过。
+- [x] P2-C2A：本地短期票据随机发行、digest 存储、账号绑定、过期/撤销/并发单次消费，5/5 回归通过。
 - [ ] P2-C～E：现代账号、Realm、会话与实际客户端认证。
