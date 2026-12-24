@@ -101,8 +101,16 @@ void InspectMh2o(Bytes data, AdtTerrain& terrain, std::span<LiquidFormatResoluti
         if (!count)
             continue;
 
-        Require(instances >= HeaderBytes && instances <= data.size() &&
-            count <= (data.size() - instances) / LayerBytes, "MH2O instances outside chunk");
+        Require(count <= 64 && instances >= HeaderBytes && instances <= data.size() &&
+            count <= (data.size() - instances) / LayerBytes, "MH2O layer count or instances outside bound");
+        terrain.MaxLiquidLayersPerCell = std::max(terrain.MaxLiquidLayersPerCell, count);
+        if (count > 1)
+            ++terrain.MultiLiquidCells;
+
+        std::uint64_t occupied = 0, overlaps = 0;
+        std::uint32_t wetLayers = 0;
+        std::optional<std::uint16_t> wetType;
+        bool multipleWetTypes = false;
         if (attributes)
             Require(attributes >= HeaderBytes && attributes <= data.size() &&
                 data.size() - attributes >= 16, "MH2O attributes outside chunk");
@@ -136,6 +144,25 @@ void InspectMh2o(Bytes data, AdtTerrain& terrain, std::span<LiquidFormatResoluti
             if (vertex)
                 Require(vertex >= HeaderBytes && vertex < data.size(), "MH2O vertex data outside chunk");
 
+            std::uint64_t coverage = 0;
+            for (unsigned bit = 0; bit < width * height; ++bit)
+            {
+                if (bitmap && !(data[bitmap + bit / 8] & (1U << (bit % 8))))
+                    continue;
+
+                unsigned square = (y + bit / width) * 8 + x + bit % width;
+                coverage |= std::uint64_t(1) << square;
+            }
+            if (coverage)
+            {
+                ++wetLayers;
+                if (wetType && *wetType != type)
+                    multipleWetTypes = true;
+
+                wetType = type;
+                overlaps |= occupied & coverage;
+                occupied |= coverage;
+            }
             terrain.MinLiquidLevel = std::min(terrain.MinLiquidLevel, minimum);
             terrain.MaxLiquidLevel = std::max(terrain.MaxLiquidLevel, maximum);
             if (std::find(terrain.LiquidTypes.begin(), terrain.LiquidTypes.end(), type) == terrain.LiquidTypes.end())
@@ -190,6 +217,12 @@ void InspectMh2o(Bytes data, AdtTerrain& terrain, std::span<LiquidFormatResoluti
                 }
             }
         }
+        if (wetLayers > 1)
+            ++terrain.MultiWetLayerCells;
+
+        terrain.OverlappingLiquidSquares += static_cast<std::uint32_t>(std::popcount(overlaps));
+        if (multipleWetTypes)
+            ++terrain.MultipleWetTypesCells;
     }
     if (!terrain.LiquidLayers)
         terrain.MinLiquidLevel = terrain.MaxLiquidLevel = 0;

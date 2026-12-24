@@ -165,6 +165,39 @@ int main()
             wet.LiquidFormats != std::vector<std::uint16_t>{0} || wet.MinLiquidLevel != 5 || wet.MaxLiquidLevel != 5)
             throw std::runtime_error("incorrect MH2O fixture");
 
+        Bytes layered(3072 + 3 * 24 + 3);
+        Put(layered, 0, 3072);
+        Put(layered, 4, 3);
+        for (std::size_t i = 0; i < 3; ++i)
+        {
+            auto offset = 3072 + i * 24;
+            Put(layered, offset, i == 2 ? 2 : 1);
+            Put(layered, offset + 4, std::bit_cast<std::uint32_t>(5.0f));
+            Put(layered, offset + 8, std::bit_cast<std::uint32_t>(5.0f));
+            Put(layered, offset + 12, 0x01010000 | static_cast<std::uint32_t>(i));
+            Put(layered, offset + 16, static_cast<std::uint32_t>(3072 + 72 + i));
+            layered[3072 + 72 + i] = i < 2 ? 1 : 0; // third layer metadata exists but has no wet square
+        }
+        auto inspectLayers = [&](Bytes const& data)
+        {
+            Bytes contained = adt;
+            Add(contained, "MH2O", data);
+            return ReadAdtTerrain(contained);
+        };
+        auto topology = inspectLayers(layered);
+        if (topology.MaxLiquidLayersPerCell != 3 || topology.MultiLiquidCells != 1 ||
+            topology.MultiWetLayerCells != 1 || topology.OverlappingLiquidSquares || topology.MultipleWetTypesCells)
+            throw std::runtime_error("disjoint layer topology mismatch");
+        Put(layered, 3072 + 24 + 12, 0x01010000);
+        topology = inspectLayers(layered);
+        if (topology.OverlappingLiquidSquares != 1 || topology.MultipleWetTypesCells)
+            throw std::runtime_error("overlapping same-type layer topology mismatch");
+        Put(layered, 3072 + 24, 2);
+        topology = inspectLayers(layered);
+        if (topology.OverlappingLiquidSquares != 1 || topology.MultipleWetTypesCells != 1)
+            throw std::runtime_error("overlapping differing-type layer topology mismatch");
+        Reject([&]() { auto bad = layered; Put(bad, 4, 65); inspectLayers(bad); });
+
         mh2o.resize(3097 + 20);
         Put(mh2o, 3092, 3097);
         for (std::size_t i = 0; i < 4; ++i)

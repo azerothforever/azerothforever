@@ -96,6 +96,11 @@ struct AdtTerrain
     std::uint32_t LegacyLiquidCells = 0;
     std::uint32_t LiquidCells = 0;
     std::uint32_t LiquidLayers = 0;
+    std::uint32_t MaxLiquidLayersPerCell = 0;
+    std::uint32_t MultiLiquidCells = 0;
+    std::uint32_t MultiWetLayerCells = 0;
+    std::uint32_t OverlappingLiquidSquares = 0;
+    std::uint32_t MultipleWetTypesCells = 0;
     float MinLiquidLevel = 0;
     float MaxLiquidLevel = 0;
     std::uint32_t LiquidVertexLayers = 0;

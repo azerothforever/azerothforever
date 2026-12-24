@@ -1214,6 +1214,10 @@ int main(int argc, char** argv)
             for (auto format : terrain.LiquidFormats)
                 std::cout << format << ' ';
             std::cout << '\n';
+            std::cout << "maxLiquidLayersPerCell=" << terrain.MaxLiquidLayersPerCell
+                << " multiLiquidCells=" << terrain.MultiLiquidCells << " multiWetLayerCells=" << terrain.MultiWetLayerCells
+                << " overlappingLiquidSquares=" << terrain.OverlappingLiquidSquares
+                << " multipleWetTypesCells=" << terrain.MultipleWetTypesCells << '\n';
             if (!terrain.LiquidPairs.empty())
             {
                 std::vector<std::uint8_t> typesData = ReadTerrainFile(storage.get(), 1371380);
