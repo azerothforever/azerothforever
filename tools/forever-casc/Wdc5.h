@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -73,6 +74,16 @@ struct Wdc5MapReference
 
 // Only the verified Map.db2 layout (0xD43AFAC3) is accepted.
 Wdc5MapReference ReadMapReference(std::span<std::uint8_t const> data, Wdc5Table const& table, std::uint32_t mapId);
+
+struct Wdc5MapInventoryRow
+{
+    std::uint32_t MapId;
+    std::optional<Wdc5MapReference> Reference;
+    std::string Failure;
+};
+
+// Lists only validated readable records/copies. Never synthesizes encrypted or unavailable rows.
+std::vector<Wdc5MapInventoryRow> ReadMapInventory(std::span<std::uint8_t const> data, Wdc5Table const& table);
 
 // Diagnostic sample for explicitly verified 71619 catalogs.
 std::string DescribeCatalog(std::span<std::uint8_t const> data, Wdc5Table const& table, std::uint32_t fileDataId);

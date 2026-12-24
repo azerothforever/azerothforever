@@ -878,10 +878,11 @@ int Fail(char const* message)
 
 int main(int argc, char** argv)
 {
-    if (argc != 3 && argc != 6 && argc != 8 && argc != 9 && argc != 10 && argc != 11)
+    bool mapInventory = argc == 4 && std::string_view(argv[3]) == "--map-inventory";
+    if (argc != 3 && !mapInventory && argc != 6 && argc != 8 && argc != 9 && argc != 10 && argc != 11)
     {
         std::cerr << "Usage: forever_casc_probe <client root> <DB2 FileDataID> "
-            "[mapId tileX tileY [worldX worldY [--map-output path]]]\n";
+            "[--map-inventory | mapId tileX tileY [worldX worldY [--map-output path]]]\n";
         return 2;
     }
 
@@ -890,6 +891,12 @@ int main(int argc, char** argv)
     if (!ParseUint(idText, fileDataId) || fileDataId == 0)
     {
         std::cerr << "FileDataID must be a positive uint32.\n";
+        return 2;
+    }
+
+    if (mapInventory && fileDataId != 1349477)
+    {
+        std::cerr << "Map inventory requires Map.db2 FileDataID 1349477.\n";
         return 2;
     }
 
@@ -1082,7 +1089,60 @@ int main(int argc, char** argv)
         std::cout << "compression none=" << counts[0] << " immediate=" << counts[1]
             << " common=" << counts[2] << " pallet=" << counts[3] << " palletArray=" << counts[4]
             << " signedImmediate=" << counts[5] << '\n';
-        if (argc >= 6)
+        if (mapInventory)
+        {
+            auto maps = ReadMapInventory(data, table);
+            struct WdtResult { std::optional<WdtInventory> Inventory; std::string Error; };
+            std::map<std::uint32_t, WdtResult> wdts;
+            std::size_t fieldFailures = 0, noWdt = 0, wdtFailures = 0, readableWdtMaps = 0,
+                emptyWdtMaps = 0, presentTiles = 0, rootTiles = 0;
+            for (auto const& entry : maps)
+            {
+                std::cout << "inventory mapId=" << entry.MapId;
+                if (!entry.Reference)
+                {
+                    ++fieldFailures;
+                    std::cout << " status=unreadable_fields reason=" << entry.Failure << '\n';
+                    continue;
+                }
+                if (entry.Reference->WdtFileDataId <= 0)
+                {
+                    ++noWdt;
+                    std::cout << " status=no_wdt_reference\n";
+                    continue;
+                }
+                auto id = static_cast<std::uint32_t>(entry.Reference->WdtFileDataId);
+                auto [it, inserted] = wdts.try_emplace(id);
+                if (inserted)
+                {
+                    try { it->second.Inventory = ReadWdtInventory(ReadTerrainFile(storage.get(), id)); }
+                    catch (std::runtime_error const& error) { it->second.Error = error.what(); }
+                }
+                auto const& result = it->second;
+                std::cout << " wdtFileDataId=" << id;
+                if (!result.Inventory)
+                {
+                    ++wdtFailures;
+                    std::cout << " status=unreadable_or_unsupported_wdt reason=" << result.Error << '\n';
+                    continue;
+                }
+                auto const& wdt = *result.Inventory;
+                ++readableWdtMaps;
+                if (wdt.PresentTiles.empty()) ++emptyWdtMaps;
+                presentTiles += wdt.PresentTiles.size();
+                rootTiles += wdt.TilesWithRootId;
+                std::cout << " status=metadata_only presentTiles=" << wdt.PresentTiles.size()
+                    << " rootIds=" << wdt.TilesWithRootId << " maid=" << wdt.HasFileDataIds
+                    << " globalWmoChunk=" << wdt.HasGlobalWmoChunk << '\n';
+            }
+            std::cout << "inventory_summary rows=" << maps.size() << " encrypted_unavailable=" << table.UnavailableRecords
+                << " field_failures=" << fieldFailures << " no_wdt_reference=" << noWdt << " wdt_failures=" << wdtFailures
+                << " readable_wdt_maps=" << readableWdtMaps << " empty_wdt_maps=" << emptyWdtMaps
+                << " unique_wdt_attempts=" << wdts.size() << " present_tile_refs=" << presentTiles
+                << " root_id_tile_refs=" << rootTiles << " raw_asset_exports=0\n";
+            return partial ? 3 : (fieldFailures || wdtFailures ? 4 : 0);
+        }
+        else if (argc >= 6)
         {
             Wdc5MapReference entry = ReadMapReference(data, table, selectedMap);
             if (entry.WdtFileDataId <= 0)

@@ -82,3 +82,11 @@ Use `--wmo-complex-inventory` for the actual final complex root: group names/ski
 Native `--wmo-complex-output <empty-verification-directory>` exports the last verified complex WMO with split-group inheritance, two real non-visual liquids, and all 3,785 collidable embedded placements. The mixed verifier confirms exact native meshes. See [P1-V7F2B](../../docs/verification/P1-WMO-COMPLEX-ASSEMBLY.md). Isolation IDs are not a complete-map registry.
 
 `python -B tools/forever-casc/merge_vmap_tile.py` merges the eight verified raw sample sources for tile (32,48) using an isolated deterministic registry and byte-equal model deduplication. See [P1-V8](../../docs/verification/P1-COMPLETE-VMAP-TILE.md). This is not a map-wide registry or a full server deployment.
+
+Read-only bulk map/WDT inventory (no exports):
+
+```powershell
+.\build-forever-casc\Release\forever_casc_probe.exe "C:\wow\World of Warcraft" 1349477 --map-inventory
+```
+
+Target 71619: 75/81 readable Map rows, 69 readable WDTs, 3322 present/root tile references. Exit 3 denotes encrypted unavailable Map rows; exit 4 means a complete Map table with field/WDT failures. Codes and metadata do not imply validated ADT outputs. See [P1-BULK](../../docs/P1-BULK-DATA.md).

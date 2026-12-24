@@ -414,6 +414,27 @@ Wdc5MapReference ReadMapReference(Bytes data, Wdc5Table const& table, std::uint3
     return { mapId, std::move(directory), wdt };
 }
 
+std::vector<Wdc5MapInventoryRow> ReadMapInventory(Bytes data, Wdc5Table const& table)
+{
+    Require(table.TableHash == 0xBD84CD62 && table.LayoutHash == 0xD43AFAC3 &&
+        table.FieldCount == 26 && table.Columns.size() == 26,
+        "unverified Map.db2 inventory layout");
+    Require(table.RecordIds.size() + table.RecordCopies.size() <= 8192, "Map inventory exceeds bound");
+    std::vector<std::uint32_t> ids = table.RecordIds;
+    for (auto const& [id, source] : table.RecordCopies)
+        ids.push_back(id);
+    std::sort(ids.begin(), ids.end());
+    Require(std::adjacent_find(ids.begin(), ids.end()) == ids.end(), "duplicate Map inventory ID");
+    std::vector<Wdc5MapInventoryRow> result;
+    result.reserve(ids.size());
+    for (auto id : ids)
+    {
+        try { result.push_back({id, ReadMapReference(data, table, id), {}}); }
+        catch (std::runtime_error const& error) { result.push_back({id, {}, error.what()}); }
+    }
+    return result;
+}
+
 std::vector<Wdc5SuperDistrict> ReadSuperDistricts(Bytes data, Wdc5Table const& table)
 {
     Require(table.TableHash == 0xFFD9D676 && table.LayoutHash == 0x71CA0374 &&

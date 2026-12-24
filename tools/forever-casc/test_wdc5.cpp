@@ -157,6 +157,25 @@ int main()
         if (inlineTable.RecordIds != std::vector<std::uint32_t>{7})
             throw std::runtime_error("inline ID fixture did not decode");
 
+        Wdc5Table mapTable{};
+        mapTable.TableHash = 0xBD84CD62;
+        mapTable.LayoutHash = 0xD43AFAC3;
+        mapTable.FieldCount = 26;
+        mapTable.Columns.resize(26);
+        mapTable.RecordIds = {17, 3};
+        mapTable.RecordCopies = {{9, 3}};
+        mapTable.UnavailableRecords = 6;
+        auto mapRows = ReadMapInventory({}, mapTable);
+        if (mapRows.size() != 3 || mapRows[0].MapId != 3 || mapRows[1].MapId != 9 ||
+            mapRows[2].MapId != 17 || mapRows[0].Reference || mapRows[1].Reference || mapRows[2].Reference)
+            throw std::runtime_error("Map inventory fabricated invalid or unavailable rows");
+        mapTable.LayoutHash ^= 1;
+        bool wrongMapLayout = false;
+        try { (void)ReadMapInventory({}, mapTable); }
+        catch (std::runtime_error const&) { wrongMapLayout = true; }
+        if (!wrongMapLayout)
+            throw std::runtime_error("unverified map inventory accepted");
+
         Wdc5Table categoryTable{};
         categoryTable.TableHash = 0xC7ED797D;
         categoryTable.LayoutHash = 0x8710BE94;

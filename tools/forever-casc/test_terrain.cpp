@@ -102,6 +102,29 @@ int main()
         if (tile.RootAdt != 1234 || tile.PresentTiles != 1 || tile.TilesWithRootId != 1)
             throw std::runtime_error("incorrect WDT fixture");
 
+        auto inventory = ReadWdtInventory(wdt);
+        if (!inventory.HasFileDataIds || inventory.PresentTiles.size() != 1 || inventory.TilesWithRootId != 1 ||
+            inventory.PresentTiles[0].X != 32 || inventory.PresentTiles[0].Y != 48 ||
+            inventory.PresentTiles[0].RootAdt != 1234)
+            throw std::runtime_error("WDT inventory coordinates or root differs");
+        Bytes oldNames = Header();
+        Bytes oldMphd(32), oldMain(64 * 64 * 8);
+        Add(oldNames, "MPHD", oldMphd);
+        Put(oldMain, (48 * 64 + 32) * 8, 1);
+        Add(oldNames, "MAIN", oldMain);
+        auto noIds = ReadWdtInventory(oldNames);
+        if (noIds.HasFileDataIds || noIds.PresentTiles.size() != 1 || noIds.TilesWithRootId ||
+            noIds.PresentTiles[0].RootAdt)
+            throw std::runtime_error("missing MAID was fabricated");
+        Reject([&]() { ReadWdtTile(oldNames, 32, 48); });
+        Bytes globalOnly = Header();
+        Bytes emptyMain(64 * 64 * 8);
+        Add(globalOnly, "MPHD", oldMphd);
+        Add(globalOnly, "MAIN", emptyMain);
+        Add(globalOnly, "MODF", Bytes{1});
+        auto global = ReadWdtInventory(globalOnly);
+        if (!global.HasGlobalWmoChunk || !global.PresentTiles.empty() || global.TilesWithRootId)
+            throw std::runtime_error("global WMO-only metadata differs");
         Reject([&]() { ReadWdtTile(wdt, 31, 48); });
         Reject([&]() { Bytes bad = wdt; bad.pop_back(); ReadWdtTile(bad, 32, 48); });
         Reject([&]() { Bytes bad = wdt; bad.insert(bad.end(), wdt.begin() + 12, wdt.begin() + 52);

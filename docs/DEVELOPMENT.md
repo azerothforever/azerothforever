@@ -309,3 +309,4 @@ Validate the authenticated account and response layout.
 - [x] P3-C1：严格 AuthChallenge/AuthSession payload、必须注入合法 verifier、实际合成 HMAC/Ed25519 验签、单次 ACK/双向 AES-GCM gate，18/18 回归；无真实客户端登录与 WorldJoin 许可。
 - [x] P3-C2：真实 localhost World TCP 分片/合包、合成 proof 与签名、ACK 后 AES-GCM 分派、重放/篡改/worker 饱和/取消/超时拒绝；19/19，全量及最终负面专项通过，不启用正式 World 入口。
 - [x] P3-C3a：隔离 MySQL World grant 摘要、30秒、账号与 Realm/variant 绑定，禁用/封禁/锁定/过期/错误 expected 拒绝、两独立连接恰好一次、撤销和级联；19/19 全回归。正式 RealmJoin 未启用。
+- [x] P1-B1：真实 71619 Map.db2 75/81 可读，69/73 WDT 可读、3322 present/root tile refs、21 空 terrain WDT；2/2原生回归及 Map0 (32,48) 实测保持，无原始资产导出。

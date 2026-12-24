@@ -15,3 +15,16 @@
 - 在只读 inventory 确认后以 Map ID、tileXY、RootADt/ObjADt FileDataIDs、目标 build、输出格式为唯一 key；只使用已验证的转换器与本地原内容。独立 ignored 目录 per-build，manifest managed by deterministic tool，按 tile 原子写临时文件后校验/rename（绝不覆盖现有正式 data 路径），每 tile 状态：pending / succeeded / unreadable / incompatible / failed；恢复时验证文件大小/完整性，不盲目重提已校验图块。
 - MAPS、VMAPS、MMAPS 自己验证最小字段与 native consumer；不将普通 MAPS 高度成功伪装成碰撞/寻路成功。全图 map0 等按小批运行、限制并发和 I/O，先估算磁盘/时间，若缺资源暂停相应批次而继续独立工作。测试使用 isolated/generated build 目录，包含加密/缺失读取不产生虚假文件，失败详细可重试。
 - 在较完整 native worldserver 启动前，还需现代 DB2 runtime fields、版本对应地形/碰撞/寻路/角色、现代 network/wp auth 一致验证。任何输出资产留在用户本地，不提交游戏资产、密钥或加密材料。
+
+
+## B1/B1b 实测（2026-12-24）
+
+`--map-inventory` 实现基于 validated Map record/copy 的顺序目录，独立 WDT inventory 解码保留 present tile、root/obj/tex ID 元数据、缺失 MAID/根 ID 与全局 WMO chunk 标识，现有 ReadWdtTile 复用 inventory 严格选择。合成 WDC5/WDT 回归 **2/2**（0.04 秒），目标本地 71619 实测：
+
+- Map.db2 81 declared、75 readable、6 encrypted unavailable；75 个已读行全部 Map 字段解析成功，无字段失败。2 个无 WDT reference（3217、3218）；73 个唯一 WDT 尝试，69 个可读，4 个不可读/不支持（13、2981、3052、3109），21 个可读 WDT 无 terrain tile（仅据 metadata 分类，部分存在全局 WMO chunk）。
+- 真实 3322 个 present tile 引用，3322 个均有 root ADT FileDataID；Map0 736，Map1 988。仅证明 WDT reference 存在，不保证每个 ADT、M2、WMO/MH2O 可读或已有服务端 artifact。整体仍 partial exit=3；没有原始资产导出。
+- 已知 Map0 (32,48) 真实 WDT 及 ADT 回归成功：256 MCNK/37120 高度样本，采样高度 83.5309、area9、43 liquid layer，保持原验证结果。
+
+### 批量空间与下一步
+
+当前 C 盘实际可用约 5.62 GB（十进制）；既有单 tile MAPS 样本 200540 字节、mixed VMAP 样本目录约 43.8 MB、MMAP 验证目录约 45.1 MB（含日志/配置）。这些不是稳定每 tile 成本，模型共享与稀疏差异很大，不能直接估算全图完成空间；但现有空间不足以无上限运行全量批任务。B2 先实现有界 manifest 与小批实测、避免重复几何、使用显式输出容量预算；只写 ignored 验证目录，不删除用户文件或使用现有正式地图。待获得充足空间与独立覆盖验证后再扩展。

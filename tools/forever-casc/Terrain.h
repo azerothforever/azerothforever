@@ -24,6 +24,29 @@ struct WdtTile
     std::uint32_t Tex0Adt;
 };
 
+struct WdtTileReference
+{
+    std::uint32_t X;
+    std::uint32_t Y;
+    std::uint32_t RootAdt;
+    std::uint32_t Obj0Adt;
+    std::uint32_t Obj1Adt;
+    std::uint32_t Tex0Adt;
+};
+
+struct WdtInventory
+{
+    std::uint32_t Version = 0;
+    std::uint32_t Flags = 0;
+    bool HasFileDataIds = false;
+    bool HasGlobalWmoChunk = false;
+    std::uint32_t TilesWithRootId = 0;
+    std::vector<WdtTileReference> PresentTiles;
+};
+
+// Metadata only. A present tile without FileDataIDs is not extractable by this adapter.
+WdtInventory ReadWdtInventory(std::span<std::uint8_t const> data);
+
 struct TerrainSamplePoint
 {
     float Row;

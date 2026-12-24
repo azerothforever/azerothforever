@@ -208,12 +208,11 @@ std::uint32_t Version(Bytes data, std::size_t& offset)
 }
 }
 
-WdtTile ReadWdtTile(Bytes data, std::uint32_t x, std::uint32_t y)
+WdtInventory ReadWdtInventory(Bytes data)
 {
     constexpr std::size_t Grid = 64;
-    Require(x < Grid && y < Grid, "tile coordinates outside WDT");
     std::size_t offset = 0;
-    WdtTile result{};
+    WdtInventory result{};
     result.Version = Version(data, offset);
     Bytes mphd;
     Bytes main;
@@ -227,29 +226,46 @@ WdtTile ReadWdtTile(Bytes data, std::uint32_t x, std::uint32_t y)
             SetOnce(main, chunk.Data);
         else if (chunk.Is("MAID"))
             SetOnce(maid, chunk.Data);
+        else if ((chunk.Is("MODF") || chunk.Is("MWMO")) && !chunk.Data.empty())
+            result.HasGlobalWmoChunk = true;
     }
 
     Require(mphd.size() >= 32 && main.size() == Grid * Grid * 8, "missing or invalid WDT MPHD/MAIN");
     result.Flags = U32(mphd, 0);
-    Require((result.Flags & 0x200) && maid.size() == Grid * Grid * 32, "WDT FileDataID MAID absent or invalid");
+    result.HasFileDataIds = (result.Flags & 0x200) != 0;
+    Require(result.HasFileDataIds ? maid.size() == Grid * Grid * 32 : maid.empty(),
+        "WDT FileDataID MAID absent or inconsistent");
     for (std::size_t tile = 0; tile < Grid * Grid; ++tile)
     {
         if ((U32(main, tile * 8) & 1) == 0)
             continue;
-
-        ++result.PresentTiles;
-        if (U32(maid, tile * 32))
+        WdtTileReference row{static_cast<std::uint32_t>(tile % Grid), static_cast<std::uint32_t>(tile / Grid),
+            0, 0, 0, 0};
+        if (result.HasFileDataIds)
+        {
+            row.RootAdt = U32(maid, tile * 32);
+            row.Obj0Adt = U32(maid, tile * 32 + 4);
+            row.Obj1Adt = U32(maid, tile * 32 + 8);
+            row.Tex0Adt = U32(maid, tile * 32 + 12);
+        }
+        if (row.RootAdt)
             ++result.TilesWithRootId;
+        result.PresentTiles.push_back(row);
     }
-
-    std::size_t tile = std::size_t(y) * Grid + x;
-    Require((U32(main, tile * 8) & 1) != 0, "selected WDT tile is absent");
-    result.RootAdt = U32(maid, tile * 32);
-    result.Obj0Adt = U32(maid, tile * 32 + 4);
-    result.Obj1Adt = U32(maid, tile * 32 + 8);
-    result.Tex0Adt = U32(maid, tile * 32 + 12);
-    Require(result.RootAdt != 0, "selected WDT tile lacks a root ADT FileDataID");
     return result;
+}
+
+WdtTile ReadWdtTile(Bytes data, std::uint32_t x, std::uint32_t y)
+{
+    Require(x < 64 && y < 64, "tile coordinates outside WDT");
+    auto inventory = ReadWdtInventory(data);
+    Require(inventory.HasFileDataIds, "WDT FileDataID MAID absent");
+    auto chosen = std::find_if(inventory.PresentTiles.begin(), inventory.PresentTiles.end(),
+        [x,y](auto const& row) { return row.X == x && row.Y == y; });
+    Require(chosen != inventory.PresentTiles.end(), "selected WDT tile is absent");
+    Require(chosen->RootAdt != 0, "selected WDT tile lacks a root ADT FileDataID");
+    return {inventory.Version, inventory.Flags, static_cast<std::uint32_t>(inventory.PresentTiles.size()),
+        inventory.TilesWithRootId, chosen->RootAdt, chosen->Obj0Adt, chosen->Obj1Adt, chosen->Tex0Adt};
 }
 
 AdtTerrain ReadAdtTerrain(Bytes data, std::optional<TerrainSamplePoint> point,
