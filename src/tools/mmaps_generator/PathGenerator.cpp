@@ -23,6 +23,7 @@
 #include <boost/filesystem.hpp>
 #ifdef FOREVER_MODERN_NAV
 #include "Terrain.h"
+#include <cmath>
 #include <fstream>
 #include <stdexcept>
 #endif
@@ -54,10 +55,11 @@ std::vector<std::uint8_t> ReadModernFile(std::filesystem::path const& path)
 MeshData PrepareModernTile(Config const& config, int map, int x, int y, bool silent, bool hasFile,
     unsigned int threads)
 {
-    ModernRequire(map == 1 && x == 39 && y == 33 && silent && !hasFile && threads >= 1 && threads <= 2 &&
+    bool const fifth = map == 1 && x == 30 && y == 12;
+    ModernRequire((fifth || (map == 1 && x == 39 && y == 33)) && silent && !hasFile && threads >= 1 && threads <= 2 &&
         !config.ShouldSkipLiquid() && !config.IsDebugOutputEnabled() && config.OffMeshConnections().empty(),
         "modern experiment requires exact single tile, silent, one or two threads, liquids and no offmesh links");
-    auto settings = config.GetConfigForTile(1, 39, 33);
+    auto settings = config.GetConfigForTile(map, x, y);
     ModernRequire(settings.vertexPerMapEdge == 2000 && settings.vertexPerTileEdge == 80 &&
         settings.walkableRadius == 2 && settings.walkableHeight == 6 && settings.walkableClimb == 6 &&
         settings.walkableSlopeAngle == 60.0f && settings.maxSimplificationError == 1.8f &&
@@ -65,8 +67,11 @@ MeshData PrepareModernTile(Config const& config, int map, int x, int y, bool sil
         "modern experiment requires verified default Recast settings");
     namespace fs = std::filesystem;
     auto base = fs::canonical("build-forever-casc/verification");
-    auto target = base / "start-collision-1-39-33-modern-mmap";
-    auto origin = base / "start-collision-1-39-33-native";
+    auto target = base / (fifth ? "start-collision-1-30-12-modern-mmap" : "start-collision-1-39-33-modern-mmap");
+    auto origin = base / (fifth ? "start-collision-1-30-12-native" : "start-collision-1-39-33-native");
+    auto terrainName = fifth ? "modern-1-30-12.mterrain" : "modern-1-39-33.mterrain";
+    auto vmapTileName = fifth ? "001_30_12.vmtile" : "001_39_33.vmtile";
+    std::size_t expectedFiles = fifth ? 97 : 164;
     ModernRequire(fs::canonical(config.DataDirPath()) == target && fs::canonical(target) == target &&
         !fs::exists(target / "maps") && fs::canonical(target / "mmaps") == target / "mmaps" &&
         fs::is_empty(target / "mmaps") && fs::space(target).available >= (1ULL << 30),
@@ -78,22 +83,26 @@ MeshData PrepareModernTile(Config const& config, int map, int x, int y, bool sil
     for (auto const& entry : fs::directory_iterator(target / "vmaps"))
     {
         auto path = entry.path();
-        ModernRequire(++fileCount <= 164, "unexpected modern VMAP file count");
+        ModernRequire(++fileCount <= expectedFiles, "unexpected modern VMAP file count");
         auto bytes = ReadModernFile(path);
         totalBytes += bytes.size();
         ModernRequire(totalBytes <= 64 * 1024 * 1024 &&
             bytes == ReadModernFile(origin / "vmaps" / path.filename()), "modern VMAP copy differs");
     }
-    ModernRequire(fileCount == 164 && totalBytes == 1405905 &&
-        fs::file_size(target / "vmaps/001.vmtree") == 11789 &&
-        fs::file_size(target / "vmaps/001_39_33.vmtile") == 46796, "modern VMAP identity differs");
-    auto bytes = ReadModernFile(target / "modern-1-39-33.mterrain");
-    ModernRequire(bytes.size() == 205658 && bytes == ReadModernFile(origin / "modern-1-39-33.mterrain"),
+    ModernRequire(fileCount == expectedFiles && totalBytes == (fifth ? 1605041 : 1405905) &&
+        fs::file_size(target / "vmaps/001.vmtree") == (fifth ? 12549 : 11789) &&
+        fs::file_size(target / "vmaps" / vmapTileName) == (fifth ? 53074 : 46796), "modern VMAP identity differs");
+    auto bytes = ReadModernFile(target / terrainName);
+    ModernRequire(bytes.size() == (fifth ? 159623 : 205658) && bytes == ReadModernFile(origin / terrainName),
         "modern terrain copy differs");
-    auto grid = ReadModernTerrain(bytes, 71619, 1, 39, 33, 782779, 786440);
-    auto mesh = BuildModernTerrainMesh(grid, 39, 33);
-    ModernRequire(mesh.Ground.Vertices.size() == 37120 && mesh.Ground.Triangles.size() == 65456 &&
-        mesh.HoleSquares == 20 && mesh.Liquids.size() == 114, "modern ground geometry differs");
+    auto grid = ReadModernTerrain(bytes, 71619, map, x, y, 782779, fifth ? 784305 : 786440);
+    auto mesh = BuildModernTerrainMesh(grid, x, y);
+    int groundTriangles = fifth ? 65536 : 65456;
+    int terrainLiquidVerts = fifth ? 1215 : 9234;
+    int terrainLiquidTris = fifth ? 708 : 11184;
+    ModernRequire(mesh.Ground.Vertices.size() == 37120 && mesh.Ground.Triangles.size() == groundTriangles &&
+        mesh.HoleSquares == (fifth ? 0 : 20) && mesh.Liquids.size() == (fifth ? 15 : 114),
+        "modern ground geometry differs");
 
     MeshData input;
     auto append = [](ModernMesh const& source, G3D::Array<float>& verts, G3D::Array<int>& tris)
@@ -110,21 +119,37 @@ MeshData PrepareModernTile(Config const& config, int map, int x, int y, bool sil
     for (auto const& layer : mesh.Liquids)
     {
         auto const& source = grid.Layers.at(layer.SourceIndex);
-        ModernRequire((source.Type == 1240 || source.Type == 1250) && source.SoundBank == 0,
+        ModernRequire((fifth ? source.Type == 1319 : (source.Type == 1240 || source.Type == 1250)) &&
+            source.SoundBank == 0,
             "unverified modern liquid classification");
         append(layer.Mesh, input.liquidVerts, input.liquidTris);
         for (std::size_t i = 0; i < layer.Mesh.Triangles.size(); ++i)
             input.liquidType.append(NAV_WATER);
     }
-    ModernRequire(input.liquidVerts.size() == 9234 * 3 && input.liquidTris.size() == 11184 * 3 &&
-        input.liquidType.size() == 11184, "modern liquid geometry differs");
+    ModernRequire(input.liquidVerts.size() == terrainLiquidVerts * 3 &&
+        input.liquidTris.size() == terrainLiquidTris * 3 && input.liquidType.size() == terrainLiquidTris,
+        "modern liquid geometry differs");
     // Load the already verified native VMAP before starting a builder worker.
     TerrainBuilder loader(target.string(), false);
-    ModernRequire(loader.loadVMap(1, 33, 39, input) && input.solidTris.size() > 65456 * 3 &&
-        input.liquidVerts.size() == 9234 * 3 && input.liquidTris.size() == 11184 * 3 &&
-        input.liquidType.size() == 11184, "modern dry VMAP input differs");
-    printf("modern_mesh_preloaded ground_triangles=65456 liquid_triangles=11184 combined_solid_triangles=%d\n",
-        input.solidTris.size() / 3);
+    int liquidVerts = terrainLiquidVerts + (fifth ? 265 : 0);
+    int liquidTris = terrainLiquidTris + (fifth ? 300 : 0);
+    ModernRequire(loader.loadVMap(map, y, x, input) && input.solidTris.size() > groundTriangles * 3 &&
+        input.liquidVerts.size() == liquidVerts * 3 && input.liquidTris.size() == liquidTris * 3 &&
+        input.liquidType.size() == liquidTris, "modern VMAP liquid or collision input differs");
+    for (int i = 0; i < input.liquidVerts.size(); ++i)
+        ModernRequire(std::isfinite(input.liquidVerts[i]), "nonfinite modern liquid vertex");
+    for (int i = 0; i < input.liquidTris.size(); ++i)
+    {
+        int index = input.liquidTris[i];
+        bool terrain = i < terrainLiquidTris * 3;
+        ModernRequire(index >= (terrain ? 0 : terrainLiquidVerts) &&
+            index < (terrain ? terrainLiquidVerts : liquidVerts), "modern liquid source index differs");
+    }
+    for (int i = 0; i < input.liquidType.size(); ++i)
+        ModernRequire(input.liquidType[i] == NAV_WATER, "unverified VMAP liquid classification");
+    printf("modern_mesh_preloaded ground_triangles=%d liquid_triangles=%d combined_solid_triangles=%d "
+        "terrain_liquid_triangles=%d wmo_liquid_triangles=%d\n",
+        groundTriangles, liquidTris, input.solidTris.size() / 3, terrainLiquidTris, liquidTris - terrainLiquidTris);
     return input;
 }
 }
@@ -314,10 +339,11 @@ int main(int argc, char** argv)
             MapBuilder builder(&config.value(), mapnum, threads);
             builder.buildSingleTile(mapnum, tileX, tileY, &input);
             auto output = std::filesystem::path(config->MMapsPath());
+            auto tileName = tileX == 30 ? "0011230.mmtile" : "0013339.mmtile";
             ModernRequire(std::filesystem::is_regular_file(output / "001.mmap") &&
-                std::filesystem::is_regular_file(output / "0013339.mmtile") &&
+                std::filesystem::is_regular_file(output / tileName) &&
                 std::filesystem::file_size(output / "001.mmap") == 28 &&
-                std::filesystem::file_size(output / "0013339.mmtile") > 0,
+                std::filesystem::file_size(output / tileName) > 0,
                 "modern experiment did not generate exact mmap files");
             printf("modern_mmap_experiment_generated=true not_entry_authorization=true\n");
             return 0;

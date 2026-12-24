@@ -284,8 +284,9 @@ void CheckEntryPoint(char** argv, std::string_view mode)
 {
     bool const second = mode == "--entry-point-1-32-37";
     bool const third = mode == "--entry-point-0-31-43";
-    bool const modernNav = mode == "--modern-nav-entry-point-1-39-33";
-    bool const fifth = mode == "--modern-entry-point-1-30-12";
+    bool const fifthNav = mode == "--modern-nav-entry-point-1-30-12";
+    bool const modernNav = fifthNav || mode == "--modern-nav-entry-point-1-39-33";
+    bool const fifth = fifthNav || mode == "--modern-entry-point-1-30-12";
     bool const modern = fifth || modernNav || mode == "--modern-entry-point-1-39-33";
     uint32 const map = second || modern ? 1 : 0;
     uint32 const tileX = fifth ? 30 : modern ? 39 : third ? 31 : 32;
@@ -308,7 +309,8 @@ void CheckEntryPoint(char** argv, std::string_view mode)
         Require(x == 10311.2998046875f && y == 832.4630126953125f && z == 1326.4100341796875f,
             "fifth entry requires the exact source candidate");
         Require(root == std::filesystem::canonical("build-forever-casc/verification") /
-            "start-collision-1-30-12-native" && root == std::filesystem::absolute(argv[2]).lexically_normal(),
+            (fifthNav ? "start-collision-1-30-12-modern-mmap" : "start-collision-1-30-12-native") &&
+            root == std::filesystem::absolute(argv[2]).lexically_normal(),
             "unexpected fifth native directory");
         Require(!std::filesystem::is_symlink(std::filesystem::symlink_status(root / "vmaps")),
             "unsafe fifth VMAP directory");
@@ -337,7 +339,8 @@ void CheckEntryPoint(char** argv, std::string_view mode)
     {
         if (modernNav)
             Require(root == std::filesystem::canonical("build-forever-casc/verification") /
-                "start-collision-1-39-33-modern-mmap", "unexpected modern navigation directory");
+                (fifthNav ? "start-collision-1-30-12-modern-mmap" : "start-collision-1-39-33-modern-mmap"),
+                "unexpected modern navigation directory");
         Require(!std::filesystem::exists(root / "maps") &&
             std::filesystem::exists(root / "mmaps") == modernNav, "modern entry directory type differs");
         auto terrainFile = root / (fifth ? "modern-1-30-12.mterrain" : "modern-1-39-33.mterrain");
@@ -535,7 +538,7 @@ int main(int argc, char** argv)
     bool entryPoint = argc == 6 && (mode == "--entry-point" || mode == "--entry-point-1-32-37" ||
         mode == "--entry-point-0-31-43" || mode == "--modern-entry-point-1-39-33" ||
         mode == "--modern-entry-point-1-30-12" ||
-        mode == "--modern-nav-entry-point-1-39-33");
+        mode == "--modern-nav-entry-point-1-39-33" || mode == "--modern-nav-entry-point-1-30-12");
     if (!entryPoint && argc != 3 && argc != 4 && !(argc == 8 && std::string(argv[1]) == "--map-only"))
     {
         std::cerr << "Usage: forever_runtime_probe <verified-map> <verified-vmaps-dir> [mmap-data-dir]\n"
@@ -544,7 +547,8 @@ int main(int argc, char** argv)
             "       forever_runtime_probe --entry-point-0-31-43 <verified-third-data-dir> x y z\n"
             "       forever_runtime_probe --modern-entry-point-1-39-33 <verified-fourth-data-dir> x y z\n"
             "       forever_runtime_probe --modern-entry-point-1-30-12 <verified-fifth-data-dir> x y z\n"
-            "       forever_runtime_probe --modern-nav-entry-point-1-39-33 <verified-modern-mmap-dir> x y z\n";
+            "       forever_runtime_probe --modern-nav-entry-point-1-39-33 <verified-modern-mmap-dir> x y z\n"
+            "       forever_runtime_probe --modern-nav-entry-point-1-30-12 <verified-fifth-mmap-dir> x y z\n";
         return 2;
     }
     try

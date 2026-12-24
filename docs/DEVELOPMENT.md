@@ -374,3 +374,5 @@ Validate the authenticated account and response layout.
 - [x] P1-D7b：第五图块实验性 raw collision 实际617实例（434 direct、2 WMO、181 embedded）、95模型/38258三角面/97文件685508 bytes，真实源2871992 bytes；四 wet LIQU 全高度/flag/头指纹独立匹配，451+184定义两根闭合；普通/native Release、CASC2/2、Python62/62、style、第二/三/四 raw 全回归、3负例通过。源 MTR2 hash 不变；仍未生成 native VMAP/MMAP。
 
 - [x] P1-D7c：第五图块 native VMAP 实际617实例/95模型/97文件1605041 bytes，四组 LIQU byte-match、实际湿格局部/世界液面与干格拒绝核验。MTR2候选1326.40686/area188/0液层/静态无hit/LoS clear；nav unavailable。CASC2/2、Python64/64、协议1/1、native Release、style、前三/第四及完整 pilot回归通过。7/8候选静态几何，6/8局部寻路；无真实入场。
+
+- [x] P1-D7d：第五现代 MMAP 实际65536地面/708 terrain+300 WMO液体三角面、130008 combined solid tris；native Detour 5671poly（5610ground/61water）、9709verts；候选投影0.727661133m、5m真实目标完整1poly/2point路径、四WMO液面复核、独立源/文件头/hash检查。CASC2/2、Python65/65、协议1/1、native Release/style、原第四/前三/pilot回归。7/8候选完成实验性地面/静态/局部寻路，race5源高度不匹配未闭合，仍无真实登录或入场。
