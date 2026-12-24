@@ -1306,6 +1306,20 @@ int main(int argc, char** argv)
     catch (std::runtime_error const& error)
     {
         std::cerr << "Client data validation failed: " << error.what() << '\n';
+        if (std::string_view(error.what()) == "WDC5 ID mode does not match a verified record layout" &&
+            data.size() >= 204 && Read32(data, 0) == 0x35434457 && Read32(data, 4) == 5)
+        {
+            std::uint32_t fields = Read32(data, 140), index = Read32(data, 172) >> 16;
+            std::uint64_t column = 204 + std::uint64_t(Read32(data, 200)) * 40 +
+                std::uint64_t(fields) * 4 + std::uint64_t(index) * 24;
+            std::cout << "unverified_header=true tableHash=0x" << std::hex << std::uppercase << Read32(data, 152)
+                << " layoutHash=0x" << Read32(data, 156) << std::dec << " records=" << Read32(data, 136)
+                << " fields=" << fields << " index=" << index << " recordSize=" << Read32(data, 144) << '\n';
+            if (index < fields && column <= data.size() && data.size() - column >= 24)
+                std::cout << "unverified_index_column=true offset=" << (Read32(data, column) & 0xFFFF)
+                    << " size=" << (Read32(data, column) >> 16) << " compression=" << Read32(data, column + 8)
+                    << " packedWidth=" << Read32(data, column + 16) << '\n';
+        }
         return 1;
     }
 

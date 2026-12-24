@@ -85,6 +85,11 @@ static Wdc5Table ReadWdc5Impl(Bytes data, std::size_t fileSize, bool allowEncryp
     std::uint32_t const palletBytes = U32(header, 196);
     std::uint32_t const sectionCount = U32(header, 200);
     bool const inlineClassId = table.LayoutHash == 0xAFC9B0C2 && table.FieldCount == 43 && indexField == 29;
+    unsigned const appearanceIdBits =
+        table.TableHash == 0x49349C6E && table.LayoutHash == 0x03FAB755 && table.FieldCount == 17 && indexField == 2 ? 10 :
+        table.TableHash == 0x2FB7905B && table.LayoutHash == 0xDCC2A86E && table.FieldCount == 13 && indexField == 1 ? 15 :
+        table.TableHash == 0x681D0F3D && table.LayoutHash == 0x9559C358 && table.FieldCount == 11 && indexField == 1 ? 18 : 0;
+    bool const inlineId = inlineClassId || appearanceIdBits;
 
     Require((table.Flags & 1) == 0, "sparse WDC5 records are not supported");
     Require(table.RecordSize && table.RecordCount && sectionCount, "empty WDC5 layout is not supported");
@@ -170,7 +175,7 @@ static Wdc5Table ReadWdc5Impl(Bytes data, std::size_t fileSize, bool allowEncryp
             U32(sectionHeaders, offset + 28), U32(sectionHeaders, offset + 36), Read(sectionHeaders, offset, 8) != 0 };
         Require(U32(sectionHeaders, offset + 32) == 0, "WDC5 sparse catalog is not supported");
         Require(section.Offset >= pos, "overlapping WDC5 section");
-        Require(inlineClassId ? section.IdBytes == 0 : section.IdBytes == std::uint64_t(section.RecordCount) * 4,
+        Require(inlineId ? section.IdBytes == 0 : section.IdBytes == std::uint64_t(section.RecordCount) * 4,
             "WDC5 ID mode does not match a verified record layout");
 
         std::uint64_t recordBytes = std::uint64_t(section.RecordCount) * table.RecordSize;
@@ -212,24 +217,31 @@ static Wdc5Table ReadWdc5Impl(Bytes data, std::size_t fileSize, bool allowEncryp
         for (std::size_t recordIndex = 0; recordIndex < section.RecordCount; ++recordIndex)
         {
             std::uint32_t id = 0;
-            if (inlineClassId)
+            if (inlineId)
             {
                 Wdc5Column const& column = table.Columns.at(indexField);
                 Bytes record = Slice(rawRecords, recordIndex * table.RecordSize, table.RecordSize);
-                if (column.Compression == 0)
+                if (inlineClassId && column.Compression == 0)
                 {
                     Require(column.BitSize == 8 && column.BitOffset % 8 == 0, "invalid inline class ID field");
                     id = static_cast<std::uint32_t>(Read(record, column.BitOffset / 8, 1));
                 }
                 else
                 {
-                    Require(column.Compression == 1 || column.Compression == 5,
-                        "unsupported inline class ID compression");
-                    Require(column.Parameters[1] > 0 && column.Parameters[1] <= 8, "invalid inline class ID width");
+                    if (inlineClassId)
+                    {
+                        Require(column.Compression == 1 || column.Compression == 5,
+                            "unsupported inline class ID compression");
+                        Require(column.Parameters[1] > 0 && column.Parameters[1] <= 8, "invalid inline class ID width");
+                    }
+                    else
+                        Require(column.Compression == 5 && column.Parameters[1] == appearanceIdBits,
+                            "unverified appearance ID compression/width");
+
                     id = ReadBits(record, std::uint64_t(table.PackedOffset) * 8 + column.Parameters[0],
                         column.Parameters[1]);
                     if (column.Compression == 5)
-                        Require(id < (1U << (column.Parameters[1] - 1)), "negative inline class ID");
+                        Require(id < (1U << (column.Parameters[1] - 1)), "negative inline WDC5 ID");
                 }
             }
             else

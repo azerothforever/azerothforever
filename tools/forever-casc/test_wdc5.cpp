@@ -261,6 +261,58 @@ int main()
         if (classCreation.size() != 2 || classCreation[0].Flags != 1 || classCreation[1].StartingLevel != 7)
             throw std::runtime_error("class creation field decoding failed");
 
+        auto inlineAppearance = [](std::uint32_t hash, std::uint32_t layout, std::uint32_t fields,
+            std::uint32_t index, std::uint32_t bits, std::uint32_t id)
+        {
+            std::size_t width = (bits + 7) / 8;
+            std::uint32_t recordOffset = 204 + 40 + fields * 4 + fields * 24;
+            Bytes fixture(recordOffset + width, 0);
+            Put(fixture, 0, 0x35434457);
+            Put(fixture, 4, 5);
+            Put(fixture, 136, 1);
+            Put(fixture, 140, fields);
+            Put(fixture, 144, static_cast<std::uint32_t>(width));
+            Put(fixture, 152, hash);
+            Put(fixture, 156, layout);
+            Put(fixture, 160, id);
+            Put(fixture, 164, id);
+            Put(fixture, 172, index << 16);
+            Put(fixture, 176, fields);
+            Put(fixture, 188, fields * 24);
+            Put(fixture, 200, 1);
+            Put(fixture, 212, recordOffset);
+            Put(fixture, 216, 1);
+            auto column = 204 + 40 + fields * 4 + index * 24;
+            Put(fixture, column, bits << 16);
+            Put(fixture, column + 8, 5);
+            Put(fixture, column + 16, bits);
+            for (std::size_t i = 0; i < width; ++i)
+                fixture[recordOffset + i] = static_cast<std::uint8_t>(id >> (i * 8));
+            return fixture;
+        };
+        auto model = inlineAppearance(0x49349C6E, 0x03FAB755, 17, 2, 10, 300);
+        auto option = inlineAppearance(0x2FB7905B, 0xDCC2A86E, 13, 1, 15, 1200);
+        auto choice = inlineAppearance(0x681D0F3D, 0x9559C358, 11, 1, 18, 65000);
+        if (ReadWdc5(model).RecordIds != std::vector<std::uint32_t>{300} ||
+            ReadWdc5(option).RecordIds != std::vector<std::uint32_t>{1200} ||
+            ReadWdc5(choice).RecordIds != std::vector<std::uint32_t>{65000})
+            throw std::runtime_error("appearance inline IDs failed");
+        auto rejectInline = [](Bytes const& bytes)
+        {
+            try { ReadWdc5(bytes); }
+            catch (std::runtime_error const&) { return; }
+            throw std::runtime_error("invalid appearance inline ID accepted");
+        };
+        rejectInline(inlineAppearance(0x49349C6E, 0x03FAB755, 17, 2, 9, 200));
+        rejectInline(inlineAppearance(0x49349C6E, 0x03FAB755, 17, 2, 10, 512));
+        rejectInline(inlineAppearance(0x49349C60, 0x03FAB755, 17, 2, 10, 300));
+        auto firstIdByte = model[model.size() - 2], secondIdByte = model.back();
+        model.push_back(firstIdByte);
+        model.push_back(secondIdByte);
+        Put(model, 136, 2);
+        Put(model, 216, 2);
+        rejectInline(model);
+
         bool rejected = false;
         Put(inlineData, 156, 0);
         try

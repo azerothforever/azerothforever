@@ -10,3 +10,11 @@
 - 后续读取模型 ID/sex、option model ID/flags/requirement、choice option ID/requirement，独立关联检查，验证真实组合和允许缺失的条件引用；没有证据的 requirement 或模型不开放。目录关系不等于可选外观授权。未接入真实创建或角色数据库。
 
 验收：错误 ID mode 仍失败但有诊断；真实表头核对，严格合成 inline32（direct/packed、错误宽度、重复/越界）和完整 native regression；之后真实目录解析和独立关系验证。
+
+### A3a 实际 ID 失败诊断
+
+三表完整 CASC 读取后原 parser 均 exit1，诊断显示：ChrModel table 49349C6E/layout 03FAB755/127 rows/index2/17 fields/recordSize36，signedImmediate 10-bit；ChrCustomizationOption table 2FB7905B/layout DCC2A86E/1173 rows/index1/13 fields/recordSize16，signedImmediate 15-bit；ChrCustomizationChoice table 681D0F3D/layout 9559C358/10449 rows/index1/11 fields/recordSize16，signedImmediate 18-bit。只新增上述三个 table+layout+fieldCount+index 的精确 signedImmediate 宽度；不支持未观察到的 direct32 变体（旧 direct8 已验证保留）。
+
+### A3a 验收
+
+新增严格目标内联 signedImmediate 10/15/18-bit ID；未知 layout/hash、错误宽度、负 ID、重复 ID 合成拒绝；CASC 2/2（0.04 秒）。实际三表完整解析：ChrModel 127/127（ID 1–278）、ChrCustomizationOption 1173/1173（1–9496）、ChrCustomizationChoice 10449/10449（1–79307），均无加密不可读、无 copy，exit0。只完成目录 ID 层，不代表关联已验证。
