@@ -21,3 +21,14 @@ P1-C6 实测 Map0(31,43)（WDT775971，root ADT777802，obj0/1 777803/777804）�
 ## 验收
 
 985 实际来源实例，19 dry groups 及两 root BSP 计数精确；所有缺失声明不重建。验证记录真实模型数、三角形数、字节、哈希，保留原计划阻塞状态。此阶段不声明真实客户端登录或入场成功，不改数据库。
+
+## P1-C7 真实导出结果
+
+Map0(31,43) 的 G3D native probe 与普通 CASC Release 编译成功。真实输出 985 实例 = 685 direct + 2 WMO + 298 embedded；129 unique collision models（127 M2、2 WMO），36601 unique model triangles，其中 WMO 31389；701249 bytes，source 3575710 bytes。独立 Python 读回验证 source/registry/dir_bin/geometry 全部一致，原第二图块 315/88/9145 读回与 SHA256 完全不变。
+
+| 本地验证文件 | SHA256 |
+|---|---|
+| dir_bin | 7299e9d6c4098c81fcb016b2e06de1b42b08aede8a8a83c04cdf8d6cda68c081 |
+| registry.json | f18623b00d1991f5097b9ea162e2ba33109f59fdbf8ff723bdb7fd41a3d93c2e |
+
+DB2 加密部分仍报告 CascLib 6002 / partial metadata（退出 3），仅以明确 dry_collision_exported=true 和独立读回来确认输出，不宣称完整 DB2。已存在目录和错误图块返回 1，普通非 G3D 模式返回 2，所有第三/第二产物哈希保持不变。原始 42 个缺失定义不重建，原只读计划阻塞1父项未修改。CASC C++ 2/2、Python43/43；无 native VMAP/MMAP 或正式入场权限。

@@ -538,9 +538,12 @@ void PlanTileCollision(HANDLE storage, WdtTile const& tile)
 void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t map, std::uint32_t x,
     std::uint32_t y, std::uint32_t wdt, std::filesystem::path const& directory)
 {
-    if (map != 1 || x != 32 || y != 37 || wdt != 782779 || tile.RootAdt != 784900 ||
-        tile.Obj0Adt != 784901 || tile.Obj1Adt != 784902)
-        throw std::runtime_error("only the exact closure-verified dry tile is permitted");
+    bool const second = map == 1 && x == 32 && y == 37 && wdt == 782779 && tile.RootAdt == 784900 &&
+        tile.Obj0Adt == 784901 && tile.Obj1Adt == 784902;
+    bool const third = map == 0 && x == 31 && y == 43 && wdt == 775971 && tile.RootAdt == 777802 &&
+        tile.Obj0Adt == 777803 && tile.Obj1Adt == 777804;
+    if (!second && !third)
+        throw std::runtime_error("only exact closure-verified dry tiles are permitted");
 
     auto base = std::filesystem::canonical("build-forever-casc/verification");
     auto target = std::filesystem::canonical(directory);
@@ -557,16 +560,26 @@ void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t m
         std::uint16_t Set;
         std::size_t Selected, Collision;
     };
-    std::array<ExpectedParent, 5> const expected{{
+    std::array<ExpectedParent, 5> const secondParents{{
         {173791, 113164, 131, 130, {113165, 113166}, {{0, 0}, {0, 103}, {103, 27}}, 2, 27, 13},
         {173792, 113174, 0, 0, {113175}, {{0, 0}}, 0, 0, 0},
         {173794, 113167, 0, 0, {113168}, {{0, 0}}, 0, 0, 0},
         {173955, 113172, 0, 0, {113173}, {{0, 0}}, 0, 0, 0},
         {340064, 113169, 74, 71, {113170, 113171}, {{0, 0}, {0, 24}, {24, 35}, {59, 12}}, 2, 35, 15}
     }};
+    std::array<ExpectedParent, 2> const thirdParents{{
+        {48527, 110345, 72, 72,
+            {110346, 110347, 110348, 110349, 110350, 110351, 110352, 110353, 110354, 110355, 110356, 110357, 110358},
+            {{0, 72}}, 0, 72, 30},
+        {158740, 113862, 434, 392, {113863, 113864, 113865, 113866, 113867, 113868}, {{0, 392}}, 0, 392, 268}
+    }};
+    std::span<ExpectedParent const> expected = third ?
+        std::span<ExpectedParent const>(thirdParents) : std::span<ExpectedParent const>(secondParents);
+    std::size_t const expectedDirectSource = third ? 742 : 330;
     CollisionPlanBudget budget;
     auto inventory = ReadTileObjectInventory(storage, tile, &budget);
-    if (inventory.M2Source != 330 || inventory.M2.size() != 330 || inventory.WmoSource != expected.size() ||
+    if (inventory.M2Source != expectedDirectSource || inventory.M2.size() != expectedDirectSource ||
+        inventory.WmoSource != expected.size() ||
         inventory.Wmo.size() != expected.size())
         throw std::runtime_error("dry tile source instance counts differ");
 
@@ -613,7 +626,7 @@ void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t m
         return collision;
     };
     std::ostringstream registry;
-    registry << "{\"tile\":[1,32,37],\"reserved\":[";
+    registry << "{\"tile\":[" << map << ',' << x << ',' << y << "],\"reserved\":[";
     bool first = true;
     for (auto id : reserved)
     {
@@ -633,7 +646,7 @@ void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t m
         first = false;
         ++direct;
     }
-    if (direct != 282 || models.size() != 96)
+    if (direct != (third ? 685 : 282) || models.size() != (third ? 122 : 96))
         throw std::runtime_error("dry tile direct collision counts differ");
 
     registry << "],\"embedded\":[";
@@ -726,7 +739,8 @@ void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t m
             << " collision=" << countCollision << '\n';
     }
     registry << "]}\n";
-    if (embedded != 28 || budget.Selected != 62 || models.size() != 126 || budget.Groups != 7)
+    if (embedded != (third ? 298 : 28) || budget.Selected != (third ? 464 : 62) ||
+        models.size() != (third ? 183 : 126) || budget.Groups != (third ? 19 : 7))
         throw std::runtime_error("dry tile complete coverage differs");
 
     // Every source and serialized artifact has been checked before the first write.
