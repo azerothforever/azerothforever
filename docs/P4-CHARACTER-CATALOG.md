@@ -12,3 +12,7 @@
 先扩展 strict WDC5 读取输出所有 race/class record ID（仅目录存在性，不等于可创建），以及 CharBaseInfo 的三个 signed byte 字段 race、class、otherFactionRace。限制正 race/class 与有界 signed other，未知布局/缺失加密记录/重复组合拒绝。独立校验 CharBaseInfo 每个非零 race/class 都存在于实际同版目录；otherFactionRace 仅保留原值，不能擅自映射可玩阵营。测试合成 direct/common/重复/压缩值越界和错误 layout，真实数据仅输出数值元数据，不提交原始文件。
 
 此阶段仅为 P4-A 数据基础。角色可创建还需要明确 playable flag/variant/Realm 规则、服务端 playercreateinfo、授权账号、外观和命名验证。未验证的组合不开放角色创建，也不更改现有角色库。
+
+## P1-C2 实测
+
+CASC native CTest 2/2（0.15 秒）；独立 Python 2/2，错误 ID、重复组合、遗漏记录、错误 layout、signed byte 越界拒绝。真实目标本地 CASC 三表完整读取成功：58 race、9 class、56 个唯一 CharBaseInfo 组合，所引用 race/class 全部存在于对应目录。class ID = 1,2,3,4,5,7,8,9,11；组合 race ID = 1,2,3,4,5,6,7,8,95,96；otherFactionRace 56 行实际值均为 0，不推断其含义。保留其他 race 目录仅用于存在性验证，未批准创建。无游戏资产导出，仅源代码及数字统计。

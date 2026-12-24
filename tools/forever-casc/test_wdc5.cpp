@@ -194,6 +194,38 @@ int main()
         if (!incompleteCategory)
             throw std::runtime_error("incomplete category table accepted");
 
+        Wdc5Table character{};
+        character.TableHash = 0x3067A8F8;
+        character.LayoutHash = 0xFEC46FB7;
+        character.RecordCount = 2;
+        character.RecordSize = 2;
+        character.FieldCount = 3;
+        character.RecordIds = {10, 11};
+        character.Sections = {{0, 2, 0, 0, 0, 0, false}};
+        character.Columns = {{0, 8, 0, 0, {}}, {8, 8, 0, 0, {}}, {0, 0, 0, 2, {0xFFFFFFFF, 0, 0}}};
+        Bytes baseInfo{1, 2, 3, 4};
+        auto combinations = ReadCharBaseInfo(baseInfo, character);
+        if (combinations.size() != 2 || combinations[0].Race != 1 || combinations[0].Class != 2 ||
+            combinations[1].Race != 3 || combinations[1].OtherFactionRace != -1)
+            throw std::runtime_error("CharBaseInfo signed common field decoding failed");
+        auto rejectCharacter = [](Bytes const& bytes, Wdc5Table const& table)
+        {
+            try { ReadCharBaseInfo(bytes, table); }
+            catch (std::runtime_error const&) { return; }
+            throw std::runtime_error("invalid CharBaseInfo accepted");
+        };
+        rejectCharacter(Bytes{1, 2, 1, 2}, character);
+        rejectCharacter(Bytes{1, 2, 128, 4}, character);
+        auto invalidCharacter = character;
+        invalidCharacter.Columns[2].Parameters[0] = 256;
+        rejectCharacter(baseInfo, invalidCharacter);
+        invalidCharacter = character;
+        invalidCharacter.LayoutHash ^= 1;
+        rejectCharacter(baseInfo, invalidCharacter);
+        invalidCharacter = character;
+        invalidCharacter.EncryptedSections = 1;
+        rejectCharacter(baseInfo, invalidCharacter);
+
         bool rejected = false;
         Put(inlineData, 156, 0);
         try

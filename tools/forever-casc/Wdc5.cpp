@@ -463,17 +463,38 @@ std::vector<std::uint32_t> CompleteCatalogIds(Wdc5Table const& table, std::uint3
     std::uint32_t layout, std::uint32_t fields)
 {
     Require(table.TableHash == hash && table.LayoutHash == layout && table.FieldCount == fields &&
-        table.Columns.size() == fields, "unverified realm config layout");
+        table.Columns.size() == fields, "unverified complete catalog layout");
     Require(!table.EncryptedSections && !table.UnavailableRecords && table.RecordCount == table.RecordIds.size() &&
         table.CopyCount == table.RecordCopies.size() && table.RecordIds.size() + table.RecordCopies.size() <= 2048,
-        "incomplete realm config metadata");
+        "incomplete catalog metadata");
     std::vector<std::uint32_t> ids = table.RecordIds;
     for (auto const& [id, source] : table.RecordCopies)
         ids.push_back(id);
     std::sort(ids.begin(), ids.end());
-    Require(std::adjacent_find(ids.begin(), ids.end()) == ids.end(), "duplicate realm config id");
+    Require(std::adjacent_find(ids.begin(), ids.end()) == ids.end(), "duplicate catalog id");
     return ids;
 }
+}
+
+std::vector<Wdc5CharBaseInfo> ReadCharBaseInfo(Bytes data, Wdc5Table const& table)
+{
+    auto ids = CompleteCatalogIds(table, 0x3067A8F8, 0xFEC46FB7, 3);
+    Require(!ids.empty(), "empty CharBaseInfo catalog");
+    std::vector<Wdc5CharBaseInfo> rows;
+    std::unordered_set<std::uint32_t> combinations;
+    for (auto id : ids)
+    {
+        auto record = FindRecord(data, table, id);
+        auto race = ReadScalar32(data, record.Record, table, 0, record.SourceId, 1);
+        auto cls = ReadScalar32(data, record.Record, table, 1, record.SourceId, 1);
+        auto other = ReadScalar32(data, record.Record, table, 2, record.SourceId, 1);
+        Require(race > 0 && race <= 127 && cls > 0 && cls <= 127 &&
+            (other <= 255 || other >= 0xFFFFFF80U), "CharBaseInfo signed byte out of range");
+        Require(combinations.insert((race << 8) | cls).second, "duplicate CharBaseInfo race/class");
+        rows.push_back({id, static_cast<std::uint8_t>(race), static_cast<std::uint8_t>(cls),
+            std::bit_cast<std::int8_t>(static_cast<std::uint8_t>(other))});
+    }
+    return rows;
 }
 
 std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fileDataId)
@@ -491,13 +512,23 @@ std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fi
     {
         Require(table.LayoutHash == 0x4F44C796 && table.FieldCount == 51, "unverified ChrRaces layout");
         RecordView record = FindRecord(data, table, 1);
-        out << "raceId=1 clientFile=" << ReadString(data, table, record, 1, 1);
+        out << "raceId=1 clientFile=" << ReadString(data, table, record, 1, 1) << "\nraceIDs=";
+        for (auto id : CompleteCatalogIds(table, 0x53F1783C, 0x4F44C796, 51))
+            out << id << ' ';
     }
     else if (fileDataId == 1361031)
     {
         Require(table.LayoutHash == 0xAFC9B0C2 && table.FieldCount == 43, "unverified ChrClasses layout");
         RecordView record = FindRecord(data, table, 1);
-        out << "classId=1 clientFile=" << ReadString(data, table, record, 1, 1);
+        out << "classId=1 clientFile=" << ReadString(data, table, record, 1, 1) << "\nclassIDs=";
+        for (auto id : CompleteCatalogIds(table, 0xF5889D8C, 0xAFC9B0C2, 43))
+            out << id << ' ';
+    }
+    else if (fileDataId == 1343386)
+    {
+        for (auto const& row : ReadCharBaseInfo(data, table))
+            out << "charBaseID=" << row.Id << " race=" << unsigned(row.Race) << " class=" << unsigned(row.Class)
+                << " otherFactionRace=" << int(row.OtherFactionRace) << '\n';
     }
     else if (fileDataId == 1371380)
     {

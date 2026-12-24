@@ -109,3 +109,14 @@ struct Wdc5SuperDistrict
 
 // Only fully readable 71619 Cfg_SuperDistrict layout 0x71CA0374. Unknown remains uninterpreted.
 std::vector<Wdc5SuperDistrict> ReadSuperDistricts(std::span<std::uint8_t const> data, Wdc5Table const& table);
+
+struct Wdc5CharBaseInfo
+{
+    std::uint32_t Id;
+    std::uint8_t Race;
+    std::uint8_t Class;
+    std::int8_t OtherFactionRace;
+};
+
+// Complete verified 71619 catalog only. Existence of a row is not creation authorization.
+std::vector<Wdc5CharBaseInfo> ReadCharBaseInfo(std::span<std::uint8_t const> data, Wdc5Table const& table);
