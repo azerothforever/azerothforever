@@ -352,3 +352,5 @@ Validate the authenticated account and response layout.
 - [x] P1-C7：Map0(31,43) 有界真实 raw 985 实例（685 direct/2 WMO/298 embedded）129 模型、36601 唯一三角形、701249 bytes；独立验证原 42 缺失不重建，第二图块 hash 不变，错误/覆盖/普通模式拒绝；CASC2/2 Python43/43。下一步第三原生 VMAP/MMAP。
 
 - [x] P1-C8：Map0(31,43) 原生 VMAP 985 实例/129 模型，MMAP 单 tile，3 条 race3/race7 真实候选（2 XYZ）地面投影距离0.488495/0.252716，静态无命中、竖直 LoS clear；8 候选5具完整局部几何证据，CASC2/2 Python44/44 入口1/1 原 pilot 回归。未授权入场。
+
+- [x] P1-D1：两个多层图块真实开局点 MLQ2 精确覆盖为空（cell167/47），原 pilot 点为空，旧9点不同层回归仍通过；独立第三条 Map0(28,28) source-only height138.553 与旧 z121.67 差16.883，无 MAPS/MLQ2。CASC2/2 Python46/46，3/8 几何仍 unavailable，不丢弃其他液层或搬迁角色。

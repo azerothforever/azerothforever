@@ -40,6 +40,36 @@ def squares(data, identity):
     return covered
 
 
+def expected_layers(covered, cell, column, row):
+    if (type(cell) is not int or not 0 <= cell < 256
+            or not math.isfinite(column) or not math.isfinite(row)
+            or not 0 <= column < 8 or not 0 <= row < 8):
+        raise ValueError("invalid liquid query coordinate")
+    x, y = math.floor(column), math.floor(row)
+    u, v = column - x, row - y
+    weights = ((1-u)*(1-v), u*(1-v), (1-u)*v, u*v)
+    return [dict(layer, candidate_height=math.fsum(h*w for h, w in zip(layer["heights"], weights)))
+            for layer in covered.get((cell, x, y), [])]
+
+
+def compare_point(exe, path, identity, covered, cell, column, row):
+    expected = expected_layers(covered, cell, column, row)
+    args = [str(exe), str(path), "71619", *map(str, identity), str(cell), str(column), str(row)]
+    output = subprocess.check_output(args, text=True, timeout=30)
+    if len(output) > 128 * 1024:
+        raise ValueError("liquid query output exceeds bound")
+    actual = json.loads(output)
+    if not isinstance(actual, list) or len(actual) != len(expected):
+        raise ValueError("query layer count mismatch")
+    for got, want in zip(actual, expected):
+        if not math.isclose(got["candidate_height"], want["candidate_height"], rel_tol=1e-12, abs_tol=1e-9):
+            raise ValueError("candidate geometry mismatch")
+        if {k: v for k, v in got.items() if k != "candidate_height"} != {
+                k: v for k, v in want.items() if k != "candidate_height"}:
+            raise ValueError("layer attributes/corners mismatch")
+    return actual
+
+
 def compare(exe, path, identity):
     if path.stat().st_size > 8 * 1024 * 1024:
         raise ValueError("file exceeds size bound")
@@ -64,18 +94,7 @@ def compare(exe, path, identity):
         choices.append(dry)
     count = 0
     for cell, col, row in dict.fromkeys(choices):
-        args = [str(exe), str(path), "71619", *map(str, identity),
-                str(cell), str(col + .25), str(row + .75)]
-        actual = json.loads(subprocess.check_output(args, text=True))
-        expected = covered.get((cell, col, row), [])
-        if len(actual) != len(expected):
-            raise ValueError("query layer count mismatch")
-        for got, want in zip(actual, expected):
-            if not math.isclose(got.pop("candidate_height"), want["candidate_height"],
-                                rel_tol=1e-12, abs_tol=1e-9):
-                raise ValueError("candidate geometry mismatch")
-            if got != {k: v for k, v in want.items() if k != "candidate_height"}:
-                raise ValueError("layer attributes/corners mismatch")
+        actual = compare_point(exe, path, identity, covered, cell, col + .25, row + .75)
         print(f"cell={cell} column={col} row={row} layers={len(actual)} "
               f"types={[item['type'] for item in actual]}")
         count += 1
