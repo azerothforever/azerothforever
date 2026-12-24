@@ -15,3 +15,20 @@
 ## 验收
 
 原生 VMAP 的全部544实例与共享模型保持一致，新现代地形的真实开局坐标可查询且源匹配，静态高度和 LoS 如实呈现。完整局部几何仍只有5/8条，第四仅额外一条 terrain/static geometry，尚无现代 MMAP，不得声称入场授权。
+
+## P1-D4b 真实原生联合查询结果
+
+新隔离目录仅包含 MTR2 copy、VMAP、assembler log，未创建 maps/mmaps。原生 assembler 退出0，164 个 VMAP 文件合计 1405905 bytes（162 个模型、tree/tile），独立 raw/native 全部 544 transforms、模型、bounds、tree references、32825 unique triangles 验证通过；共享 WMO 107915 的三个实例保留。MTR2 exact copy 原 SHA256 不变。
+
+| 文件 | bytes | SHA256 |
+|---|---:|---|
+| 001.vmtree | 11789 | 00c5157d8f9b5342c4c0af81e6a5073de3e2c365d6187a9cdac8c43880e4eb1e |
+| 001_39_33.vmtile | 46796 | 81ffad204e544ba0c0b9dc67844fcf04868a17747ba7cf5cf80983926a7a27cc |
+
+真实候选 (-618.518005371,-4251.669921875,38.717998505)，源 terrain38.7179 / area363、hole=false；native MTR2 height38.7179413、area363、hole=false、liquid_layers=0，原生 static ray 无命中、竖直 LoS clear。nav_status=unavailable，not_entry_authorization=true。该条仅 terrain+static evidence，未执行现代 MMAP，不冒充完整几何。独立 source/readback/native 查询、错误目录/NaN/越界拒绝通过，普通/native 构建与 CASC2/2、Python54/54、入口候选1/1；前三 mode 保留。
+
+复验：
+
+```powershell
+python -B tools/forever-casc/verify_modern_entry_collision.py
+```

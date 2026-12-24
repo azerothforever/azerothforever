@@ -6,6 +6,7 @@
 #include "MapTree.h"
 #include "ModelIgnoreFlags.h"
 #include "ModelInstance.h"
+#include "Terrain.h"
 #include "VMapDefinitions.h"
 #include "VMapMgr2.h"
 #include "WorldModel.h"
@@ -19,6 +20,7 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <stdexcept>
@@ -227,10 +229,11 @@ void CheckEntryPoint(char** argv, std::string_view mode)
 {
     bool const second = mode == "--entry-point-1-32-37";
     bool const third = mode == "--entry-point-0-31-43";
-    uint32 const map = second ? 1 : 0;
-    uint32 const tileX = third ? 31 : 32;
-    uint32 const tileY = third ? 43 : second ? 37 : 48;
-    uint32 const expectedInstances = third ? 985 : second ? 315 : 4469;
+    bool const modern = mode == "--modern-entry-point-1-39-33";
+    uint32 const map = second || modern ? 1 : 0;
+    uint32 const tileX = modern ? 39 : third ? 31 : 32;
+    uint32 const tileY = modern ? 33 : third ? 43 : second ? 37 : 48;
+    uint32 const expectedInstances = modern ? 544 : third ? 985 : second ? 315 : 4469;
     auto parse = [](std::string const& text)
     {
         std::size_t consumed = 0;
@@ -244,10 +247,41 @@ void CheckEntryPoint(char** argv, std::string_view mode)
 
     auto root = std::filesystem::canonical(argv[2]);
     GridTerrainData terrain;
-    auto mapFile = root / (third ? "maps/0004331.map" : second ? "maps/0013732.map" : "maps/0004832.map");
-    Require(terrain.Load(mapFile.string()) == TerrainMapDataReadResult::Success,
-        "entry MAPS load failed");
-    float height = terrain.getHeight(x, y);
+    float height = 0;
+    uint32 area = 0;
+    std::size_t layers = 0;
+    bool hole = false;
+    if (modern)
+    {
+        Require(!std::filesystem::exists(root / "maps") && !std::filesystem::exists(root / "mmaps"),
+            "modern entry directory must not contain legacy maps or navigation");
+        std::ifstream stream(root / "modern-1-39-33.mterrain", std::ios::binary | std::ios::ate);
+        auto size = stream.tellg();
+        Require(stream && size > 0 && size <= 8 * 1024 * 1024, "invalid modern terrain size");
+        std::vector<uint8> bytes(static_cast<std::size_t>(size));
+        stream.seekg(0);
+        Require(bool(stream.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) &&
+            stream.peek() == std::char_traits<char>::eof(), "unable to read exact modern terrain file");
+        auto grid = ReadModernTerrain(bytes, 71619, map, tileX, tileY, 782779, 786440);
+        TerrainSamplePoint point{ static_cast<float>((32.0 - x / 533.33333 - tileY) * 128),
+            static_cast<float>((32.0 - y / 533.33333 - tileX) * 128) };
+        auto sample = SampleModernTerrain(grid, point);
+        height = sample.Height;
+        area = sample.AreaId;
+        hole = sample.Hole;
+        unsigned r = static_cast<unsigned>(point.Row) / 8, c = static_cast<unsigned>(point.Column) / 8;
+        layers = QueryLiquidLayers(grid.Layers, static_cast<uint16>(r * 16 + c),
+            point.Column - c * 8, point.Row - r * 8).size();
+        Require(!hole, "modern entry terrain is a hole");
+    }
+    else
+    {
+        auto mapFile = root / (third ? "maps/0004331.map" : second ? "maps/0013732.map" : "maps/0004832.map");
+        Require(terrain.Load(mapFile.string()) == TerrainMapDataReadResult::Success,
+            "entry MAPS load failed");
+        height = terrain.getHeight(x, y);
+        area = terrain.getArea(x, y);
+    }
     Require(std::isfinite(height) && height != INVALID_HEIGHT && std::abs(double(z) - height) <= 1.0,
         "entry height differs from terrain");
 
@@ -266,6 +300,20 @@ void CheckEntryPoint(char** argv, std::string_view mode)
     bool clear = tree.isInLineOfSight(internal(z + 0.5f), internal(z + 2.0f), VMAP::ModelIgnoreFlags::Nothing);
     tree.UnloadMapTile(tileY, tileX);
     tree.UnloadMap();
+
+    if (modern)
+    {
+        std::cout << "modern_entry_point_probed=true map=" << map << " tile_x=" << tileX
+            << " tile_y=" << tileY << " world_x=" << x << " world_y=" << y << " saved_z=" << z
+            << " terrain_height=" << height << " area=" << area << " hole=" << hole
+            << " liquid_layers=" << layers << " static_hit=" << staticHit << " static_height=";
+        if (staticHit)
+            std::cout << staticHeight;
+        else
+            std::cout << "none";
+        std::cout << " vertical_los=" << clear << " nav_status=unavailable not_entry_authorization=true\n";
+        return;
+    }
 
     std::filesystem::current_path(root);
     sConfigMgr->Configure("mmap-probe.conf", {});
@@ -288,7 +336,7 @@ void CheckEntryPoint(char** argv, std::string_view mode)
 
     std::cout << "entry_point_probed=true map=" << map << " tile_x=" << tileX << " tile_y=" << tileY
         << " world_x=" << x << " world_y=" << y
-        << " saved_z=" << z << " terrain_height=" << height << " area=" << terrain.getArea(x, y)
+        << " saved_z=" << z << " terrain_height=" << height << " area=" << area
         << " static_hit=" << staticHit << " static_height=";
     if (staticHit)
         std::cout << staticHeight;
@@ -309,13 +357,14 @@ int main(int argc, char** argv)
 {
     std::string_view mode = argc > 1 ? argv[1] : "";
     bool entryPoint = argc == 6 && (mode == "--entry-point" || mode == "--entry-point-1-32-37" ||
-        mode == "--entry-point-0-31-43");
+        mode == "--entry-point-0-31-43" || mode == "--modern-entry-point-1-39-33");
     if (!entryPoint && argc != 3 && argc != 4 && !(argc == 8 && std::string(argv[1]) == "--map-only"))
     {
         std::cerr << "Usage: forever_runtime_probe <verified-map> <verified-vmaps-dir> [mmap-data-dir]\n"
             "       forever_runtime_probe --entry-point <verified-pilot-data-dir> x y z\n"
             "       forever_runtime_probe --entry-point-1-32-37 <verified-second-data-dir> x y z\n"
-            "       forever_runtime_probe --entry-point-0-31-43 <verified-third-data-dir> x y z\n";
+            "       forever_runtime_probe --entry-point-0-31-43 <verified-third-data-dir> x y z\n"
+            "       forever_runtime_probe --modern-entry-point-1-39-33 <verified-fourth-data-dir> x y z\n";
         return 2;
     }
     try

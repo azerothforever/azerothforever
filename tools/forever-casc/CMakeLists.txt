@@ -39,5 +39,5 @@ if (TARGET common AND TARGET g3dlib)
   add_executable(forever_runtime_probe runtime_probe.cpp
     ${CMAKE_SOURCE_DIR}/src/server/game/Grids/GridTerrainData.cpp)
   target_include_directories(forever_runtime_probe PRIVATE ${CMAKE_SOURCE_DIR}/src/server/game/Grids)
-  target_link_libraries(forever_runtime_probe PRIVATE common acore-core-interface)
+  target_link_libraries(forever_runtime_probe PRIVATE common acore-core-interface forever_wdc5)
 endif()

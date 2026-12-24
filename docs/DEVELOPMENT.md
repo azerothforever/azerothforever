@@ -362,3 +362,5 @@ Validate the authenticated account and response layout.
 - [x] P1-D3b：真实 1(30,12) MTR2 159623 bytes（15液层）、1(39,33) 205658 bytes（114液层、2高分辨率洞cell），各256/37120 cell/heights；MLQ2 原字节完全保留，6真实 C++/Python/source 查询含双层 overlap、不同 type、真实 hole 匹配。普通/native Release，CASC2/2 Python51/51 style通过，原旧 MAPS 严格拒绝。尚缺两图块 VMAP/MMAP。
 
 - [x] P1-D4a：真实 Map1(39,33) raw 544 实例/162 模型/32825 三角形、611793 bytes，root107915共享3独立实例、root110985缺12不补造，原 plan blocker不变，独立源读回/原第二第三/MTR2 hash 不变；CASC2/2 Python52/52，待 native VMAP（不降级 MAPS）。
+
+- [x] P1-D4b：Map1(39,33) native VMAP 544实例/162模型、164 files/1405905 bytes；真实 MTR2+VMAP 候选 height38.7179413/area363/hole false/0液层、静态无命中与竖直LoS clear，nav_status=unavailable。CASC2/2 Python54/54 入口1/1，未生成旧MAPS/MMAP；完整局部几何仍5/8。
