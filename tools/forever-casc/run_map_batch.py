@@ -81,6 +81,20 @@ def write_record(path, record):
     publish(temp, path)
 
 
+def native_sample(output):
+    rows = [line for line in output.splitlines() if line.startswith("native_map_only=true")]
+    if len(rows) != 1:
+        raise ValueError("missing or duplicate native sample")
+    match = re.fullmatch(r"native_map_only=true height=([^ ]+) area=([0-9]+)", rows[0])
+    if not match:
+        raise ValueError("invalid native sample")
+    height, area = float(match[1]), int(match[2])
+    if not math.isfinite(height) or not 0 <= area <= 65535:
+        raise ValueError("invalid native height or area")
+    # GridTerrainData.h sentinel, checked by the native --map-only probe.
+    return {"height": height, "area": area, "hole": height == -100000.0}
+
+
 def run_native(path, tile, sample, point=None):
     x, y = coordinates(tile) if point is None else point
     proc = subprocess.run([str(NATIVE), "--map-only", str(path), str(x), str(y), str(sample["height"]),
@@ -88,6 +102,7 @@ def run_native(path, tile, sample, point=None):
                           capture_output=True, text=True, errors="replace", timeout=30)
     if proc.returncode or "native_map_only=true" not in proc.stdout:
         raise ValueError(f"native terrain check failed: {proc.stderr[:200]}")
+    return native_sample(proc.stdout)
 
 
 def recover(directory, content, manifest_hash):

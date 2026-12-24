@@ -2,6 +2,8 @@
 import unittest
 
 from verify_start_candidates import candidate_points, compare_point, parse_legacy, tile_for
+from run_map_batch import native_sample
+from verify_world_entry_candidates import expected
 
 
 class TestStartCandidates(unittest.TestCase):
@@ -16,6 +18,23 @@ class TestStartCandidates(unittest.TestCase):
         self.assertEqual(missing, [(95, 1)])
         self.assertEqual(old, [(1, 6)])
         self.assertEqual(tile_for(rows[1, 1]), (0, 32, 48))
+
+    def test_native_evidence(self):
+        self.assertEqual(native_sample("native_map_only=true height=83.53 area=9"),
+                         {"height": 83.53, "area": 9, "hole": False})
+        self.assertTrue(native_sample("native_map_only=true height=-100000 area=9")["hole"])
+        for bad in ("", "native_map_only=true height=nan area=9",
+                    "native_map_only=true height=1 area=65536",
+                    "native_map_only=true height=1 area=9\nnative_map_only=true height=1 area=9"):
+            with self.assertRaises(ValueError):
+                native_sample(bad)
+        point = {"native_status": "native_point_verified", "actual_height": 83.53, "native_runtime_height": 83.54,
+                 "actual_area": 9, "native_runtime_area": 9, "hole": False, "native_runtime_hole": False,
+                 "legacy_xyz": (-8949.95, -132.493, 83.5312)}
+        self.assertEqual(expected(point), "candidate_geometry_match")
+        self.assertEqual(expected(dict(point, legacy_xyz=(0, 0, 85))), "height_mismatch")
+        self.assertEqual(expected(dict(point, native_runtime_hole=True)), "evidence_mismatch")
+        self.assertEqual(expected(dict(point, native_status="unavailable")), "evidence_unavailable")
 
     def test_invalid_legacy(self):
         prefix = "INSERT INTO `playercreateinfo` VALUES "

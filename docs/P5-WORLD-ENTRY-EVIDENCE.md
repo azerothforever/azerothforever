@@ -14,3 +14,7 @@ P5-B1 只读取精确 owner/GUID 位置，P5-A1 编码候选初始化。P4-A5/P1
 ## 风险、迁移及验收
 
 不新增 SQL，不修改客户端、正式 world listener、legacy runtime；查询仅由本地 probe 证据驱动。必须保留 Map DB2 加密不可读、缺 native 图块和旧高度不符的限制。编译目标及全协议 CTest，C++ lint；记录真实 8 点与每类结果数量，缺数据不能默认匹配。后续场景加载、VMAP/MMAP 碰撞及权限规则继续严格独立验收。
+
+## P5-B2 实测
+
+Win64 Release 候选入场分类专项 1/1（0.04 秒），CASC 原生 2/2、全 Python CASC 28/28、全协议 CTest 25/25（57.63 秒，隔离 MySQL 38.88 秒后正常停止），C++ codestyle 全通过。实际 8 个源 ADT 开局候选点重新取证，5 个有独立 native MAPS 精确高度/区域/洞验证，C++ 和独立 Python 分类 5 个 CandidateGeometryMatch；3 个证据不足 EvidenceUnavailable，其中 1 个旧保存高度与源地表差明显（保留差值，不自动修正），绝不默认匹配。真实 native 高度与 area 来自实际 native runtime stdout，独立 Python MAPS 解析仍对照。无正式入场授权、生产报文或客户端修改。

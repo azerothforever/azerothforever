@@ -122,8 +122,9 @@ def check_native_point(path, point, tile, source):
     sample = {"height": source["actual_height"], "area": source["actual_area"], "hole": source["hole"]}
     result = inspect(path, tile["tile_x"], tile["tile_y"], *coords)
     check_sample(result, sample)
-    run_native(path, tile, sample, coords)
-    return result["sample_height"]
+    native = run_native(path, tile, sample, coords)
+    return {"native_map_height": result["sample_height"], "native_runtime_height": native["height"],
+            "native_runtime_area": native["area"], "native_runtime_hole": native["hole"]}
 
 
 def main():
@@ -167,7 +168,7 @@ def main():
                     row["native_status"] = "no_verified_batch_artifact"
                 else:
                     try:
-                        row["native_map_height"] = check_native_point(artifact, point, tile, row)
+                        row.update(check_native_point(artifact, point, tile, row))
                         row["native_status"] = "native_point_verified"
                     except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
                         row.update(native_status="unavailable", native_reason=str(exc))
