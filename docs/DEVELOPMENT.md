@@ -378,3 +378,5 @@ Validate the authenticated account and response layout.
 - [x] P1-D7d：第五现代 MMAP 实际65536地面/708 terrain+300 WMO液体三角面、130008 combined solid tris；native Detour 5671poly（5610ground/61water）、9709verts；候选投影0.727661133m、5m真实目标完整1poly/2point路径、四WMO液面复核、独立源/文件头/hash检查。CASC2/2、Python65/65、协议1/1、native Release/style、原第四/前三/pilot回归。7/8候选完成实验性地面/静态/局部寻路，race5源高度不匹配未闭合，仍无真实登录或入场。
 
 - [x] P1-D8a：race5第六图块地表138.553比保存121.67高16.883，真实 parent85944/root110650、局部组110655/逻辑1490 AABB唯一包含保存点；组2650顶点/3034 BSP面，支持地下 WMO 假设但未证实脚下 floor。27 groups全干、598实际定义引用与set并集全闭合，root106695缺20、set0空，保留1 plan blocker；不补造定义。源 plan 2705782 bytes、370 direct+5 WMO+104 embedded预计479实例；普通/native Release、CASC2/2、Python67/67、style、第五raw回归、错误图块拒绝。未改坐标、未导出、无入场授权。
+
+- [x] P1-D8b：第六 raw 479实例（370 direct、5 WMO、104 embedded）64模型/34659三角面/66文件693165B，实际source2705782B；所有父变换/27组逻辑ID/BSP/AABB及引用精确匹配，106695 actual118、selected0。原始组三角面1694/2879 Z121.670416348（与保存Z差0.000418m）、2431 Z128.306157695，支持真实地下层结构。仍待实际 native tree floor/ceiling/LoS/LocationInfo；CASC2/2、Python69/69、普通/native、style、第四第五raw以及3负例通过。

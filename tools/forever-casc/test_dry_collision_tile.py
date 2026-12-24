@@ -5,6 +5,7 @@ import struct
 from verify_dry_collision_tile import PARENTS, THIRD_PARENTS, THIRD_TILE, FOURTH_TILE, FOURTH_PARENTS, validate_registry
 from merge_vmap_tile import allocate_ids
 from verify_dry_collision_tile import FIFTH_TILE, FIFTH_PARENTS, verify_fifth_liquids, liquid_fingerprint
+from verify_dry_collision_tile import SIXTH_TILE, SIXTH_PARENTS, vertical_mesh_hits
 from verify_legacy_wmo_liquid import EXPECTED
 
 
@@ -70,6 +71,31 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual((len(direct), len(embedded)), (434, 181))
         with self.assertRaises(ValueError):
             validate_registry(reg, FOURTH_TILE)
+
+    def test_vertical_raw_projection(self):
+        # Two distinct floors, plus a triangle parallel to the vertical ray.
+        vertices=(0.,0.,2., 1.,0.,2., 0.,1.,2., 0.,0.,5., 1.,0.,5., 0.,1.,5.,
+                   0.,0.,0., 0.,0.,1., 0.,1.,1.)
+        group=(0,0,(),struct.pack("<I27f",9,*vertices),tuple(range(9)),b"",None)
+        self.assertEqual(vertical_mesh_hits(group,(.25,.25,3.)),[(0,2.),(1,5.)])
+        self.assertEqual(vertical_mesh_hits(group,(2.,2.,3.)),[])
+
+    def test_sixth_shortfall_empty_set_registry(self):
+        reserved=sorted(list(range(1,643))+list(SIXTH_PARENTS))
+        keys=[(p,i) for p,fields in SIXTH_PARENTS.items() for i in range(fields[3])]
+        ids=allocate_ids(set(reserved),keys)
+        reg={"tile":list(SIXTH_TILE),"reserved":reserved,
+             "direct":[{"id":i,"model":1000} for i in range(1,371)],
+             "embedded":[{"parent":p,"index":i,"id":ids[p,i],"model":1001} for p,i in keys]}
+        direct,embedded=validate_registry(reg,SIXTH_TILE)
+        self.assertEqual((len(direct),len(embedded)),(370,104))
+        self.assertFalse(any(p==140627 for p,_ in embedded))
+        bad=copy.deepcopy(reg)
+        bad["embedded"][0]["parent"]=140627
+        with self.assertRaises(ValueError):
+            validate_registry(bad,SIXTH_TILE)
+        with self.assertRaises(ValueError):
+            validate_registry(reg,FIFTH_TILE)
 
     def test_fifth_liquid_fingerprint(self):
         groups = []
