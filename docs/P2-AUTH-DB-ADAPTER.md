@@ -14,3 +14,9 @@
 - C++ 测试目标在现有 isolated MySQL verifier 脚本中以 unique shared-memory 名、测试 DB 及进程临时 secret 启动，验证真实 C API prepared reads、动态随机 SRP2 proof → persisted ticket、真实两独立 repository 连接并发消费一次，ticket 绑定和授权局限。旧表、用户真实 MySQL data 不读不写；测试关闭 isolated server。暂不开放生产 listener 或真实数据库登录。
 
 后续以实际 BNet/HTTPS server app 组合 repository + LocalLoginService + v2 Session，使用显式 TLS certificate/CA 和实际 game accounts，剩余 Realm/world 适配与真实客户端测试独立推进。
+
+## 2026-12-24 Windows 验证
+
+- 实际 MySQL 8.4.13 独立共享内存实例，C++ prepared repository 与持久化票据测试通过；独立运行 1/1（24.40 秒），完整协议回归 9/9（31.97 秒）。
+- 动态 SRP2 凭据、授权游戏账号过滤、两条独立数据库连接竞争的一次性票据消费均通过；未触及现有 MySQL 数据。
+- 当前已验证数据库适配器，尚未集成实际服务入口，也未验证正式客户端登录。

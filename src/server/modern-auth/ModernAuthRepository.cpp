@@ -1,0 +1,413 @@
+/*
+ * This file is part of the AzerothForever Project. See AUTHORS file for Copyright information.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include "ModernAuthRepository.h"
+#include <mysql.h>
+#include <array>
+#include <mutex>
+#include <openssl/crypto.h>
+#include <stdexcept>
+#include <string_view>
+
+namespace Forever::Bnet
+{
+namespace
+{
+class MysqlError : public std::runtime_error
+{
+public:
+    explicit MysqlError(unsigned code) : std::runtime_error("Modern auth database operation failed (" + std::to_string(code) + ')'), Code(code) { }
+    unsigned const Code;
+};
+
+// Calls may originate on different worker threads; each invocation is serialized on the connection.
+class ThreadScope
+{
+public:
+    ThreadScope()
+    {
+        if (mysql_thread_init())
+            throw std::runtime_error("Modern auth database thread initialization failed");
+    }
+    ~ThreadScope() { mysql_thread_end(); }
+};
+
+using Connection = std::unique_ptr<MYSQL, decltype(&mysql_close)>;
+using Stmt = std::unique_ptr<MYSQL_STMT, decltype(&mysql_stmt_close)>;
+
+void RequireOption(MYSQL* db, mysql_option option, void const* value)
+{
+    if (mysql_options(db, option, value))
+        throw MysqlError(mysql_errno(db));
+}
+
+class Statement
+{
+public:
+    Statement(MYSQL* db, std::string_view sql) : _stmt(mysql_stmt_init(db), mysql_stmt_close)
+    {
+        if (!_stmt)
+            throw MysqlError(mysql_errno(db));
+        Check(mysql_stmt_prepare(_stmt.get(), sql.data(), static_cast<unsigned long>(sql.size())));
+    }
+    template <std::size_t N>
+    void Execute(std::array<MYSQL_BIND, N>& params)
+    {
+        if (mysql_stmt_param_count(_stmt.get()) != N)
+            throw std::runtime_error("Modern auth statement parameter mismatch");
+        Check(mysql_stmt_bind_param(_stmt.get(), params.data()));
+        Check(mysql_stmt_execute(_stmt.get()));
+    }
+    template <std::size_t N>
+    std::uint64_t Result(std::array<MYSQL_BIND, N>& columns)
+    {
+        if (mysql_stmt_field_count(_stmt.get()) != N)
+            throw std::runtime_error("Modern auth statement result mismatch");
+        Check(mysql_stmt_bind_result(_stmt.get(), columns.data()));
+        Check(mysql_stmt_store_result(_stmt.get()));
+        return mysql_stmt_num_rows(_stmt.get());
+    }
+    bool Next()
+    {
+        int status = mysql_stmt_fetch(_stmt.get());
+        if (status == MYSQL_NO_DATA)
+            return false;
+        Check(status);
+        return true;
+    }
+    std::uint64_t Affected() const
+    {
+        auto rows = mysql_stmt_affected_rows(_stmt.get());
+        if (rows == static_cast<my_ulonglong>(-1))
+            throw MysqlError(mysql_stmt_errno(_stmt.get()));
+        return rows;
+    }
+
+private:
+    void Check(int result) const
+    {
+        if (result)
+            throw MysqlError(mysql_stmt_errno(_stmt.get()));
+    }
+    Stmt _stmt;
+};
+
+MYSQL_BIND Number(std::uint64_t& value)
+{
+    MYSQL_BIND bind{};
+    bind.buffer_type = MYSQL_TYPE_LONGLONG;
+    bind.buffer = &value;
+    bind.is_unsigned = true;
+    return bind;
+}
+MYSQL_BIND Number(std::uint32_t& value)
+{
+    MYSQL_BIND bind{};
+    bind.buffer_type = MYSQL_TYPE_LONG;
+    bind.buffer = &value;
+    bind.is_unsigned = true;
+    return bind;
+}
+MYSQL_BIND Number(std::uint8_t& value)
+{
+    MYSQL_BIND bind{};
+    bind.buffer_type = MYSQL_TYPE_TINY;
+    bind.buffer = &value;
+    bind.is_unsigned = true;
+    return bind;
+}
+MYSQL_BIND Text(std::string_view text, unsigned long& length)
+{
+    MYSQL_BIND bind{};
+    length = static_cast<unsigned long>(text.size());
+    bind.buffer_type = MYSQL_TYPE_STRING;
+    bind.buffer = const_cast<char*>(text.data());
+    bind.buffer_length = length;
+    bind.length = &length;
+    return bind;
+}
+
+template <std::size_t Size>
+MYSQL_BIND Binary(std::array<std::uint8_t, Size>& bytes, unsigned long& length)
+{
+    MYSQL_BIND bind{};
+    length = static_cast<unsigned long>(Size);
+    bind.buffer_type = MYSQL_TYPE_BLOB;
+    bind.buffer = bytes.data();
+    bind.buffer_length = length;
+    bind.length = &length;
+    return bind;
+}
+
+template <std::size_t Size>
+MYSQL_BIND OutputText(std::array<char, Size>& bytes, unsigned long& length)
+{
+    MYSQL_BIND bind{};
+    bind.buffer_type = MYSQL_TYPE_STRING;
+    bind.buffer = bytes.data();
+    bind.buffer_length = static_cast<unsigned long>(Size);
+    bind.length = &length;
+    return bind;
+}
+
+constexpr std::string_view TicketPrefix = "TC-";
+}
+
+ModernMysqlLibrary::ModernMysqlLibrary()
+{
+    if (mysql_library_init(0, nullptr, nullptr))
+        throw std::runtime_error("MySQL client library initialization failed");
+}
+ModernMysqlLibrary::~ModernMysqlLibrary() { mysql_library_end(); }
+
+class ModernAuthRepository::Impl
+{
+public:
+    Impl(ModernDbOptions const& options, std::chrono::seconds lifetime) : Db(nullptr, mysql_close), Lifetime(lifetime)
+    {
+        if (options.User.empty() || options.Database.empty() || lifetime <= std::chrono::seconds::zero() ||
+            lifetime > std::chrono::hours(1))
+            throw std::invalid_argument("Invalid modern auth database options");
+        ThreadScope thread;
+        Db.reset(mysql_init(nullptr));
+        if (!Db)
+            throw std::runtime_error("MySQL connection initialization failed");
+        unsigned timeout = 5;
+        RequireOption(Db.get(), MYSQL_OPT_CONNECT_TIMEOUT, &timeout);
+        RequireOption(Db.get(), MYSQL_OPT_READ_TIMEOUT, &timeout);
+        RequireOption(Db.get(), MYSQL_OPT_WRITE_TIMEOUT, &timeout);
+        unsigned protocol = MYSQL_PROTOCOL_TCP;
+        if (!options.SharedMemoryName.empty())
+        {
+#ifdef _WIN32
+            if (options.Host != "localhost")
+                throw std::invalid_argument("MySQL shared memory must be local");
+            protocol = MYSQL_PROTOCOL_MEMORY;
+            RequireOption(Db.get(), MYSQL_SHARED_MEMORY_BASE_NAME, options.SharedMemoryName.c_str());
+#else
+            throw std::invalid_argument("MySQL shared memory is Windows-only");
+#endif
+        }
+        else
+        {
+            if (options.Host.empty() || options.CertificateAuthority.empty() || !options.Port)
+                throw std::invalid_argument("MySQL TCP requires an explicit trusted CA and server identity");
+            mysql_ssl_mode mode = SSL_MODE_VERIFY_IDENTITY;
+            RequireOption(Db.get(), MYSQL_OPT_SSL_CA, options.CertificateAuthority.c_str());
+            RequireOption(Db.get(), MYSQL_OPT_SSL_MODE, &mode);
+        }
+        RequireOption(Db.get(), MYSQL_OPT_PROTOCOL, &protocol);
+        if (!mysql_real_connect(Db.get(), options.Host.c_str(), options.User.c_str(), options.Password.c_str(),
+            options.Database.c_str(), options.Port, nullptr, 0))
+            throw MysqlError(mysql_errno(Db.get()));
+        if (mysql_set_character_set(Db.get(), "utf8mb4"))
+            throw MysqlError(mysql_errno(Db.get()));
+    }
+    ~Impl()
+    {
+        // Close in an initialized client thread; the owning library outlives the repository.
+        if (Db)
+        {
+            if (!mysql_thread_init())
+            {
+                Db.reset();
+                mysql_thread_end();
+            }
+        }
+    }
+    void Execute(char const* sql)
+    {
+        if (mysql_query(Db.get(), sql))
+            throw MysqlError(mysql_errno(Db.get()));
+    }
+    std::optional<AccountId> TicketAccount(Detail::TokenDigest& digest, bool consumed)
+    {
+        Statement stmt(Db.get(), consumed ?
+            "SELECT bnet_account_id FROM forever_bnet_login_ticket WHERE digest=? AND consumed_at IS NOT NULL" :
+            "SELECT t.bnet_account_id FROM forever_bnet_login_ticket t JOIN forever_bnet_account a ON a.id=t.bnet_account_id "
+            "WHERE t.digest=? AND t.consumed_at IS NULL AND t.revoked_at IS NULL AND t.expires_at>UTC_TIMESTAMP(6) AND a.enabled=1");
+        unsigned long length = 0;
+        std::array params{ Binary(digest, length) };
+        stmt.Execute(params);
+        AccountId id = 0;
+        std::array columns{ Number(id) };
+        auto rows = stmt.Result(columns);
+        if (!rows)
+            return {};
+        if (rows != 1 || !stmt.Next() || !id)
+            throw std::runtime_error("Invalid modern ticket result");
+        return id;
+    }
+    Connection Db;
+    std::chrono::seconds Lifetime;
+    std::mutex Mutex;
+};
+
+ModernAuthRepository::ModernAuthRepository(ModernDbOptions const& options, std::chrono::seconds lifetime)
+    : _impl(std::make_unique<Impl>(options, lifetime)) { }
+ModernAuthRepository::~ModernAuthRepository() = default;
+
+std::optional<LocalAccount> ModernAuthRepository::AccountByLogin(std::string_view login)
+{
+    ThreadScope thread;
+    std::lock_guard lock(_impl->Mutex);
+    Statement stmt(_impl->Db.get(), "SELECT id,login,srp_salt,srp_verifier,enabled FROM forever_bnet_account WHERE login=? AND srp_version=2");
+    unsigned long inputLength = 0;
+    std::array params{ Text(login, inputLength) };
+    stmt.Execute(params);
+    LocalAccount account{};
+    std::array<char, 70> name{};
+    unsigned long nameLength = 0, saltLength = 0, verifierLength = 0;
+    std::uint8_t enabled = 0;
+    std::array columns{ Number(account.Id), OutputText(name, nameLength), Binary(account.Credentials.PasswordSalt, saltLength),
+        Binary(account.Credentials.PasswordVerifier, verifierLength), Number(enabled) };
+    auto rows = stmt.Result(columns);
+    if (!rows)
+        return {};
+    if (rows != 1 || !stmt.Next() || !account.Id || !nameLength || nameLength > name.size() ||
+        saltLength != account.Credentials.PasswordSalt.size() || verifierLength != account.Credentials.PasswordVerifier.size())
+        throw std::runtime_error("Invalid modern account record");
+    account.Login.assign(name.data(), nameLength);
+    account.Enabled = enabled == 1;
+    return account;
+}
+
+bool ModernAuthRepository::AccountActive(AccountId id)
+{
+    ThreadScope thread;
+    std::lock_guard lock(_impl->Mutex);
+    Statement stmt(_impl->Db.get(), "SELECT enabled FROM forever_bnet_account WHERE id=? AND srp_version=2");
+    std::array params{ Number(id) };
+    stmt.Execute(params);
+    std::uint8_t enabled = 0;
+    std::array columns{ Number(enabled) };
+    return stmt.Result(columns) == 1 && stmt.Next() && enabled == 1;
+}
+
+std::vector<DatabaseGameAccount> ModernAuthRepository::GameAccounts(AccountId id)
+{
+    ThreadScope thread;
+    std::lock_guard lock(_impl->Mutex);
+    Statement stmt(_impl->Db.get(), "SELECT g.game_account_id,g.display_name,a.expansion,g.region "
+        "FROM forever_bnet_game_account g JOIN forever_bnet_account b ON b.id=g.bnet_account_id "
+        "JOIN account a ON a.id=g.game_account_id WHERE g.bnet_account_id=? AND b.enabled=1 AND a.locked=0 "
+        "AND a.lock_country IN ('00','') AND NOT EXISTS (SELECT 1 FROM account_banned ban WHERE ban.id=a.id "
+        "AND ban.active=1 AND (ban.unbandate=ban.bandate OR ban.unbandate>UNIX_TIMESTAMP())) "
+        "ORDER BY g.game_account_id LIMIT 65");
+    std::array params{ Number(id) };
+    stmt.Execute(params);
+    std::uint32_t game = 0;
+    std::uint8_t expansion = 0, region = 0;
+    std::array<char, 512> name{};
+    unsigned long length = 0;
+    std::array columns{ Number(game), OutputText(name, length), Number(expansion), Number(region) };
+    auto rows = stmt.Result(columns);
+    if (rows > 64)
+        throw std::runtime_error("Modern game account mapping exceeds bound");
+    std::vector<DatabaseGameAccount> result;
+    while (stmt.Next())
+    {
+        if (!game || !region || !length || length > 128)
+            throw std::runtime_error("Invalid modern game account mapping");
+        result.push_back({ game, { name.data(), length }, expansion, region });
+    }
+    return result;
+}
+
+std::optional<std::string> ModernAuthRepository::IssueForVerifiedAccount(AccountId account, TimePoint)
+{
+    if (!account)
+        return {};
+    ThreadScope thread;
+    std::lock_guard lock(_impl->Mutex);
+    _impl->Execute("DELETE FROM forever_bnet_login_ticket WHERE expires_at<=UTC_TIMESTAMP(6) LIMIT 1000");
+    for (unsigned attempt = 0; attempt < 3; ++attempt)
+    {
+        auto token = Detail::MakeToken(TicketPrefix);
+        auto digest = Detail::DigestToken(token, TicketPrefix);
+        if (!digest)
+            return {};
+        try
+        {
+            Statement stmt(_impl->Db.get(), "INSERT INTO forever_bnet_login_ticket(digest,bnet_account_id,issued_at,expires_at) "
+                "SELECT ?,id,UTC_TIMESTAMP(6),TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(6)) FROM forever_bnet_account WHERE id=? AND enabled=1");
+            unsigned long length = 0;
+            auto lifetime = static_cast<std::uint32_t>(_impl->Lifetime.count());
+            std::array params{ Binary(*digest, length), Number(lifetime), Number(account) };
+            stmt.Execute(params);
+            if (stmt.Affected() == 1)
+                return token;
+            OPENSSL_cleanse(token.data(), token.size());
+            return {};
+        }
+        catch (MysqlError const& error)
+        {
+            OPENSSL_cleanse(token.data(), token.size());
+            if (error.Code != 1062) // duplicate digest; never replay the same raw token
+                throw;
+        }
+    }
+    return {};
+}
+
+std::optional<LoginTicketBackend::AccountId> ModernAuthRepository::Lookup(std::string_view token, TimePoint)
+{
+    auto digest = Detail::DigestToken(token, TicketPrefix);
+    if (!digest)
+        return {};
+    ThreadScope thread;
+    std::lock_guard lock(_impl->Mutex);
+    return _impl->TicketAccount(*digest, false);
+}
+
+std::optional<LoginTicketBackend::AccountId> ModernAuthRepository::Consume(std::string_view token, TimePoint)
+{
+    auto digest = Detail::DigestToken(token, TicketPrefix);
+    if (!digest)
+        return {};
+    ThreadScope thread;
+    std::lock_guard lock(_impl->Mutex);
+    _impl->Execute("START TRANSACTION");
+    try
+    {
+        Statement stmt(_impl->Db.get(), "UPDATE forever_bnet_login_ticket t JOIN forever_bnet_account a ON a.id=t.bnet_account_id "
+            "SET t.consumed_at=UTC_TIMESTAMP(6) WHERE t.digest=? AND t.consumed_at IS NULL AND t.revoked_at IS NULL "
+            "AND t.expires_at>UTC_TIMESTAMP(6) AND a.enabled=1");
+        unsigned long length = 0;
+        std::array params{ Binary(*digest, length) };
+        stmt.Execute(params);
+        if (stmt.Affected() != 1)
+        {
+            _impl->Execute("ROLLBACK");
+            return {};
+        }
+        auto account = _impl->TicketAccount(*digest, true);
+        if (!account)
+            throw std::runtime_error("Consumed modern ticket account unavailable");
+        _impl->Execute("COMMIT");
+        return account;
+    }
+    catch (...)
+    {
+        // Never retry a consume whose commit outcome may be uncertain.
+        mysql_query(_impl->Db.get(), "ROLLBACK");
+        throw;
+    }
+}
+
+bool ModernAuthRepository::Revoke(std::string_view token)
+{
+    auto digest = Detail::DigestToken(token, TicketPrefix);
+    if (!digest)
+        return false;
+    ThreadScope thread;
+    std::lock_guard lock(_impl->Mutex);
+    Statement stmt(_impl->Db.get(), "UPDATE forever_bnet_login_ticket SET revoked_at=UTC_TIMESTAMP(6) "
+        "WHERE digest=? AND revoked_at IS NULL");
+    unsigned long length = 0;
+    std::array params{ Binary(*digest, length) };
+    stmt.Execute(params);
+    return stmt.Affected() == 1;
+}
+}

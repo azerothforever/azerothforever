@@ -52,7 +52,8 @@ public:
     using AccountActive = std::function<bool(AccountId)>;
 
     LocalLoginService(AccountLookup lookup, AccountActive active,
-        std::chrono::seconds lifetime = std::chrono::seconds(60), std::size_t capacity = 256);
+        std::chrono::seconds lifetime = std::chrono::seconds(60), std::size_t capacity = 256,
+        std::shared_ptr<LoginTicketBackend> tickets = {});
     ~LocalLoginService();
 
     std::optional<LoginChallengeReply> Begin(std::string_view login, TimePoint now);
@@ -84,7 +85,7 @@ private:
     Srp2::Value _dummyVerifier{};
     std::mutex _mutex;
     std::map<Detail::TokenDigest, Pending> _pending;
-    LoginTicketStore _tickets;
+    std::shared_ptr<LoginTicketBackend> _tickets;
 };
 }
 

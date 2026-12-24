@@ -17,22 +17,33 @@
 
 namespace Forever::Bnet
 {
-// Process-local short-lived web tickets. These are not worldserver session keys.
-class LoginTicketStore
+// Web tickets are distinct from worldserver session keys. The memory and persistent backends share this contract.
+class LoginTicketBackend
 {
 public:
     using Clock = std::chrono::steady_clock;
     using TimePoint = Clock::time_point;
     using AccountId = std::uint64_t;
+    virtual ~LoginTicketBackend() = default;
+    virtual std::optional<std::string> IssueForVerifiedAccount(AccountId account, TimePoint now) = 0;
+    virtual std::optional<AccountId> Lookup(std::string_view token, TimePoint now) = 0;
+    virtual std::optional<AccountId> Consume(std::string_view token, TimePoint now) = 0;
+    virtual bool Revoke(std::string_view token) = 0;
+};
+
+// Process-local short-lived implementation for tests and isolated single-process use.
+class LoginTicketStore final : public LoginTicketBackend
+{
+public:
 
     explicit LoginTicketStore(std::chrono::seconds lifetime = std::chrono::minutes(5),
         std::size_t capacity = 1024);
 
     // Only the caller's verified local account can be given a ticket.
-    std::optional<std::string> IssueForVerifiedAccount(AccountId account, TimePoint now = Clock::now());
-    std::optional<AccountId> Lookup(std::string_view token, TimePoint now = Clock::now());
-    std::optional<AccountId> Consume(std::string_view token, TimePoint now = Clock::now());
-    bool Revoke(std::string_view token);
+    std::optional<std::string> IssueForVerifiedAccount(AccountId account, TimePoint now = Clock::now()) override;
+    std::optional<AccountId> Lookup(std::string_view token, TimePoint now = Clock::now()) override;
+    std::optional<AccountId> Consume(std::string_view token, TimePoint now = Clock::now()) override;
+    bool Revoke(std::string_view token) override;
 
 private:
     struct Ticket

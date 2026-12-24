@@ -90,7 +90,7 @@ class IsolatedMySQL:
         self.env.pop("MYSQL_PWD", None)
 
 
-def verify(db):
+def verify(db, adapter_test=None):
     db.run("CREATE DATABASE `af_modern_test` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;")
     database = "af_modern_test"
     def run(sql):
@@ -100,6 +100,8 @@ def verify(db):
     base = (db.repo / "data/sql/base/db_auth/account.sql").read_text(encoding="utf-8-sig")
     migration = (db.repo / "data/sql/updates/db_auth/2026_12_24_00.sql").read_text(encoding="utf-8-sig")
     run(base)
+    if adapter_test:
+        run((db.repo / "data/sql/base/db_auth/account_banned.sql").read_text(encoding="utf-8-sig"))
     columns = run("SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='af_modern_test' AND TABLE_NAME='account';")
     assert run("SELECT COUNT(*) FROM account;") == "0"
     run(migration)
@@ -107,7 +109,12 @@ def verify(db):
     assert run("SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='af_modern_test' AND TABLE_NAME='account';") == columns
     assert run("SELECT COUNT(*) FROM account;") == "0"
     assert run("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='af_modern_test' AND TABLE_NAME IN ('forever_bnet_account','forever_bnet_game_account','forever_bnet_login_ticket');") == "3"
-    values = "UNHEX(REPEAT('11',32)),UNHEX(REPEAT('22',256)),UTC_TIMESTAMP(6)"
+    if adapter_test:
+        from verify_srp2_vectors import generate
+        fixture = generate()[0]
+        values = f"UNHEX('{fixture[2]}'),UNHEX('{fixture[5]}'),UTC_TIMESTAMP(6)"
+    else:
+        values = "UNHEX(REPEAT('11',32)),UNHEX(REPEAT('22',256)),UTC_TIMESTAMP(6)"
     run("INSERT INTO forever_bnet_account(login,srp_salt,srp_verifier,created_at) VALUES ('SYNTHETIC@LOCAL'," + values + ");")
     reject("INSERT INTO forever_bnet_account(login,srp_salt,srp_verifier,created_at) VALUES ('synthetic@local'," + values + ");")
     reject("INSERT INTO forever_bnet_account(login,srp_version,srp_salt,srp_verifier,created_at) VALUES ('BAD@LOCAL',1," + values + ");")
@@ -143,21 +150,38 @@ def verify(db):
     run(f"UPDATE forever_bnet_account SET enabled=1 WHERE id={account};")
     assert consume(disabled) == 1
     reject(f"INSERT INTO forever_bnet_login_ticket(digest,bnet_account_id,issued_at,expires_at) VALUES (UNHEX(REPEAT('EE',32)),{account},UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 2 HOUR);")
+    if adapter_test:
+        run("INSERT INTO account(username,salt,verifier) VALUES ('SYNTHETIC_BANNED_GAME',UNHEX(REPEAT('55',32)),UNHEX(REPEAT('66',32)));")
+        banned = int(run("SELECT id FROM account WHERE username='SYNTHETIC_BANNED_GAME';"))
+        run(f"INSERT INTO forever_bnet_game_account(game_account_id,bnet_account_id,display_name,region) VALUES ({banned},{account},'SyntheticBanned',2);")
+        run(f"INSERT INTO account_banned(id,bandate,unbandate,bannedby,banreason,active) VALUES ({banned},UNIX_TIMESTAMP(),UNIX_TIMESTAMP(),'test','synthetic',1);")
+        env = db.env.copy()
+        env.update(AF_AUTH_TEST_MEMORY=db.shared_name, AF_AUTH_TEST_PASSWORD=db.env["MYSQL_PWD"], AF_AUTH_TEST_DATABASE=database)
+        env["PATH"] = os.pathsep.join((str(db.basedir / "lib"), str(db.basedir / "bin"), env.get("PATH", "")))
+        result = subprocess.run([str(adapter_test)], env=env, text=True, encoding="utf-8", capture_output=True,
+                                timeout=60, creationflags=db.flags)
+        if result.returncode != 0:
+            raise RuntimeError(f"Modern repository fixture failed: {result.stderr[:350]}")
+        print(result.stdout.strip())
     run(f"DELETE FROM forever_bnet_account WHERE id={account};")
     assert run("SELECT COUNT(*) FROM forever_bnet_game_account;") == "0" and run("SELECT COUNT(*) FROM forever_bnet_login_ticket;") == "0"
-    assert run("SELECT COUNT(*) FROM account;") == "1"
+    assert run("SELECT COUNT(*) FROM account;") == ("2" if adapter_test else "1")
     print("Isolated MySQL: migration/reapply, legacy schema unchanged, constraints, explicit mapping, expiry/revocation/disabled, concurrent consume [0,1], foreign-key cleanup passed.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mysql-basedir", default=r"C:\mysql")
+    parser.add_argument("--adapter-test", type=Path, help="run verified native repository fixture on this isolated server")
     options = parser.parse_args()
     repo = Path(__file__).resolve().parents[2]
+    adapter_test = options.adapter_test.resolve() if options.adapter_test else None
+    if adapter_test and (not adapter_test.is_relative_to(repo / "build-forever-protocol") or not adapter_test.is_file()):
+        raise RuntimeError("Adapter test executable must be inside the ignored protocol build directory")
     db = IsolatedMySQL(repo, Path(options.mysql_basedir))
     try:
         db.start()
-        verify(db)
+        verify(db, adapter_test)
     finally:
         db.close()
         print("Isolated shared-memory test server stopped.")

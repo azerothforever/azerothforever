@@ -68,8 +68,9 @@ std::optional<std::string> NormalizeLocalLogin(std::string_view login)
 }
 
 LocalLoginService::LocalLoginService(AccountLookup lookup, AccountActive active,
-    std::chrono::seconds lifetime, std::size_t capacity)
-    : _lookup(std::move(lookup)), _active(std::move(active)), _lifetime(lifetime), _capacity(capacity)
+    std::chrono::seconds lifetime, std::size_t capacity, std::shared_ptr<LoginTicketBackend> tickets)
+    : _lookup(std::move(lookup)), _active(std::move(active)), _lifetime(lifetime), _capacity(capacity),
+      _tickets(tickets ? std::move(tickets) : std::make_shared<LoginTicketStore>())
 {
     if (!_lookup || !_active || lifetime <= std::chrono::seconds::zero() || lifetime > std::chrono::minutes(5) || !capacity)
         throw std::invalid_argument("Invalid local challenge bounds or account source");
@@ -188,7 +189,7 @@ std::optional<LoginSuccess> LocalLoginService::Complete(std::string_view session
     if (!account || !Eligible(*account, *normalized) || account->Id != pending->Account ||
         Fingerprint(account->Credentials) != pending->Fingerprint)
         return {};
-    auto ticket = _tickets.IssueForVerifiedAccount(pending->Account, now);
+    auto ticket = _tickets->IssueForVerifiedAccount(pending->Account, now);
     if (!ticket)
         return {};
     return LoginSuccess{ std::move(*ticket), *serverProof };
@@ -205,10 +206,10 @@ void LocalLoginService::DiscardChallenge(std::string_view sessionId)
 
 std::optional<LocalLoginService::AccountId> LocalLoginService::LookupTicket(std::string_view ticket, TimePoint now)
 {
-    auto account = _tickets.Lookup(ticket, now);
+    auto account = _tickets->Lookup(ticket, now);
     if (account && !_active(*account))
     {
-        _tickets.Revoke(ticket);
+        _tickets->Revoke(ticket);
         return {};
     }
     return account;
@@ -216,7 +217,7 @@ std::optional<LocalLoginService::AccountId> LocalLoginService::LookupTicket(std:
 
 std::optional<LocalLoginService::AccountId> LocalLoginService::ConsumeTicket(std::string_view ticket, TimePoint now)
 {
-    auto account = _tickets.Consume(ticket, now);
+    auto account = _tickets->Consume(ticket, now);
     if (account && !_active(*account))
         return {};
     return account;
