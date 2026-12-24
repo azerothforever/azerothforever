@@ -36,3 +36,11 @@
 | 15 | 139 | 102 |
 
 **136 对应两个不同 district（1 与 14）**，不能从 ContentSet ID 单向推断唯一规则区，也不能照搬 71542 的 1～4 硬编码映射。未来显式 Realm catalog 必须携带并验证 (SuperDistrictID, ContentSetID) 对，不自动 fallback。仅数字元数据/读取结果，不上传原始 DB2。
+
+
+## P2-D2b 显式 Realm 数据库目录实现方案
+
+- 新增 additive migration `2026_12_24_01.sql` 的 `forever_bnet_realm` 表，**不插入默认行、不改 legacy realmlist、不含 online 字段**。realm_address 固定32位（region/site/id 分量非零）唯一；game_region 单独显式、按当前游戏账号授权过滤；client_build 精确 71619；name UTF-8 非空、有界，cfg_timezone/category/rules/language/content_set/super_district 均明确配置。八组 SuperDistrict/ContentSet 对已经目标客户端核实，SQL CHECK 和 C++ catalog 双重校验，不自动 fallback 或按 ContentSet 反推 district。
+- Cfg_Configs 与 Cfg_Categories 继续读完实际目标 ID（包含 copy）；确认后校验 catalog 中 cfg_rules/category 数据；Cfg_Regions 数字字段独立诊断，不自动认为与账户 region 或 realm packed region 等价。尚无 Cfg_Languages/Timezone 的完整映射证据，因此只接受显式正整数，并保持 offline，不承诺其值为正式客户端已验证内容。
+- `ModernAuthRepository::ValidateSchema` 必须 prepare-only 探测新表与必需字段，新增 prepared SELECT 按 address 排序 LIMIT 129（实际允许 ≤128 行），严格解码名称/数值，再构造 immutable ModernRealmCatalog。服务启动时加载一次，缺表/错字段/超量/错误 pair 失败且不监听；配置改变重启后生效。新增权限为该表 SELECT，既有 service 权限不扩大到 legacy 写入。
+- 真实隔离 MySQL 迁移两次并验证 legacy 表结构未变、默认目录空；构造两个明确合成 offline realm（不同授权 game region），检查错 build/错 pair/重复地址/非法分量拒绝；真实 standalone TLS 动态 SRP2 后实际 MySQL 目录查询与选定游戏账号 region 筛选，解压确认仅该 region 的目标 Realm/离线状态、另一 region 不泄漏，Join 始终拒绝。先实际证据、后更新 README/commit/push；不能标记真实客户端可玩。
