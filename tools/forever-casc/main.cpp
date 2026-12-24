@@ -1651,10 +1651,13 @@ int main(int argc, char** argv)
         std::cerr << "Map inventory accepts only optional --inventory-output PATH.\n";
         return 2;
     }
-    if (argc != 3 && !mapInventory && argc != 6 && argc != 8 && argc != 9 && argc != 10 && argc != 11)
+    bool surfaceSamples = argc == 7 && std::string_view(argv[6]) == "--surface-samples";
+    if (argc != 3 && !mapInventory && !surfaceSamples && argc != 6 && argc != 8 &&
+        argc != 9 && argc != 10 && argc != 11)
     {
         std::cerr << "Usage: forever_casc_probe <client root> <DB2 FileDataID | --display-asset-headers> "
-            "[--map-inventory [--inventory-output path] | mapId tileX tileY [worldX worldY [--map-output path | --liquid-output path]]]\n";
+            "[--map-inventory [--inventory-output path] | mapId tileX tileY [worldX worldY [--map-output path | --liquid-output path]]]\n"
+            "       forever_casc_probe <client root> 1349477 mapId tileX tileY --surface-samples < XY rows\n";
         return 2;
     }
 
@@ -1695,6 +1698,20 @@ int main(int argc, char** argv)
     {
         std::cerr << "Terrain selection requires Map.db2 and valid mapId/tileX/tileY.\n";
         return 2;
+    }
+
+    std::vector<TerrainWorldSamplePoint> surfacePoints;
+    if (surfaceSamples)
+    {
+        try
+        {
+            surfacePoints = ReadTerrainWorldSamples(std::cin, tileX, tileY);
+        }
+        catch (std::runtime_error const& error)
+        {
+            std::cerr << error.what() << '\n';
+            return 2;
+        }
     }
 
     std::optional<TerrainSamplePoint> point;
@@ -2021,6 +2038,25 @@ int main(int argc, char** argv)
                 << " rootAdt=" << tile.RootAdt << " obj0Adt=" << tile.Obj0Adt << " obj1Adt=" << tile.Obj1Adt
                 << " tex0Adt=" << tile.Tex0Adt << '\n';
             std::vector<std::uint8_t> adt = ReadTerrainFile(storage.get(), tile.RootAdt);
+            if (surfaceSamples)
+            {
+                std::cout << std::setprecision(9) << "surface_samples=true build=" << TargetBuild
+                    << " map=" << selectedMap << " tile_x=" << tileX << " tile_y=" << tileY
+                    << " wdt=" << entry.WdtFileDataId << " root=" << tile.RootAdt
+                    << " count=" << surfacePoints.size() << '\n';
+                // Decode from the same verified in-memory ADT for every point.
+                for (auto const& xy : surfacePoints)
+                {
+                    auto sample = ReadAdtTerrain(adt, xy.Local).Sample;
+                    if (!sample)
+                        throw std::runtime_error("source surface sample absent");
+
+                    std::cout << "surface_xy=" << xy.X << ',' << xy.Y << " height=" << sample->Height
+                        << " area=" << sample->AreaId << " hole=" << sample->Hole << '\n';
+                }
+                return partial ? 3 : 0;
+            }
+
             AdtTerrain terrain = ReadAdtTerrain(adt, point);
             std::cout << "terrain_validated=true adtVersion=" << terrain.Version << " adtBytes=" << adt.size()
                 << " MCNK=" << terrain.Cells << " heightSamples=" << terrain.HeightSamples

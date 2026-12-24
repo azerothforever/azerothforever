@@ -1000,6 +1000,36 @@ std::uint32_t WmoVersion(Bytes data, std::size_t& offset)
 }
 }
 
+std::vector<TerrainWorldSamplePoint> ReadTerrainWorldSamples(std::istream& input,
+    std::uint32_t tileX, std::uint32_t tileY)
+{
+    Require(tileX < 64 && tileY < 64, "invalid surface sample tile");
+    std::vector<TerrainWorldSamplePoint> points;
+    std::set<std::pair<float, float>> unique;
+    char line[128]{};
+    while (input.getline(line, sizeof(line)))
+    {
+        std::size_t count = static_cast<std::size_t>(input.gcount()) - (input.eof() ? 0 : 1);
+        auto end = line + count;
+        auto split = std::find(line, end, ' ');
+        float x = 0, y = 0;
+        Require(split != line && split != end && split + 1 != end, "invalid surface sample row");
+        auto [xEnd, xError] = std::from_chars(line, split, x);
+        auto [yEnd, yError] = std::from_chars(split + 1, end, y);
+        Require(xError == std::errc{} && yError == std::errc{} && xEnd == split && yEnd == end &&
+            std::isfinite(x) && std::isfinite(y) && points.size() < 512 && unique.emplace(x, y).second,
+            "invalid or duplicate surface sample XY");
+        double row = (32.0 - x / 533.33333 - tileY) * 128;
+        double col = (32.0 - y / 533.33333 - tileX) * 128;
+        Require(row >= 0 && row < 128 && col >= 0 && col < 128 && float(row) < 128 && float(col) < 128,
+            "surface sample outside tile");
+        points.push_back({x, y, {float(row), float(col)}});
+    }
+    Require(input.eof() && !input.bad() && !input.gcount() && !points.empty(),
+        "invalid or oversized surface sample input");
+    return points;
+}
+
 std::vector<std::uint32_t> ReadDisplayAssetIds(std::istream& input)
 {
     constexpr std::size_t MaxIds = 8192;

@@ -168,7 +168,7 @@ def count_rows(rows_by_kind, npc, go, catalogs, headers):
     return {key: dict(value) for key, value in counters.items()}
 
 
-def analyze(points, npc_rows, go_rows, npc, go, catalogs, headers):
+def collect_candidates(points, npc_rows, go_rows):
     matches = [[] for _ in points]
     unique = {}
     source_counts = {}
@@ -180,6 +180,11 @@ def analyze(points, npc_rows, go_rows, npc, go, catalogs, headers):
                 if near(point, row):
                     candidates.append((kind, row))
                     unique[kind, row[0]] = (kind, row)
+    return matches, unique, source_counts
+
+
+def analyze(points, npc_rows, go_rows, npc, go, catalogs, headers):
+    matches, unique, source_counts = collect_candidates(points, npc_rows, go_rows)
     return dict(source_rows=source_counts, radius=RADIUS,
                 points=[dict(point=point, summary=count_rows(candidates, npc, go, catalogs, headers))
                         for point, candidates in zip(points, matches)],

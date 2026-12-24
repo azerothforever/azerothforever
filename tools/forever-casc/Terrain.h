@@ -60,6 +60,15 @@ struct TerrainSamplePoint
     float Column;
 };
 
+struct TerrainWorldSamplePoint
+{
+    float X, Y;
+    TerrainSamplePoint Local;
+};
+
+std::vector<TerrainWorldSamplePoint> ReadTerrainWorldSamples(std::istream& input,
+    std::uint32_t tileX, std::uint32_t tileY);
+
 struct TerrainSample
 {
     float Height;

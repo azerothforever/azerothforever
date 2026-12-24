@@ -552,6 +552,21 @@ int main()
         Put(model, 228, 246);
         model[242] = 1;
         model[244] = 2;
+        std::istringstream surfaceInput("-1 -1\n-2 -3\n");
+        auto xy = ReadTerrainWorldSamples(surfaceInput, 32, 32);
+        if (xy.size() != 2 || xy[0].X != -1 || xy[1].Y != -3 || xy[0].Local.Row <= 0)
+            throw std::runtime_error("surface sample fixture mismatch");
+
+        for (std::string const& bad : {std::string{}, std::string{"-1 -1\n-1 -1\n"},
+            std::string{"-1 nan\n"}, std::string{"-1 1\n"}, std::string{"-1"}, std::string{"-1 -1 x"},
+            std::string{"-1 -1\n\n"}, std::string(128, '1'), std::string{"-1 -1\0x", 8}})
+            Reject([&]() { std::istringstream stream(bad); ReadTerrainWorldSamples(stream, 32, 32); });
+
+        std::ostringstream tooManySamples;
+        for (unsigned i = 1; i <= 513; ++i)
+            tooManySamples << -1 << ' ' << -float(i) << '\n';
+        Reject([&]() { std::istringstream stream(tooManySamples.str()); ReadTerrainWorldSamples(stream, 32, 32); });
+
         std::istringstream validIds("1\n4294967295\n17\n");
         if (ReadDisplayAssetIds(validIds) != std::vector<std::uint32_t>{1, 4294967295U, 17})
             throw std::runtime_error("display asset ID fixture mismatch");

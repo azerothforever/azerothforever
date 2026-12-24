@@ -394,3 +394,7 @@ Validate the authenticated account and response layout.
   同地图/图块 60m 三维去重 274 NPC、239 GO；NPC 310 候选显示链接 112 MD21/198 未解析，
   GO 22 MD21/217 未解析。Python 85/85、CASC2/2、style 通过。非真实 spawn 或可见性授权；
   详见 P5-LOCAL-SPAWN-CANDIDATES.md。
+- [x] P5-D4a：真实 513 旧版实体位置（243 唯一 XY）源 ADT、native MAPS/MTR2 与独立解析一致；
+  333 近地表、177 高于地表、3 低于地表，0 地表洞/不一致。地下候选附近 8/9 NPC 近地表，
+  仍需独立位置层级与视线证据。CASC2/2、native terrain1/1、Python88/88、style 通过。
+  详见 P5-ENTITY-SURFACE-EVIDENCE.md。

@@ -18,13 +18,17 @@
 #include <G3D/g3dmath.h>
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <vector>
 
 namespace
@@ -33,6 +37,69 @@ void Require(bool condition, char const* reason)
 {
     if (!condition)
         throw std::runtime_error(reason);
+}
+
+void CheckSurfaceSamples(char** argv)
+{
+    auto parse = [](std::string_view text)
+    {
+        uint32 value = 0;
+        auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+        Require(error == std::errc{} && end == text.data() + text.size(), "invalid sample identity");
+        return value;
+    };
+    uint32 map = parse(argv[2]), tx = parse(argv[3]), ty = parse(argv[4]), wdt = parse(argv[5]), root = parse(argv[6]);
+    Require(tx < 64 && ty < 64 && wdt && root, "invalid sample tile identity");
+    auto points = ReadTerrainWorldSamples(std::cin, tx, ty);
+    namespace fs = std::filesystem;
+    auto base = fs::canonical("build-forever-casc/verification");
+    fs::path path;
+    bool modern = false;
+    if (map == 0 && tx == 32 && ty == 48 && wdt == 775971 && root == 778027)
+        path = base / "maps/0004832.map";
+    else if (map == 1 && tx == 32 && ty == 37 && wdt == 782779 && root == 784900)
+        path = base / "start-maps-1-32-37/0013732.map";
+    else if (map == 0 && tx == 31 && ty == 43 && wdt == 775971 && root == 777802)
+        path = base / "start-maps-0-31-43/0004331.map";
+    else if ((map == 1 && tx == 39 && ty == 33) || (map == 1 && tx == 30 && ty == 12) ||
+        (map == 0 && tx == 28 && ty == 28))
+    {
+        modern = true;
+        path = base / ("modern-" + std::to_string(map) + "-" + std::to_string(tx) + "-" +
+            std::to_string(ty) + ".mterrain");
+    }
+    Require(!path.empty() && fs::is_regular_file(path) && !fs::is_symlink(fs::symlink_status(path)) &&
+        fs::canonical(path) == path && fs::file_size(path) > 0 && fs::file_size(path) <= 8 * 1024 * 1024,
+        "unsafe or unsupported native sample file");
+    GridTerrainData terrain;
+    std::optional<ModernTerrainGrid> grid;
+    if (modern)
+    {
+        std::ifstream stream(path, std::ios::binary);
+        std::vector<uint8> bytes(static_cast<std::size_t>(fs::file_size(path)));
+        Require(bool(stream.read(reinterpret_cast<char*>(bytes.data()), bytes.size())) &&
+            stream.peek() == std::char_traits<char>::eof(), "native surface read failed");
+        grid = ReadModernTerrain(bytes, 71619, map, tx, ty, wdt, root);
+    }
+    else
+        Require(terrain.Load(path.string()) == TerrainMapDataReadResult::Success, "native MAPS sample load failed");
+
+    std::cout << "native_surface_samples=true build=71619 map=" << map << " tile_x=" << tx
+        << " tile_y=" << ty << " wdt=" << wdt << " root=" << root << " count=" << points.size() << '\n';
+    for (auto const& xy : points)
+    {
+        TerrainSample sample;
+        if (grid)
+            sample = SampleModernTerrain(*grid, xy.Local);
+        else
+        {
+            float height = terrain.getHeight(xy.X, xy.Y);
+            sample = {height, terrain.getArea(xy.X, xy.Y), height == INVALID_HEIGHT};
+        }
+        Require(std::isfinite(sample.Height), "nonfinite native surface height");
+        std::cout << "surface_xy=" << xy.X << ',' << xy.Y << " height=" << sample.Height
+            << " area=" << sample.AreaId << " hole=" << sample.Hole << '\n';
+    }
 }
 
 void CheckMapOnly(char** argv)
@@ -734,10 +801,12 @@ int main(int argc, char** argv)
         mode == "--entry-point-0-31-43" || mode == "--modern-entry-point-1-39-33" ||
         mode == "--modern-entry-point-1-30-12" ||
         mode == "--modern-nav-entry-point-1-39-33" || mode == "--modern-nav-entry-point-1-30-12");
-    if (!entryPoint && !undergroundEntry && argc != 3 && argc != 4 &&
+    bool surfaceSamples = argc == 7 && mode == "--surface-samples";
+    if (!entryPoint && !undergroundEntry && !surfaceSamples && argc != 3 && argc != 4 &&
         !(argc == 8 && std::string(argv[1]) == "--map-only"))
     {
         std::cerr << "Usage: forever_runtime_probe <verified-map> <verified-vmaps-dir> [mmap-data-dir]\n"
+            "       forever_runtime_probe --surface-samples map tileX tileY wdt root < XY rows\n"
             "       forever_runtime_probe --entry-point <verified-pilot-data-dir> x y z\n"
             "       forever_runtime_probe --entry-point-1-32-37 <verified-second-data-dir> x y z\n"
             "       forever_runtime_probe --entry-point-0-31-43 <verified-third-data-dir> x y z\n"
@@ -752,6 +821,11 @@ int main(int argc, char** argv)
     try
     {
         std::cout << std::setprecision(9);
+        if (surfaceSamples)
+        {
+            CheckSurfaceSamples(argv);
+            return 0;
+        }
         if (undergroundEntry)
         {
             CheckUndergroundEntryPoint(argv, undergroundNav);
