@@ -72,6 +72,42 @@ int main()
             table.Columns.size() != 1 || table.Sections.size() != 1)
             throw std::runtime_error("valid fixture produced incorrect metadata");
 
+        // Independent external-ID Cfg_SuperDistrict fixture with two signed fields.
+        constexpr std::uint32_t districtOffset = 204 + 40 + 2 * 4 + 2 * 24;
+        Bytes district(districtOffset + 12, 0);
+        Put(district, 0, 0x35434457);
+        Put(district, 4, 5);
+        Put(district, 136, 1);
+        Put(district, 140, 2);
+        Put(district, 144, 8);
+        Put(district, 152, 0xFFD9D676);
+        Put(district, 156, 0x71CA0374);
+        Put(district, 160, 7);
+        Put(district, 164, 7);
+        Put(district, 172, 0xFFFF0000);
+        Put(district, 176, 2);
+        Put(district, 188, 48);
+        Put(district, 200, 1);
+        Put(district, 212, districtOffset);
+        Put(district, 216, 1);
+        Put(district, 228, 4);
+        Put(district, 252, 32U << 16);
+        Put(district, 276, (32U << 16) | 32U);
+        Put(district, districtOffset, 137);
+        Put(district, districtOffset + 4, 0xFFFFFFFF);
+        Put(district, districtOffset + 8, 7);
+        auto districtTable = ReadWdc5(district);
+        auto districts = ReadSuperDistricts(district, districtTable);
+        if (districts.size() != 1 || districts[0].Id != 7 || districts[0].ContentSetId != 137 ||
+            districts[0].Unknown != -1)
+            throw std::runtime_error("Cfg_SuperDistrict external ID/signed values differ");
+        districtTable.LayoutHash ^= 1;
+        bool wrongDistrictLayout = false;
+        try { (void)ReadSuperDistricts(district, districtTable); }
+        catch (std::runtime_error const&) { wrongDistrictLayout = true; }
+        if (!wrongDistrictLayout)
+            throw std::runtime_error("unverified Cfg_SuperDistrict layout accepted");
+
         ExpectRejected([](Bytes& bytes) { Put(bytes, 0, 0); });
         ExpectRejected([](Bytes& bytes) { bytes.resize(203); });
         ExpectRejected([](Bytes& bytes) { Put(bytes, 212, 1000); });

@@ -414,6 +414,28 @@ Wdc5MapReference ReadMapReference(Bytes data, Wdc5Table const& table, std::uint3
     return { mapId, std::move(directory), wdt };
 }
 
+std::vector<Wdc5SuperDistrict> ReadSuperDistricts(Bytes data, Wdc5Table const& table)
+{
+    Require(table.TableHash == 0xFFD9D676 && table.LayoutHash == 0x71CA0374 &&
+        table.FieldCount == 2 && table.TotalFieldCount == 2 && table.Columns.size() == 2,
+        "unverified Cfg_SuperDistrict layout");
+    Require(!table.UnavailableRecords && !table.EncryptedSections && !table.CopyCount &&
+        table.RecordCount == table.RecordIds.size() && !table.RecordIds.empty() && table.RecordIds.size() <= 128,
+        "incomplete or unsupported Cfg_SuperDistrict rows");
+
+    std::vector<Wdc5SuperDistrict> result;
+    result.reserve(table.RecordIds.size());
+    for (std::uint32_t id : table.RecordIds)
+    {
+        RecordView record = FindRecord(data, table, id);
+        result.push_back({id,
+            std::bit_cast<std::int32_t>(ReadScalar32(data, record.Record, table, 0, record.SourceId)),
+            std::bit_cast<std::int32_t>(ReadScalar32(data, record.Record, table, 1, record.SourceId))});
+    }
+    std::sort(result.begin(), result.end(), [](auto const& a, auto const& b) { return a.Id < b.Id; });
+    return result;
+}
+
 std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fileDataId)
 {
     std::ostringstream out;
@@ -444,6 +466,12 @@ std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fi
         out << "liquidTypeId=1 name=" << ReadString(data, table, record, 0, 1)
             << " soundBank=" << ReadScalar32(data, record.Record, table, 3, 1, 1)
             << " materialId=" << ReadScalar32(data, record.Record, table, 14, 1, 1);
+    }
+    else if (fileDataId == 7929271)
+    {
+        for (auto const& row : ReadSuperDistricts(data, table))
+            out << "superDistrictID=" << row.Id << " contentSetID=" << row.ContentSetId
+                << " unknown=" << row.Unknown << '\n';
     }
     else if (fileDataId == 1132538)
     {

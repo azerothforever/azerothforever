@@ -87,3 +87,14 @@ Wdc5LiquidType ReadLiquidType(std::span<std::uint8_t const> data, Wdc5Table cons
 std::uint32_t ReadLiquidMaterialFormat(std::span<std::uint8_t const> data, Wdc5Table const& table, std::uint32_t id);
 
 std::uint32_t ReadLiquidMaterialFlags(std::span<std::uint8_t const> data, Wdc5Table const& table, std::uint32_t id);
+
+
+struct Wdc5SuperDistrict
+{
+    std::uint32_t Id;
+    std::int32_t ContentSetId;
+    std::int32_t Unknown;
+};
+
+// Only fully readable 71619 Cfg_SuperDistrict layout 0x71CA0374. Unknown remains uninterpreted.
+std::vector<Wdc5SuperDistrict> ReadSuperDistricts(std::span<std::uint8_t const> data, Wdc5Table const& table);

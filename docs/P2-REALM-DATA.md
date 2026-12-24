@@ -18,3 +18,21 @@
 - 先扩展已有有界 WDC5 reader，精确约束 table/layout、字段数、未缺失/未加密、行数；复用 validated RecordIds 和 ReadScalar32，signed immediate 做实际符号扩展。遍历全部已验证 ID，输出数字 ID/contentSet/未知字段作为只读诊断，未知不解释，保留负/零 sentinel，不创建虚构映射。synthetic fixture 验证外置 ID、字段顺序、signed 值及拒绝错误 layout；真实 CASC 8/8 实测为第二验收。不得把原始 DB2 资产入库。
 - 后续 Cfg_Configs/Regions/Categories 按独立 71619 DBD 与实际 layout/字段顺序建读者，解析 copy 与压缩，区分账号授权 region 和 Realm packed region；不要把已验证的 FileDataID 或表头当作已解析字段。Cfg_Languages / Cfg_ContentSet 尚无明确独立 FileDataID 证据，不猜测不存在的表。
 - 只有明确来自目标数据的 cfg id/content set/super district 映射才进入可配置只读 Realm catalog；数据不足时保留 empty/offline；授权数据库另采用 additive migration 或明确 read-only query，生产不自动迁移。真正 World online 状态要以合法认证、实际监听与健康状态为准。
+
+
+## Cfg_SuperDistrict 实际解码（2026-12-24）
+
+有界 WDC5 reader 对外置 ID、signed immediate 两列、正确 layout 和完整无加密行进行验证。合成 fixture 1/1（0.02 秒），实际 CASC 71619 8/8 解码退出 0：
+
+| SuperDistrict ID | ContentSet ID | 未知整数（不解释） |
+|---:|---:|---:|
+| 1 | 136 | 102 |
+| 2 | 137 | 7 |
+| 3 | 138 | 7 |
+| 4 | 140 | 144 |
+| 5 | 13 | 0 |
+| 7 | 156 | 15 |
+| 14 | 136 | 15 |
+| 15 | 139 | 102 |
+
+**136 对应两个不同 district（1 与 14）**，不能从 ContentSet ID 单向推断唯一规则区，也不能照搬 71542 的 1～4 硬编码映射。未来显式 Realm catalog 必须携带并验证 (SuperDistrictID, ContentSetID) 对，不自动 fallback。仅数字元数据/读取结果，不上传原始 DB2。
