@@ -35,6 +35,22 @@ if (FOREVER_WORLD_CIPHER_TESTS)
     target_include_directories(forever_world_auth_gate_test PRIVATE ${FOREVER_NETWORK_DIR})
     target_link_libraries(forever_world_auth_gate_test PRIVATE OpenSSL::Crypto)
     add_test(NAME modern_world_auth_gate COMMAND forever_world_auth_gate_test)
+    find_package(Boost REQUIRED)
+    find_package(Threads REQUIRED)
+    add_executable(forever_world_connection_test test_world_connection.cpp
+        ${FOREVER_NETWORK_DIR}/ModernWorldFrame.cpp ${FOREVER_NETWORK_DIR}/ModernWorldCipher.cpp
+        ${FOREVER_NETWORK_DIR}/ModernWorldAuthPacket.cpp ${FOREVER_NETWORK_DIR}/ModernWorldAuthGate.cpp
+        ${FOREVER_NETWORK_DIR}/ModernWorldConnection.cpp)
+    target_compile_features(forever_world_connection_test PRIVATE cxx_std_20)
+    target_include_directories(forever_world_connection_test PRIVATE ${FOREVER_NETWORK_DIR})
+    target_compile_definitions(forever_world_connection_test PRIVATE BOOST_ALL_NO_LIB BOOST_ASIO_NO_DEPRECATED)
+    target_link_libraries(forever_world_connection_test PRIVATE OpenSSL::Crypto Boost::headers Threads::Threads)
+    if (WIN32)
+        target_compile_definitions(forever_world_connection_test PRIVATE NOMINMAX _WIN32_WINNT=0x0A00)
+        target_link_libraries(forever_world_connection_test PRIVATE ws2_32 mswsock)
+    endif()
+    add_test(NAME modern_world_connection COMMAND forever_world_connection_test)
+    set_tests_properties(modern_world_connection PROPERTIES TIMEOUT 30)
 endif()
 
 add_executable(forever_modern_server_options_test test_modern_server_options.cpp

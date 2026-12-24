@@ -17,3 +17,8 @@
 1. 127.0.0.1 OS ephemeral listener + 独立客户端 socket；逐片发送 greeting 与认证 plaintext，合包 ACK + first encrypted frame，校验 server challenge 和合成 HMAC proof、独立 Ed25519 验签；只有正确 ACK 后可交换双向 AES-GCM records，客户端独立使用已验证 counter=2；已认证 handler 计数正确，不出现未授权 payload。
 2. 未知 greeting、非法/超长 frame、错 proof、错误/前置 ACK、篡改/重放 encrypted、超时部分 frame、worker queue 满/排队超时取消后不调用 verifier 与 gameplay：全部通过真实 TCP/超时关闭验证。
 3. 继续全量协议回归，记实际 test 结果与提交。仍不能据此声称目标正式 71619 login/world/角色操作已可用；合法 build/auth trust 和实际 join 另行验收。
+
+
+## P3-C2 真实验收（2026-12-24）
+
+Win64 Release 真实 localhost TCP server/client 夹具通过：V2 greeting 固定长度，分片 greeting 与 AuthSession，真实 CSPRNG synthetic grant、HMAC 独立证明与 Ed25519 公钥独立验签，ACK 与首条 AES-GCM record 同包发送、双向 counter=2 和合法 authenticated handler 一次。真实 TCP 重放/篡改、恶意 greeting/长度、部分帧 deadline、错 proof、已满 worker、排队超时均关闭。追加错序 ACK、ACK 前密文与已开始验证任务 timeout 后不回传、无 gameplay 分派，最终独立 TCP 程序退出0。gate/TCP 专项 2/2（2.14 秒）、完整回归 19/19（61.53 秒），追加负面专项复测成功。未创建正式 worldserver 监听器、未开启 BNet RealmJoin，未使用真实/参考私钥或改客户端。
