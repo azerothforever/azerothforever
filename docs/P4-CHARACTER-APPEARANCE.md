@@ -18,3 +18,9 @@
 ### A3a 验收
 
 新增严格目标内联 signedImmediate 10/15/18-bit ID；未知 layout/hash、错误宽度、负 ID、重复 ID 合成拒绝；CASC 2/2（0.04 秒）。实际三表完整解析：ChrModel 127/127（ID 1–278）、ChrCustomizationOption 1173/1173（1–9496）、ChrCustomizationChoice 10449/10449（1–79307），均无加密不可读、无 copy，exit0。只完成目录 ID 层，不代表关联已验证。
+
+## A3b 关联验证实施前细化
+
+严格复用完整 table/layout/field 检查：ChrRaceXChrModel (race0, model1, sex2, allowedSlots3)；ChrModel (sex3, display4, flags6)；ChrCustomizationOption (flags3, model4, requirement10)；ChrCustomizationChoice (option2, requirement3, visibilityRequirement4)。输出每条 numeric 行，signed byte/int 保留原值。choice 表独立上限 16384，仅扩展该已验证目录，其他表保留 2048。
+
+独立 Python 读取同一 target 的 race、各外观表，验证精确数量、ID 唯一、race 与 model、option 与 model、choice 与 option 的引用。对 0/负值或不同 sex 等异常分开计数，不推断可用性；不能将不存在关系算成有效可选项。Requirement/visibility 只保留 ID 并统计，尚未读取实际条件表不做授权。输出仅统计，所有数值证据不写入数据库或角色。
