@@ -19,6 +19,17 @@ target_compile_features(forever_world_frame_test PRIVATE cxx_std_20)
 target_include_directories(forever_world_frame_test PRIVATE ${FOREVER_NETWORK_DIR})
 add_test(NAME modern_world_frame COMMAND forever_world_frame_test)
 
+option(FOREVER_WORLD_CIPHER_TESTS "Build modern World AES-GCM record tests" OFF)
+if (FOREVER_WORLD_CIPHER_TESTS)
+    find_package(OpenSSL REQUIRED)
+    add_executable(forever_world_cipher_test test_world_cipher.cpp
+        ${FOREVER_NETWORK_DIR}/ModernWorldFrame.cpp ${FOREVER_NETWORK_DIR}/ModernWorldCipher.cpp)
+    target_compile_features(forever_world_cipher_test PRIVATE cxx_std_20)
+    target_include_directories(forever_world_cipher_test PRIVATE ${FOREVER_NETWORK_DIR})
+    target_link_libraries(forever_world_cipher_test PRIVATE OpenSSL::Crypto)
+    add_test(NAME modern_world_cipher COMMAND forever_world_cipher_test)
+endif()
+
 option(FOREVER_BNET_TLS_TESTS "Build TLS loopback test with explicit development certificate" OFF)
 if (FOREVER_BNET_TLS_TESTS)
     find_package(Boost 1.78 REQUIRED)

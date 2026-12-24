@@ -33,3 +33,7 @@
 ## P3-A1 验证（2026-12-24）
 
 已实现方向明确的 V2 greeting 与 16-byte frame parser：4 字节小端长度、12 字节 tag、普通 payload 上限、完整/不完整/非法状态。明文状态必须零 tag，密文状态绝不解析 opcode 或自动降级。Windows Release 编译通过；测试覆盖每个切片边界、greeting 与帧合包、多帧合包、零/超长/最大尺寸、错误方向、非零明文 tag、密文零 tag 不降级。完整协议回归 10/10（31.63 秒）。此阶段仅解析帧；尚未加入 AES-GCM、真实 build 密钥、world session 或客户端连接。
+
+## P3-A2 验证（2026-12-24）
+
+已实现独立、单方向 AES-256-GCM record cipher，nonce 为 LE64 counter + CLNT/SRVR，tag 为 12 字节，输入是完整 opcode/payload。显式选 seal/open 模式；计数器不可回绕；失败立即清除 key 与未验证明文，stream 永久失效。必须由后续合法认证状态机提供真实协商 key 与已传输/接收的明文计数，不能重复初始化相同 key/direction/counter。使用 Python cryptography AESGCM 独立合成向量验证双方方向和 counter=3，OpenSSL 原生测试覆盖成功加解密、递增、重放、错误方向/计数/key、篡改、长度及溢出拒绝。全量协议回归 11/11（39.64 秒），随后 final 临时缓冲区与最大负载专项复测 1/1（0.03 秒）。仅合成密钥，尚未验证真实 71619 world auth、合法 key 或客户端登录；不得启用参考中的安全绕过。

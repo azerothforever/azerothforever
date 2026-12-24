@@ -298,3 +298,4 @@ Validate the authenticated account and response layout.
 - [ ] P2-C～E：现代账号、Realm、会话与实际客户端认证。
 
 - [x] P3-A1：独立现代 World V2 greeting 与有界 16-byte 帧解析、明文/密文强制区分，Windows 原生测试及完整 10/10 协议回归通过；未验证真实 71619 world 会话。
+- [x] P3-A2：独立现代 World AES-256-GCM 单方向 record cipher，合成密钥独立向量、计数器、防重放、篡改、长度边界共 11/11 协议回归；真实认证状态机尚未接入。
