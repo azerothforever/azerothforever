@@ -26,3 +26,7 @@
 ## P3-C3b 合成持久授权与 TCP gate 集成设计
 
 仅当独立协议测试同时启用 World cipher 与隔离 MySQL 时，测试程序新增显式 --database 模式。使用同一临时 MySQL 实例、两个独立 repository/两条 loopback TCP listener，合法测试账户绑定到唯一 realm address，运行期随机 synthetic HMAC secret 与 Ed25519 signer（不存入 DB、不用于真实客户端）。客户端按 TCP challenge 提供绑定 transcript proof；verifier 首先比对 wire region/site/realm 与 expected packed address、验证合成 proof，然后 lookup 完整 binding、并发 rendezvous，最后 atomic consume。错误 proof/realm 不消耗；两条已验证连接竞争同一 grant 仅一条取得签名通知及后续 ACK+GCM echo。验证失败连接不得获得 gameplay dispatch，重复使用拒绝，数据库 consumed 总数与签名成功数一致。保留现有无 DB 的 TCP 回归；测试不暴露真实 RealmJoin，不修改安全流程，不启动实际客户端或用户数据库。
+
+### C3b 实测（2026-12-24）
+
+隔离 MySQL 8.4.13 原生 fixture 与两条真实独立 localhost TCP 连接联调成功。错误 proof 与错误 wire realm 不消费授权；两条正确 proof 均完成 lookup 后同步竞争，只有一条获得有效 Ed25519 签名、ACK、双向 AES-GCM echo；新 challenge 上重新计算合法合成 proof 重放同一 token 仍拒绝。数据库 consumed 数量严格增加 1；同批原有 MySQL、BNet/HTTPS 真实进程测试和退出清理通过。专项 2/2（47.63 秒），最终全量 19/19（61.58 秒）。未开放生产 RealmJoin、未启动真实客户端，未使用正式签名材料。

@@ -13,6 +13,12 @@
 #include <atomic>
 #include <future>
 #include <thread>
+#ifdef FOREVER_WORLD_GRANT_TEST
+#include "ModernAuthRepository.h"
+#include <condition_variable>
+#include <cstdlib>
+#include <mutex>
+#endif
 
 using namespace Forever::World;
 using namespace TestWorld;
@@ -25,7 +31,7 @@ struct Server
     asio::io_context Io;
     tcp::acceptor Acceptor{Io, tcp::endpoint(asio::ip::address_v4::loopback(), 0)};
     Forever::Bnet::BoundedDispatch Worker{1, 2};
-    SyntheticAuthority& Authority;
+    ModernWorldAuthGate::Verifier Verify;
     tcp::endpoint Endpoint = Acceptor.local_endpoint();
     std::chrono::steady_clock::duration Timeout;
     std::atomic<unsigned> Verified{0};
@@ -36,7 +42,11 @@ struct Server
 
     explicit Server(SyntheticAuthority& authority, std::chrono::steady_clock::duration timeout = 2s,
         std::function<void()> beforeVerify = {})
-        : Authority(authority), Timeout(timeout), BeforeVerify(std::move(beforeVerify))
+        : Server(authority.Callback(), timeout, std::move(beforeVerify)) { }
+
+    explicit Server(ModernWorldAuthGate::Verifier verify, std::chrono::steady_clock::duration timeout = 2s,
+        std::function<void()> beforeVerify = {})
+        : Verify(std::move(verify)), Timeout(timeout), BeforeVerify(std::move(beforeVerify))
     {
         Accept();
         Thread = std::jthread([this] { Io.run(); });
@@ -68,7 +78,7 @@ struct Server
                 {
                     ++Verified;
                     if (BeforeVerify) BeforeVerify();
-                    return Authority.Verify(challenge, request);
+                    return Verify(challenge, request);
                 });
             auto connection = std::make_shared<ModernWorldConnection>(std::move(socket), std::move(gate), Worker,
                 [this](View plaintext) -> std::optional<Bytes>
@@ -292,10 +302,149 @@ void Capacity(bool full)
     Check(server.Verified == 0 && server.Dispatched == 0, "cancelled queued world verification executed");
 }
 
-int main()
+#ifdef FOREVER_WORLD_GRANT_TEST
+std::string DatabaseFixtureEnv(char const* name)
+{
+    auto value = std::getenv(name);
+    Check(value && *value, "missing isolated World grant fixture environment");
+    return value;
+}
+
+void DatabaseGrant()
+{
+    using namespace Forever::Bnet;
+    ModernDbOptions options;
+    options.Host = "localhost";
+    options.User = "root";
+    options.Password = DatabaseFixtureEnv("AF_AUTH_TEST_PASSWORD");
+    options.Database = DatabaseFixtureEnv("AF_AUTH_TEST_DATABASE");
+    options.SharedMemoryName = DatabaseFixtureEnv("AF_AUTH_TEST_MEMORY");
+    Check(options.Database == "af_modern_test" && options.SharedMemoryName.starts_with("AFModernTest_"),
+        "refusing non-isolated World grant fixture");
+    ModernMysqlLibrary library;
+    ModernAuthRepository first(options), second(options);
+    first.ValidateWorldGrantSchema();
+    second.ValidateWorldGrantSchema();
+    auto account = first.AccountByLogin("SYNTHETIC@LOCAL");
+    Check(account.has_value(), "isolated synthetic account missing");
+    auto games = first.GameAccounts(account->Id);
+    Check(games.size() == 1 && games[0].Region == 2, "isolated synthetic game scope missing");
+    WorldGrantBinding binding{account->Id, static_cast<std::uint32_t>(games[0].Id), 1174470726, 2,
+        71619, 0x57696E, 0x783634, 0x576F57};
+    auto token = first.IssueWorldGrant(binding);
+    Check(token.has_value() && second.LookupWorldGrant(*token) == binding, "isolated World grant missing");
+
+    SyntheticAuthority authority;
+    authority.Ticket.assign(token->begin(), token->end());
+    std::mutex mutex;
+    std::condition_variable rendezvous;
+    std::atomic<unsigned> arrived{0};
+    auto verifier = [&](ModernAuthRepository& repository) -> ModernWorldAuthGate::Verifier
+    {
+        return [&, db = &repository](AuthChallenge const& challenge, AuthSessionView const& request)
+            -> std::optional<VerifiedWorldAuth>
+        {
+            // The synthetic wire has packed realm address fields, not the separate game region.
+            if (request.Region != (binding.RealmAddress >> 24) ||
+                request.Site != ((binding.RealmAddress >> 16) & 255) || request.Realm != (binding.RealmAddress & 65535))
+                return {};
+            auto transcript = Transcript(challenge, request);
+            auto proof = Mac(authority.Secret, transcript, 'P');
+            if (CRYPTO_memcmp(proof.data(), request.Digest.data(), request.Digest.size()) != 0)
+                return {};
+            std::string_view ticket(reinterpret_cast<char const*>(request.Ticket.data()), request.Ticket.size());
+            if (db->LookupWorldGrant(ticket) != binding)
+                return {};
+            {
+                // Ensure both independent connections completed proof and lookup before consuming.
+                std::unique_lock lock(mutex);
+                ++arrived;
+                rendezvous.notify_all();
+                if (!rendezvous.wait_for(lock, 3s, [&] { return arrived == 2; }))
+                    return {};
+            }
+            if (!db->ConsumeWorldGrant(ticket, binding))
+                return {};
+            auto key = Mac(authority.Secret, transcript, 'K');
+            auto signedData = Mac(key, transcript, 'S');
+            auto notice = Sign(authority.Signer.get(), signedData);
+            VerifiedWorldAuth result(key, std::move(notice));
+            OPENSSL_cleanse(key.data(), key.size());
+            return result;
+        };
+    };
+    Server left(verifier(first), 5s), right(verifier(second), 5s);
+    asio::io_context io;
+    {
+        tcp::socket bad(io);
+        auto challenge = StartClient(bad, left.Endpoint);
+        auto payload = SessionPayload(authority, challenge);
+        payload[52] ^= 1;
+        SendSession(bad, payload);
+        ExpectClosed(bad, "incorrect proof accepted");
+    }
+    {
+        tcp::socket bad(io);
+        auto challenge = StartClient(bad, right.Endpoint);
+        SendSession(bad, SessionPayload(authority, challenge, 71));
+        ExpectClosed(bad, "incorrect realm accepted");
+    }
+    Check(first.LookupWorldGrant(*token) == binding && arrived == 0, "wrong proof or realm consumed grant");
+    tcp::socket a(io), b(io);
+    auto ca = StartClient(a, left.Endpoint), cb = StartClient(b, right.Endpoint);
+    auto pa = SessionPayload(authority, ca), pb = SessionPayload(authority, cb);
+    SendSession(a, pa);
+    SendSession(b, pb);
+    auto read = [](tcp::socket& socket) -> std::optional<Bytes>
+    {
+        try { return ReadFrame(socket, Protection::Plaintext); }
+        catch (boost::system::system_error const&) { return {}; }
+    };
+    auto ra = read(a), rb = read(b);
+    Check(bool(ra) != bool(rb) && arrived == 2 && !first.LookupWorldGrant(*token) &&
+        !second.LookupWorldGrant(*token), "durable grant did not have exactly one TCP winner");
+    tcp::socket& winner = ra ? a : b;
+    auto const& challenge = ra ? ca : cb;
+    auto const& payload = ra ? pa : pb;
+    auto transcript = Transcript(challenge, *DecodeAuthSession(payload));
+    auto k = Mac(authority.Secret, transcript, 'K');
+    auto signedData = Mac(k, transcript, 'S');
+    auto notice = DecodeFrame(ra ? *ra : *rb, Protection::Plaintext);
+    Check(notice.PlaintextOpcode == Codes.EnterEncrypted &&
+        VerifySignature(authority.Signer.get(), notice.Payload.subspan(4), signedData), "database winner signature");
+    auto ack = EncodePlaintextFrame(Codes.Ack, {});
+    Check(ack.has_value(), "database winner ACK");
+    asio::write(winner, asio::buffer(*ack));
+    RecordCipher sender(k, Direction::ClientToServer, RecordCipher::Mode::Seal, 2);
+    RecordCipher receiver(k, Direction::ServerToClient, RecordCipher::Mode::Open, 2);
+    Bytes data{1,2,3,4,0xA5};
+    auto encrypted = sender.Seal(data);
+    Check(encrypted.has_value(), "database winner cipher");
+    asio::write(winner, asio::buffer(*encrypted));
+    Check(receiver.Open(ReadFrame(winner, Protection::Encrypted)) == data &&
+        left.Dispatched + right.Dispatched == 1, "only database winner can dispatch encrypted gameplay");
+    OPENSSL_cleanse(k.data(), k.size());
+    tcp::socket replay(io);
+    auto fresh = StartClient(replay, right.Endpoint);
+    SendSession(replay, SessionPayload(authority, fresh));
+    ExpectClosed(replay, "consumed grant replay with fresh proof accepted");
+    Check(left.Dispatched + right.Dispatched == 1, "database replay dispatched gameplay");
+    std::cout << "World durable grant TCP: wrong proof/realm cannot consume, two independent DB connections race, exactly one signed ACK/GCM winner, replay rejected\n";
+}
+#endif
+
+int main(int argc, char** argv)
 {
     try
     {
+#ifdef FOREVER_WORLD_GRANT_TEST
+        if (argc == 2 && std::string_view(argv[1]) == "--database")
+        {
+            DatabaseGrant();
+            return 0;
+        }
+#endif
+        Check(argc == 1, "unrecognized World TCP fixture option");
         PositiveAndCorrupt(false);
         PositiveAndCorrupt(true);
         NegativePacketAndTimeout();

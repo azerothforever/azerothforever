@@ -214,7 +214,7 @@ def verify_server(db, server, client, cert, key, account, game):
     print("Standalone bnetserver: dual loopback TLS listeners, isolated least-privilege MySQL, one-shot persistent ticket and graceful release passed.")
 
 
-def verify(db, adapter_test=None, server_test=None):
+def verify(db, adapter_test=None, server_test=None, world_test=None):
 
     db.run("CREATE DATABASE `af_modern_test` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;")
     database = "af_modern_test"
@@ -330,6 +330,13 @@ def verify(db, adapter_test=None, server_test=None):
             raise RuntimeError(f"Modern repository fixture failed: {result.stderr[:350]}")
         print(result.stdout.strip())
         assert int(run("SELECT COUNT(*) FROM forever_world_join_grant WHERE consumed_at IS NOT NULL;")) == 1
+        if world_test:
+            result = subprocess.run([str(world_test), "--database"], env=env, text=True, encoding="utf-8",
+                                    capture_output=True, timeout=60, creationflags=db.flags)
+            if result.returncode:
+                raise RuntimeError(f"World durable TCP fixture failed: {result.stderr[:350]}")
+            print(result.stdout.strip())
+            assert int(run("SELECT COUNT(*) FROM forever_world_join_grant WHERE consumed_at IS NOT NULL;")) == 2
         assert run("SELECT COUNT(*) FROM forever_world_join_grant WHERE OCTET_LENGTH(digest)<>32;") == "0"
         run("DELETE FROM forever_bnet_realm;")
         assert run("SELECT COUNT(*) FROM forever_world_join_grant;") == "0"
@@ -349,6 +356,7 @@ def main():
     parser.add_argument("--adapter-test", type=Path, help="run verified native repository fixture on this isolated server")
     parser.add_argument("--server-test", nargs=4, type=Path, metavar=("SERVER", "CLIENT", "CERT", "KEY"),
                         help="run standalone bnetserver against the isolated DB and explicit test TLS fixture")
+    parser.add_argument("--world-test", type=Path, help="run synthetic TCP durable grant fixture on isolated server")
     options = parser.parse_args()
     repo = Path(__file__).resolve().parents[2]
     adapter_test = options.adapter_test.resolve() if options.adapter_test else None
@@ -358,10 +366,13 @@ def main():
     if server_test and (not all(path.is_file() for path in server_test) or
                         not all(path.is_relative_to(repo / "build-forever-protocol") for path in server_test)):
         raise RuntimeError("Standalone fixture requires verified build executables and explicit TLS test paths")
+    world_test = options.world_test.resolve() if options.world_test else None
+    if world_test and (not adapter_test or not world_test.is_relative_to(repo / "build-forever-protocol") or not world_test.is_file()):
+        raise RuntimeError("World TCP fixture requires isolated adapter and verified build executable")
     db = IsolatedMySQL(repo, Path(options.mysql_basedir))
     try:
         db.start()
-        verify(db, adapter_test, server_test)
+        verify(db, adapter_test, server_test, world_test)
     finally:
         db.close()
         print("Isolated shared-memory test server stopped.")

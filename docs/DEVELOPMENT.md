@@ -310,3 +310,6 @@ Validate the authenticated account and response layout.
 - [x] P3-C2：真实 localhost World TCP 分片/合包、合成 proof 与签名、ACK 后 AES-GCM 分派、重放/篡改/worker 饱和/取消/超时拒绝；19/19，全量及最终负面专项通过，不启用正式 World 入口。
 - [x] P3-C3a：隔离 MySQL World grant 摘要、30秒、账号与 Realm/variant 绑定，禁用/封禁/锁定/过期/错误 expected 拒绝、两独立连接恰好一次、撤销和级联；19/19 全回归。正式 RealmJoin 未启用。
 - [x] P1-B1：真实 71619 Map.db2 75/81 可读，69/73 WDT 可读、3322 present/root tile refs、21 空 terrain WDT；2/2原生回归及 Map0 (32,48) 实测保持，无原始资产导出。
+
+- [x] P1-B2b：本地小批 4 个新 MAPS 图块、断点恢复及实际无液体图块原生三方校验；C++ 2/2、Python 6/6。未完成全图。
+- [x] P3-C3b：隔离 MySQL 双连接 durable grant→合成 proof→真实 TCP gate→签名 ACK/GCM，竞争唯一成功、错误 proof 不消费和重放拒绝；19/19 全量回归。真实客户端 trust 和上线仍未验证。

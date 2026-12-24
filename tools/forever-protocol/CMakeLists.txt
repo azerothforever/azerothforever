@@ -256,6 +256,15 @@ if (FOREVER_BNET_MYSQL_TESTS)
     endif()
     target_link_libraries(forever_mysql_repository_test PRIVATE Boost::headers OpenSSL::Crypto Threads::Threads ${FOREVER_MYSQL_LIBRARY})
     set(FOREVER_MYSQL_TEST_EXTRA)
+    if (FOREVER_WORLD_CIPHER_TESTS)
+        target_compile_definitions(forever_world_connection_test PRIVATE FOREVER_WORLD_GRANT_TEST)
+        target_include_directories(forever_world_connection_test PRIVATE ${FOREVER_AUTH_DIR} ${FOREVER_MYSQL_INCLUDE})
+        target_sources(forever_world_connection_test PRIVATE
+            ${FOREVER_AUTH_DIR}/OpaqueToken.cpp ${FOREVER_AUTH_DIR}/LoginTicketStore.cpp
+            ${FOREVER_AUTH_DIR}/Srp2.cpp ${FOREVER_AUTH_DIR}/LocalLoginService.cpp ${FOREVER_AUTH_DIR}/ModernAuthRepository.cpp)
+        target_link_libraries(forever_world_connection_test PRIVATE ${FOREVER_MYSQL_LIBRARY})
+        list(APPEND FOREVER_MYSQL_TEST_EXTRA --world-test $<TARGET_FILE:forever_world_connection_test>)
+    endif()
     if (FOREVER_BNET_SERVER AND FOREVER_BNET_SESSION_TESTS)
         list(APPEND FOREVER_MYSQL_TEST_EXTRA --server-test $<TARGET_FILE:bnetserver>
             $<TARGET_FILE:forever_bnet_v2_session_test> "${FOREVER_TLS_TEST_CERT}" "${FOREVER_TLS_TEST_KEY}")
