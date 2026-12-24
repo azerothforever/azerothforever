@@ -157,6 +157,24 @@ int main()
         if (inlineTable.RecordIds != std::vector<std::uint32_t>{7})
             throw std::runtime_error("inline ID fixture did not decode");
 
+        Wdc5Table categoryTable{};
+        categoryTable.TableHash = 0xC7ED797D;
+        categoryTable.LayoutHash = 0x8710BE94;
+        categoryTable.FieldCount = 6;
+        categoryTable.RecordCount = 2;
+        categoryTable.CopyCount = 1;
+        categoryTable.Columns.resize(6);
+        categoryTable.RecordIds = {9, 1};
+        categoryTable.RecordCopies = {{5, 1}};
+        if (DescribeCatalog({}, categoryTable, 1068162) != "categoryIDs=1 5 9 ")
+            throw std::runtime_error("Cfg_Categories copy IDs differ");
+        categoryTable.EncryptedSections = 1;
+        bool incompleteCategory = false;
+        try { (void)DescribeCatalog({}, categoryTable, 1068162); }
+        catch (std::runtime_error const&) { incompleteCategory = true; }
+        if (!incompleteCategory)
+            throw std::runtime_error("incomplete category table accepted");
+
         bool rejected = false;
         Put(inlineData, 156, 0);
         try

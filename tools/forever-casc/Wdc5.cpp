@@ -436,6 +436,25 @@ std::vector<Wdc5SuperDistrict> ReadSuperDistricts(Bytes data, Wdc5Table const& t
     return result;
 }
 
+namespace
+{
+std::vector<std::uint32_t> CompleteCatalogIds(Wdc5Table const& table, std::uint32_t hash,
+    std::uint32_t layout, std::uint32_t fields)
+{
+    Require(table.TableHash == hash && table.LayoutHash == layout && table.FieldCount == fields &&
+        table.Columns.size() == fields, "unverified realm config layout");
+    Require(!table.EncryptedSections && !table.UnavailableRecords && table.RecordCount == table.RecordIds.size() &&
+        table.CopyCount == table.RecordCopies.size() && table.RecordIds.size() + table.RecordCopies.size() <= 2048,
+        "incomplete realm config metadata");
+    std::vector<std::uint32_t> ids = table.RecordIds;
+    for (auto const& [id, source] : table.RecordCopies)
+        ids.push_back(id);
+    std::sort(ids.begin(), ids.end());
+    Require(std::adjacent_find(ids.begin(), ids.end()) == ids.end(), "duplicate realm config id");
+    return ids;
+}
+}
+
 std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fileDataId)
 {
     std::ostringstream out;
@@ -466,6 +485,36 @@ std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fi
         out << "liquidTypeId=1 name=" << ReadString(data, table, record, 0, 1)
             << " soundBank=" << ReadScalar32(data, record.Record, table, 3, 1, 1)
             << " materialId=" << ReadScalar32(data, record.Record, table, 14, 1, 1);
+    }
+    else if (fileDataId == 1080949)
+    {
+        for (auto id : CompleteCatalogIds(table, 0x91F6599, 0xE7594137, 4))
+        {
+            auto record = FindRecord(data, table, id);
+            out << "configID=" << id
+                << " playerKillingAllowed=" << ReadScalar32(data, record.Record, table, 0, record.SourceId, 1)
+                << " roleplaying=" << ReadScalar32(data, record.Record, table, 1, record.SourceId, 1) << '\n';
+        }
+    }
+    else if (fileDataId == 1068162)
+    {
+        out << "categoryIDs=";
+        for (auto id : CompleteCatalogIds(table, 0xC7ED797D, 0x8710BE94, 6))
+            out << id << ' ';
+    }
+    else if (fileDataId == 1082876)
+    {
+        std::vector<std::uint32_t> values;
+        for (auto id : CompleteCatalogIds(table, 0xA77E7F0D, 0x66694D4D, 7))
+        {
+            auto record = FindRecord(data, table, id);
+            values.push_back(ReadScalar32(data, record.Record, table, 2, record.SourceId, 2));
+        }
+        std::sort(values.begin(), values.end());
+        values.erase(std::unique(values.begin(), values.end()), values.end());
+        out << "regionFieldValues=";
+        for (auto id : values)
+            out << id << ' ';
     }
     else if (fileDataId == 7929271)
     {

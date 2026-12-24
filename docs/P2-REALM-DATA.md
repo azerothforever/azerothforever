@@ -44,3 +44,14 @@
 - Cfg_Configs 与 Cfg_Categories 继续读完实际目标 ID（包含 copy）；确认后校验 catalog 中 cfg_rules/category 数据；Cfg_Regions 数字字段独立诊断，不自动认为与账户 region 或 realm packed region 等价。尚无 Cfg_Languages/Timezone 的完整映射证据，因此只接受显式正整数，并保持 offline，不承诺其值为正式客户端已验证内容。
 - `ModernAuthRepository::ValidateSchema` 必须 prepare-only 探测新表与必需字段，新增 prepared SELECT 按 address 排序 LIMIT 129（实际允许 ≤128 行），严格解码名称/数值，再构造 immutable ModernRealmCatalog。服务启动时加载一次，缺表/错字段/超量/错误 pair 失败且不监听；配置改变重启后生效。新增权限为该表 SELECT，既有 service 权限不扩大到 legacy 写入。
 - 真实隔离 MySQL 迁移两次并验证 legacy 表结构未变、默认目录空；构造两个明确合成 offline realm（不同授权 game region），检查错 build/错 pair/重复地址/非法分量拒绝；真实 standalone TLS 动态 SRP2 后实际 MySQL 目录查询与选定游戏账号 region 筛选，解压确认仅该 region 的目标 Realm/离线状态、另一 region 不泄漏，Join 始终拒绝。先实际证据、后更新 README/commit/push；不能标记真实客户端可玩。
+
+
+## Cfg_Configs / Cfg_Categories / Cfg_Regions 实际解码
+
+按对应 71619 DBD 与实际 layout 验证完整可读行，copy 行按已验证源记录解析。合成 category copy ID 与不可读拒绝测试 1/1；实际三个 CASC probe 均退出 0：
+
+- Cfg_Configs：4 physical + 10 copy，共 14 个 ID，连续 1–14。已读取 PlayerKillingAllowed / Roleplaying 数字字段，均为 0/1；如 1=(0,0)、2=(1,0)、7=(0,1)、9=(1,1)。只证实本地字段，不推断完整规则行为。
+- Cfg_Categories：90 physical + 10 copy，共 100 个 ID，精确集合 1–52、55、56、58、159–175、179–199、201–207；其他 ID 不得作为 71619 默认 category。
+- Cfg_Regions：249 physical，实际 Region_ID 数值集合包含 70，也包含大于 255 的值（最大 3435）；不能将它与 8 位 packed Realm region 或授权 game-region 混用，当前仅诊断。
+
+以上最小数值元数据用于版本固定验证，不导出原始客户端表。后续 SQL/C++ catalog 对明确 config/category ID 与区/内容对做校验。
