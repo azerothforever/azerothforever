@@ -4,6 +4,7 @@
 
 #include "Terrain.h"
 #include <limits>
+#include <set>
 #include <bit>
 #include <cstdint>
 #include <functional>
@@ -374,6 +375,24 @@ int main()
             { auto p = instance; p.FileDataId = p.UniqueId = i; bad.M2Placements.push_back(p); }
             bad.DoodadCount = static_cast<std::uint32_t>(bad.M2Placements.size());
             BuildObjectTileInventory(std::span(&bad, 1)); });
+        std::set<std::uint32_t> occupied{1, 0x80000000U, 0x80000002U};
+        std::uint64_t nextId = 0x80000000ULL;
+        if (AllocateLocalCollisionId(occupied, nextId) != 0x80000001U ||
+            AllocateLocalCollisionId(occupied, nextId) != 0x80000003U)
+            throw std::runtime_error("isolated collision ID allocation mismatch");
+
+        nextId = 0xFFFFFFFFULL;
+        if (AllocateLocalCollisionId(occupied, nextId) != 0xFFFFFFFFU)
+            throw std::runtime_error("last collision ID allocation mismatch");
+
+        Reject([&]() { AllocateLocalCollisionId(occupied, nextId); });
+        Reject([&]() { std::uint64_t bad = 1; AllocateLocalCollisionId(occupied, bad); });
+        constexpr std::size_t outputCap = 64ULL * 1024 * 1024;
+        if (AccountCollisionOutput(outputCap - 1, 1) != outputCap)
+            throw std::runtime_error("collision output budget mismatch");
+
+        Reject([&]() { AccountCollisionOutput(outputCap, 1); });
+        Reject([&]() { AccountCollisionOutput(outputCap + 1, 0); });
         CollisionPlanBudget budget;
         budget.CheckObjects(objectInventory);
         budget.AccountRead(CollisionPlanBudget::MaxFile);

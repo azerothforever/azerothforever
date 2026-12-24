@@ -342,3 +342,5 @@ Validate the authenticated account and response layout.
 - [x] P1-C2：Map1(32,37) 实际有界碰撞预检 1,332,764 bytes，282/330 直接、28/62 选中嵌入有碰撞，5 roots/7 dry groups/126模型；2 roots 声明与实际定义计数短缺，明确阻塞导出，C++2/2 Python36/36。
 
 - [x] P1-C3：113164/113169 声明131/74、实际130/71；全部 MODS 与实际保留组引用闭合，选中27/35逐索引独立对账，5根均闭合但旧预检仍阻塞2父；CASC2/2 Python39/39，无资产导出。
+
+- [x] P1-C4：闭合证据限定 Map1(32,37) 真实 raw 315实例（282直接+5 WMO+28嵌入）、88模型、9145唯一三角形，独立 source/registry/mesh 读回一致；输出192416 bytes，拒绝覆盖/异图块/非G3D模式，CASC2/2 Python41/41。仅本地 raw，native VMAP/MMAP待核验。

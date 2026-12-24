@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <set>
 #include <utility>
 #include <vector>
 #include <span>
@@ -207,6 +208,9 @@ struct ObjectTileInventory
 };
 
 ObjectTileInventory BuildObjectTileInventory(std::span<ObjectReferences const> sources);
+
+std::uint32_t AllocateLocalCollisionId(std::set<std::uint32_t>& occupied, std::uint64_t& next);
+std::size_t AccountCollisionOutput(std::size_t current, std::size_t additional);
 
 struct CollisionPlanBudget
 {

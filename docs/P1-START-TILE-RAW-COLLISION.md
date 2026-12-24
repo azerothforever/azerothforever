@@ -28,3 +28,7 @@ P1-C2/P1-C3 已实测 Map1(32,37) 有 7 个 dry base group、282/330 直接 M2 �
 ## 风险及验收
 
 声明缺失的四条记录仍不存在，允许条件仅此已闭合的实际根/父/组/索引；默认 parser/exporter 及 pilot 不变。任何源变化、超预算、不支持的 flags、液体或实际 collision-free 计数差异拒绝。实际本地 raw 315 实例与所有模型绑定完整后才算此阶段成功，仍不代表真实客户端登录或世界进入。
+
+## P1-C4 实测
+
+native G3D 和普通 CASC 两目标 Release 编译成功。Map1(32,37) 实际读源1,332,764 bytes，输出192,416 bytes：315 个唯一碰撞实例（282直接 M2、5 WMO、28嵌入 M2），88 个唯一碰撞模型（包括5 WMO），模型唯一三角形9145。独立 Python 重新取证原 source plan、闭合集合及所有模型 collision usage，逐实例/registry/模型读取匹配，未添加声明中缺失4条记录。dir_bin SHA256 e827198ff495efb243a2318a18e10513f103b54a88cf26ba5288c2fd295e00c9；registry SHA256 b9639d8227c6a0f28894503f2dddfead89e1be76fe22cf9de613deb9f5bb022a。新验证目录仅本地 ignored。重复输出目录、其他图块和普通非 G3D 模式均被拒绝，原 dir_bin hash 不变。C++ CASC 2/2（0.05秒），独立 Python 41/41，C++ codestyle 全通过；未生成 native VMAP/MMAP、未授权客户端入场。

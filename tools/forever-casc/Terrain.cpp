@@ -1418,6 +1418,25 @@ ObjectTileInventory BuildObjectTileInventory(std::span<ObjectReferences const> s
     return result;
 }
 
+std::uint32_t AllocateLocalCollisionId(std::set<std::uint32_t>& occupied, std::uint64_t& next)
+{
+    Require(next >= 0x80000000ULL, "invalid local collision ID sequence");
+    while (next <= std::numeric_limits<std::uint32_t>::max() && occupied.contains(static_cast<std::uint32_t>(next)))
+        ++next;
+
+    Require(next <= std::numeric_limits<std::uint32_t>::max(), "local collision ID space exhausted");
+    auto id = static_cast<std::uint32_t>(next++);
+    occupied.insert(id);
+    return id;
+}
+
+std::size_t AccountCollisionOutput(std::size_t current, std::size_t additional)
+{
+    constexpr std::size_t MaxOutput = 64ULL * 1024 * 1024;
+    Require(current <= MaxOutput && additional <= MaxOutput - current, "collision output exceeds byte bound");
+    return current + additional;
+}
+
 std::size_t CollisionPlanBudget::ReadLimit() const
 {
     Require(Bytes <= MaxBytes, "invalid collision read budget");

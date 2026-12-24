@@ -534,6 +534,220 @@ void PlanTileCollision(HANDLE storage, WdtTile const& tile)
         << " dry_candidate=" << (blockedParents == 0) << " complete_vmap=false\n";
 }
 
+#ifdef FOREVER_NATIVE_G3D
+void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t map, std::uint32_t x,
+    std::uint32_t y, std::uint32_t wdt, std::filesystem::path const& directory)
+{
+    if (map != 1 || x != 32 || y != 37 || wdt != 782779 || tile.RootAdt != 784900 ||
+        tile.Obj0Adt != 784901 || tile.Obj1Adt != 784902)
+        throw std::runtime_error("only the exact closure-verified dry tile is permitted");
+
+    auto base = std::filesystem::canonical("build-forever-casc/verification");
+    auto target = std::filesystem::canonical(directory);
+    if (target.parent_path() != base || target != std::filesystem::absolute(directory).lexically_normal() ||
+        !std::filesystem::is_directory(target) || std::filesystem::is_symlink(std::filesystem::symlink_status(directory)) ||
+        !std::filesystem::is_empty(target))
+        throw std::runtime_error("dry collision output must be a new empty direct verification directory");
+
+    struct ExpectedParent
+    {
+        std::uint32_t Parent, Root, Declared, Actual;
+        std::vector<std::uint32_t> Groups;
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> Sets;
+        std::uint16_t Set;
+        std::size_t Selected, Collision;
+    };
+    std::array<ExpectedParent, 5> const expected{{
+        {173791, 113164, 131, 130, {113165, 113166}, {{0, 0}, {0, 103}, {103, 27}}, 2, 27, 13},
+        {173792, 113174, 0, 0, {113175}, {{0, 0}}, 0, 0, 0},
+        {173794, 113167, 0, 0, {113168}, {{0, 0}}, 0, 0, 0},
+        {173955, 113172, 0, 0, {113173}, {{0, 0}}, 0, 0, 0},
+        {340064, 113169, 74, 71, {113170, 113171}, {{0, 0}, {0, 24}, {24, 35}, {59, 12}}, 2, 35, 15}
+    }};
+    CollisionPlanBudget budget;
+    auto inventory = ReadTileObjectInventory(storage, tile, &budget);
+    if (inventory.M2Source != 330 || inventory.M2.size() != 330 || inventory.WmoSource != expected.size() ||
+        inventory.Wmo.size() != expected.size())
+        throw std::runtime_error("dry tile source instance counts differ");
+
+    std::map<std::string, std::vector<std::uint8_t>> artifacts;
+    std::vector<std::uint8_t> dir;
+    std::size_t bytes = 0;
+    auto stage = [&](std::string name, std::vector<std::uint8_t> data)
+    {
+        bytes = AccountCollisionOutput(bytes, data.size());
+        if (!artifacts.emplace(std::move(name), std::move(data)).second)
+            throw std::runtime_error("duplicate staged raw model identity");
+    };
+    auto placement = [&](std::vector<std::uint8_t> const& data)
+    {
+        bytes = AccountCollisionOutput(bytes, data.size());
+        dir.insert(dir.end(), data.begin(), data.end());
+    };
+    std::set<std::uint32_t> reserved, wmoModels;
+    for (auto const& m2 : inventory.M2)
+        reserved.insert(m2.UniqueId);
+
+    for (auto const& wmo : inventory.Wmo)
+    {
+        if (!reserved.insert(wmo.UniqueId).second || !wmoModels.insert(wmo.FileDataId).second)
+            throw std::runtime_error("unexpected duplicate dry WMO identity");
+    }
+    std::map<std::uint32_t, bool> models;
+    auto collidable = [&](std::uint32_t id)
+    {
+        if (wmoModels.contains(id))
+            throw std::runtime_error("M2/WMO model identity conflict");
+
+        auto found = models.find(id);
+        if (found != models.end())
+            return found->second;
+
+        budget.AccountModel();
+        auto raw = ReadCollisionSource(storage, id, &budget);
+        bool collision = ReadM2Collision(raw).Triangles != 0;
+        if (collision)
+            stage(RawModelName(id), SerializeRawM2(raw));
+
+        models.emplace(id, collision);
+        return collision;
+    };
+    std::ostringstream registry;
+    registry << "{\"tile\":[1,32,37],\"reserved\":[";
+    bool first = true;
+    for (auto id : reserved)
+    {
+        registry << (first ? "" : ",") << id;
+        first = false;
+    }
+    registry << "],\"direct\":[";
+    first = true;
+    std::size_t direct = 0, embedded = 0;
+    for (auto const& m2 : inventory.M2)
+    {
+        if (!collidable(m2.FileDataId))
+            continue;
+
+        placement(SerializeSingleM2Placement(m2, map, x, y, RawModelName(m2.FileDataId)));
+        registry << (first ? "" : ",") << "{\"id\":" << m2.UniqueId << ",\"model\":" << m2.FileDataId << '}';
+        first = false;
+        ++direct;
+    }
+    if (direct != 282 || models.size() != 96)
+        throw std::runtime_error("dry tile direct collision counts differ");
+
+    registry << "],\"embedded\":[";
+    first = true;
+    std::uint64_t next = 0x80000000ULL;
+    for (std::size_t i = 0; i < expected.size(); ++i)
+    {
+        auto const& parent = inventory.Wmo[i];
+        auto const& e = expected[i];
+        if (parent.UniqueId != e.Parent || parent.FileDataId != e.Root || parent.DoodadSet != e.Set ||
+            parent.Flags != 12 || parent.Scale != 1024)
+            throw std::runtime_error("dry tile parent evidence differs");
+
+        auto raw = ReadCollisionSource(storage, e.Root, &budget);
+        auto root = ReadWmoRoot(raw);
+        budget.AccountRoot(root.Groups, root.DoodadDefinitions);
+        if (root.GroupIds != e.Groups || root.Groups != e.Groups.size() || root.DoodadDefinitions != e.Declared)
+            throw std::runtime_error("dry tile root evidence differs");
+
+        auto data = ReadWmoEmbeddedData(raw, e.Actual != e.Declared);
+        if (data.Definitions.size() != e.Actual || data.Sets != e.Sets)
+            throw std::runtime_error("dry tile definition/set evidence differs");
+
+        std::vector<std::vector<std::uint8_t>> groupData;
+        std::vector<WmoRawGroupInput> groups;
+        std::set<std::uint16_t> refs, setUnion;
+        for (auto const& [start, count] : data.Sets)
+            for (std::uint32_t n = start; n < start + count; ++n)
+                setUnion.insert(static_cast<std::uint16_t>(n));
+
+        for (auto id : root.GroupIds)
+        {
+            groupData.push_back(ReadCollisionSource(storage, id, &budget));
+            WmoGroupInventory group;
+            ReadWmoGroup(groupData.back(), &group);
+            bool legacyDry = !(root.Flags & 4) && !group.HasLiquid && group.LiquidType == 15;
+            if (ShouldSkipWmoGroup(root, group) || group.Flags2 || group.HasWideIndices || group.HasWideMaterials ||
+                group.HasLiquid || (group.LiquidType && !legacyDry) || !group.BspNodes || !group.BspTriangles)
+                throw std::runtime_error("dry tile group geometry/flags differ");
+
+            for (auto ref : group.DoodadIndices)
+            {
+                if (ref >= e.Actual)
+                    throw std::runtime_error("dry tile reference exceeds actual definitions");
+
+                refs.insert(ref);
+            }
+            groups.push_back({groupData.back(), 0});
+        }
+        if (refs.size() != e.Actual || refs != setUnion)
+            throw std::runtime_error("dry tile reference closure differs");
+
+        std::vector<std::uint16_t> references(refs.begin(), refs.end());
+        auto selected = SelectWmoDoodads(data, parent.DoodadSet, references);
+        budget.AccountSelected(selected.size());
+        if (selected.size() != e.Selected)
+            throw std::runtime_error("dry tile selected count differs");
+
+        auto [start, count] = e.Sets[e.Set];
+        if (count != selected.size())
+            throw std::runtime_error("dry tile selected set range differs");
+
+        std::size_t countCollision = 0;
+        for (std::size_t j = 0; j < selected.size(); ++j)
+        {
+            auto index = selected[j];
+            auto const& child = data.Definitions[index];
+            if (index != start + j || child.Flags)
+                throw std::runtime_error("dry tile selected index/flags differ");
+
+            if (!collidable(child.FileDataId))
+                continue;
+
+            auto id = AllocateLocalCollisionId(reserved, next);
+            auto transform = ComputeEmbeddedM2Transform(parent, child);
+            placement(SerializeEmbeddedM2Placement(transform, id, map, x, y, RawModelName(child.FileDataId)));
+            registry << (first ? "" : ",") << "{\"parent\":" << parent.UniqueId << ",\"index\":" << index
+                << ",\"id\":" << id << ",\"model\":" << child.FileDataId << '}';
+            first = false;
+            ++countCollision;
+        }
+        if (countCollision != e.Collision)
+            throw std::runtime_error("dry tile embedded collision counts differ");
+
+        embedded += countCollision;
+        stage(RawModelName(e.Root), SerializeRawWmo(root, groups, true, false));
+        placement(SerializeSingleWmoPlacement(parent, map, x, y, RawModelName(e.Root)));
+        std::cout << "dry_export_parent=" << parent.UniqueId << " root=" << e.Root
+            << " declared=" << e.Declared << " actual=" << e.Actual << " selected=" << selected.size()
+            << " collision=" << countCollision << '\n';
+    }
+    registry << "]}\n";
+    if (embedded != 28 || budget.Selected != 62 || models.size() != 126 || budget.Groups != 7)
+        throw std::runtime_error("dry tile complete coverage differs");
+
+    // Every source and serialized artifact has been checked before the first write.
+    auto registryText = registry.str();
+    bytes = AccountCollisionOutput(bytes, registryText.size());
+    if (std::filesystem::space(target).available < (1ULL << 30) + bytes)
+        throw std::runtime_error("dry tile output would violate disk reserve");
+
+    for (auto const& [name, data] : artifacts)
+        WriteVerificationArtifact(target / name, data, ".xxx");
+
+    WriteVerificationArtifact(target / "dir_bin", dir, "");
+    auto json = std::span<std::uint8_t const>(reinterpret_cast<std::uint8_t const*>(registryText.data()), registryText.size());
+    WriteVerificationArtifact(target / "registry.json", json, ".json");
+    std::cout << "dry_collision_exported=true direct=" << direct << " wmo=" << expected.size()
+        << " embedded=" << embedded << " instances=" << direct + expected.size() + embedded
+        << " models=" << artifacts.size() << " bytes=" << bytes << " source_bytes=" << budget.Bytes
+        << " complete_native_vmap=false\n";
+}
+#endif
+
 void InventoryWmoTile(HANDLE storage, WdtTile const& tile)
 {
     std::set<std::uint32_t> roots;
@@ -1217,6 +1431,7 @@ int main(int argc, char** argv)
     std::filesystem::path wmoOutput;
     std::filesystem::path wmoLiquidOutput;
 #ifdef FOREVER_NATIVE_G3D
+    std::filesystem::path dryCollisionOutput;
     std::filesystem::path embeddedOutput;
     std::filesystem::path combinedOutput;
     std::filesystem::path multigroupOutput;
@@ -1247,6 +1462,8 @@ int main(int argc, char** argv)
         else if (std::string_view(argv[8]) == "--wmo-liquid-output")
             wmoLiquidOutput = argv[9];
 #ifdef FOREVER_NATIVE_G3D
+        else if (std::string_view(argv[8]) == "--dry-collision-tile-output")
+            dryCollisionOutput = argv[9];
         else if (std::string_view(argv[8]) == "--wmo-embedded-output")
             embeddedOutput = argv[9];
         else if (std::string_view(argv[8]) == "--wmo-combined-output")
@@ -1559,6 +1776,9 @@ int main(int argc, char** argv)
             if (!wmoLiquidOutput.empty())
                 ExportSingleWmo(storage.get(), tile, wmoLiquidOutput, selectedMap, tileX, tileY, true);
 #ifdef FOREVER_NATIVE_G3D
+            if (!dryCollisionOutput.empty())
+                ExportDryCollisionTile(storage.get(), tile, selectedMap, tileX, tileY,
+                    static_cast<std::uint32_t>(entry.WdtFileDataId), dryCollisionOutput);
             if (!embeddedOutput.empty())
                 ExportEmbeddedM2Sample(storage.get(), tile, embeddedOutput, selectedMap, tileX, tileY);
             if (!combinedOutput.empty())
