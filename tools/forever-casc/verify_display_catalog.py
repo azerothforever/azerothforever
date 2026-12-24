@@ -91,28 +91,36 @@ def relationships(displays, models, objects, appearances):
                 model_files_not_opened=True, not_visibility_authorization=True)
 
 
-def verify(display_output, model_output, object_output, appearance_output):
+def read_catalogs(display_output, model_output, object_output, appearance_output):
     displays = display_rows(display_output, DISPLAY, "creatureDisplayID", ("model",))
     models = display_rows(model_output, MODEL_DATA, "creatureModelID", ("file",))
     objects = display_rows(object_output, OBJECT, "gameObjectDisplayID", ("file", "alternate", "creature", "item"))
     appearances = read_rows(appearance_output, MODEL,
                             r"^modelID=(\d+) sex=(-?\d+) display=(-?\d+) flags=(\d+)$")
-    return relationships(displays, models, objects, appearances)
+    return displays, models, objects, appearances
+
+
+def verify(*outputs):
+    return relationships(*read_catalogs(*outputs))
+
+
+def load_catalogs(client):
+    outputs = []
+    for identity in (DISPLAY, MODEL_DATA, OBJECT, MODEL):
+        process = subprocess.run([str(PROBE), str(client), str(identity[0])], cwd=ROOT,
+                                 capture_output=True, text=True, errors="replace", timeout=120)
+        expected_exit = 3 if identity in (DISPLAY, OBJECT) else 0
+        if process.returncode != expected_exit or len(process.stdout) > 4 * 1024 * 1024:
+            raise ValueError(f"display probe {identity[0]} failed: {process.stderr[:300]}")
+        outputs.append(process.stdout)
+    return read_catalogs(*outputs)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client", type=Path, default=Path("C:/wow/World of Warcraft"))
     args = parser.parse_args()
-    outputs = []
-    for identity in (DISPLAY, MODEL_DATA, OBJECT, MODEL):
-        process = subprocess.run([str(PROBE), str(args.client), str(identity[0])], cwd=ROOT,
-                                 capture_output=True, text=True, errors="replace", timeout=120)
-        expected_exit = 3 if identity in (DISPLAY, OBJECT) else 0
-        if process.returncode != expected_exit or len(process.stdout) > 4 * 1024 * 1024:
-            raise ValueError(f"display probe {identity[0]} failed: {process.stderr[:300]}")
-        outputs.append(process.stdout)
-    print(json.dumps(verify(*outputs), sort_keys=True))
+    print(json.dumps(relationships(*load_catalogs(args.client)), sort_keys=True))
 
 
 if __name__ == "__main__":

@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
+#include <istream>
 #include <limits>
 #include <map>
 #include <set>
@@ -996,6 +998,54 @@ std::uint32_t WmoVersion(Bytes data, std::size_t& offset)
     Require(value == 17, "unsupported WMO version");
     return value;
 }
+}
+
+std::vector<std::uint32_t> ReadDisplayAssetIds(std::istream& input)
+{
+    constexpr std::size_t MaxIds = 8192;
+    std::vector<std::uint32_t> ids;
+    std::set<std::uint32_t> unique;
+    char line[12]{};
+    while (input.getline(line, sizeof(line)))
+    {
+        std::size_t count = static_cast<std::size_t>(input.gcount()) - (input.eof() ? 0 : 1);
+        std::uint32_t id = 0;
+        auto [end, error] = std::from_chars(line, line + count, id);
+        Require(count && count <= 10 && error == std::errc{} && end == line + count && id &&
+            ids.size() < MaxIds && unique.insert(id).second, "invalid or duplicate display asset ID");
+        ids.push_back(id);
+    }
+
+    Require(input.eof() && !input.bad() && !input.gcount() && !ids.empty(), "invalid or oversized display asset input");
+    return ids;
+}
+
+std::string_view ClassifyDisplayAssetHeader(Bytes prefix, std::uint64_t logicalSize)
+{
+    if (prefix.size() != std::min<std::uint64_t>(logicalSize, 12) || prefix.size() < 4)
+        return "invalid_header";
+
+    if (HasTag(prefix, "MD20"))
+        return logicalSize >= 240 ? "m2_md20" : "invalid_header";
+
+    if (HasTag(prefix, "MD21"))
+    {
+        if (prefix.size() != 12 || U32(prefix, 4) < 240 || U32(prefix, 4) > logicalSize - 8 ||
+            !HasTag(prefix.subspan(8), "MD20"))
+            return "invalid_header";
+
+        return "m2_md21";
+    }
+
+    if (HasTag(prefix, "REVM") || HasTag(prefix, "MVER"))
+    {
+        if (prefix.size() != 12 || U32(prefix, 4) != 4)
+            return "invalid_header";
+
+        return U32(prefix, 8) == 17 ? "wmo_v17_prefix" : "unknown_header";
+    }
+
+    return "unknown_header";
 }
 
 ObjectReferences ReadObjectReferences(Bytes data, std::size_t maxPlacements)

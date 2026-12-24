@@ -13,6 +13,7 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <sstream>
 #include <string_view>
 #include <vector>
 
@@ -551,6 +552,37 @@ int main()
         Put(model, 228, 246);
         model[242] = 1;
         model[244] = 2;
+        std::istringstream validIds("1\n4294967295\n17\n");
+        if (ReadDisplayAssetIds(validIds) != std::vector<std::uint32_t>{1, 4294967295U, 17})
+            throw std::runtime_error("display asset ID fixture mismatch");
+
+        for (std::string const& bad : {std::string{}, std::string{"0\n"}, std::string{"1\n1\n"},
+            std::string{"4294967296\n"}, std::string{"1234567890123456789\n"}, std::string{" 1\n"},
+            std::string{"1x\n"}, std::string{"1\0x\n", 4}, std::string{"1\n\n"}})
+            Reject([&]() { std::istringstream stream(bad); ReadDisplayAssetIds(stream); });
+
+        std::ostringstream tooMany;
+        for (unsigned i = 1; i <= 8193; ++i)
+            tooMany << i << '\n';
+
+        Reject([&]() { std::istringstream stream(tooMany.str()); ReadDisplayAssetIds(stream); });
+        std::array<std::uint8_t, 12> m2Header{'M', 'D', '2', '0'};
+        std::array<std::uint8_t, 12> wrapped{'M', 'D', '2', '1', 240, 0, 0, 0, 'M', 'D', '2', '0'};
+        std::array<std::uint8_t, 12> wmoHeader{'R', 'E', 'V', 'M', 4, 0, 0, 0, 17, 0, 0, 0};
+        if (ClassifyDisplayAssetHeader(m2Header, 240) != "m2_md20" ||
+            ClassifyDisplayAssetHeader(wrapped, 248) != "m2_md21" ||
+            ClassifyDisplayAssetHeader(wmoHeader, 12) != "wmo_v17_prefix" ||
+            ClassifyDisplayAssetHeader(wrapped, 247) != "invalid_header" ||
+            ClassifyDisplayAssetHeader(std::span(m2Header).first(4), 240) != "invalid_header" ||
+            ClassifyDisplayAssetHeader(m2Header, 239) != "invalid_header")
+            throw std::runtime_error("display asset prefix classification mismatch");
+
+        wrapped[8] = 'X';
+        wmoHeader[8] = 18;
+        if (ClassifyDisplayAssetHeader(wrapped, 248) != "invalid_header" ||
+            ClassifyDisplayAssetHeader(wmoHeader, 12) != "unknown_header")
+            throw std::runtime_error("malformed display asset prefix accepted");
+
         CollisionGeometry m2 = ReadM2Collision(model);
         if (m2.Vertices != 3 || m2.Triangles != 1)
             throw std::runtime_error("incorrect M2 fixture");

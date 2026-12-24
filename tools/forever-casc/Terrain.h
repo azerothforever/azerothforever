@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <iosfwd>
 #include <limits>
 #include <optional>
 #include <set>
@@ -13,6 +14,10 @@
 #include <vector>
 #include <span>
 #include <string_view>
+
+// Bounded local display asset inspection only; no complete model or render validation.
+std::vector<std::uint32_t> ReadDisplayAssetIds(std::istream& input);
+std::string_view ClassifyDisplayAssetHeader(std::span<std::uint8_t const> prefix, std::uint64_t logicalSize);
 
 struct WdtTile
 {

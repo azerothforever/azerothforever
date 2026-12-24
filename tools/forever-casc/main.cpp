@@ -115,6 +115,67 @@ std::vector<std::uint8_t> ReadTerrainFile(HANDLE storage, std::uint32_t fileData
     return data;
 }
 
+std::string_view AssetReadFailure(DWORD error, std::string_view fallback)
+{
+    if (error == ERROR_FILE_ENCRYPTED)
+        return "encrypted_unavailable";
+
+    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
+        return "not_found_local";
+
+    if (error == ERROR_FILE_OFFLINE)
+        return "offline_unavailable";
+
+    return fallback;
+}
+
+void ReportDisplayAssetHeaders(HANDLE storage, std::vector<std::uint32_t> const& ids)
+{
+    constexpr ULONGLONG MaxAssetBytes = 512ULL * 1024 * 1024;
+    std::cout << "display_asset_headers=true build=" << TargetBuild << " requested=" << ids.size() << '\n';
+    for (auto id : ids)
+    {
+        HANDLE raw = nullptr;
+        ULONGLONG size = 0;
+        DWORD read = 0;
+        DWORD error = 0;
+        std::string_view status;
+        if (!CascOpenFile(storage, CASC_FILE_DATA_ID(id), CASC_LOCALE_ZHCN,
+                CASC_OPEN_BY_FILEID | CASC_STRICT_DATA_CHECK, &raw))
+        {
+            error = GetCascError();
+            status = AssetReadFailure(error, "open_unavailable");
+        }
+        else
+        {
+            std::unique_ptr<void, decltype(&CascCloseFile)> file(raw, &CascCloseFile);
+            if (!CascGetFileSize64(file.get(), &size))
+            {
+                error = GetCascError();
+                size = 0;
+                status = AssetReadFailure(error, "size_unavailable");
+            }
+            else if (!size || size > MaxAssetBytes)
+                status = "size_outside_limit";
+            else
+            {
+                std::array<std::uint8_t, 12> prefix{};
+                DWORD requested = static_cast<DWORD>(std::min<ULONGLONG>(size, prefix.size()));
+                if (!CascReadFile(file.get(), prefix.data(), requested, &read) || read != requested)
+                {
+                    error = GetCascError();
+                    status = AssetReadFailure(error, "read_unavailable");
+                }
+                else
+                    status = ClassifyDisplayAssetHeader(std::span(prefix).first(read), size);
+            }
+        }
+
+        std::cout << "assetFileDataId=" << id << " status=" << status << " size=" << size
+            << " prefix_bytes=" << read << " error=" << error << '\n';
+    }
+}
+
 void WriteVerificationArtifact(std::filesystem::path const& output, std::span<std::uint8_t const> bytes,
     std::string_view extension)
 {
@@ -1592,14 +1653,29 @@ int main(int argc, char** argv)
     }
     if (argc != 3 && !mapInventory && argc != 6 && argc != 8 && argc != 9 && argc != 10 && argc != 11)
     {
-        std::cerr << "Usage: forever_casc_probe <client root> <DB2 FileDataID> "
+        std::cerr << "Usage: forever_casc_probe <client root> <DB2 FileDataID | --display-asset-headers> "
             "[--map-inventory [--inventory-output path] | mapId tileX tileY [worldX worldY [--map-output path | --liquid-output path]]]\n";
         return 2;
     }
 
+    bool assetHeaders = argc == 3 && std::string_view(argv[2]) == "--display-asset-headers";
+    std::vector<std::uint32_t> assetIds;
+    if (assetHeaders)
+    {
+        try
+        {
+            assetIds = ReadDisplayAssetIds(std::cin);
+        }
+        catch (std::runtime_error const& error)
+        {
+            std::cerr << error.what() << '\n';
+            return 2;
+        }
+    }
+
     std::string_view idText(argv[2]);
     std::uint32_t fileDataId = 0;
-    if (!ParseUint(idText, fileDataId) || fileDataId == 0)
+    if (!assetHeaders && (!ParseUint(idText, fileDataId) || fileDataId == 0))
     {
         std::cerr << "FileDataID must be a positive uint32.\n";
         return 2;
@@ -1763,6 +1839,12 @@ int main(int argc, char** argv)
     {
         std::cerr << "Unexpected CASC build: " << product.BuildNumber << " (expected " << TargetBuild << ")\n";
         return 1;
+    }
+
+    if (assetHeaders)
+    {
+        ReportDisplayAssetHeaders(storage.get(), assetIds);
+        return 0;
     }
 
     HANDLE rawFile = nullptr;
