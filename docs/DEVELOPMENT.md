@@ -366,3 +366,5 @@ Validate the authenticated account and response layout.
 - [x] P1-D4b：Map1(39,33) native VMAP 544实例/162模型、164 files/1405905 bytes；真实 MTR2+VMAP 候选 height38.7179413/area363/hole false/0液层、静态无命中与竖直LoS clear，nav_status=unavailable。CASC2/2 Python54/54 入口1/1，未生成旧MAPS/MMAP；完整局部几何仍5/8。
 
 - [x] P1-D5：两真实 MTR2 的完整 Recast-frame 几何独立指纹相符；各37120 ground verts，65536/65456 ground triangles（20真实洞square减少80面）；15/114独立液层、1215/9234液体顶点、708/11184液面三角，全保留type1319/1240/1250，未分类。CASC2/2 Python56/56 普通/native Release style与6点回归通过，未生成MMAP。
+
+- [x] P1-D6：第四真实 MTR2+VMAP 不经旧 MAPS 生成隔离现代 MMAP，65456ground/11184liquid 原输入、112022 combined solid tris；1tile/5990poly/5150ground/840water。真实候选投影距0.198730469，5m实验目标1poly/2point完整路径；源/头/路独立校验，CASC2/2 Python58/58 入口1/1 原pilot/三模式回归。局部几何证据6/8，未授权入场。

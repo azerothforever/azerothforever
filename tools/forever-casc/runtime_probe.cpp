@@ -229,7 +229,8 @@ void CheckEntryPoint(char** argv, std::string_view mode)
 {
     bool const second = mode == "--entry-point-1-32-37";
     bool const third = mode == "--entry-point-0-31-43";
-    bool const modern = mode == "--modern-entry-point-1-39-33";
+    bool const modernNav = mode == "--modern-nav-entry-point-1-39-33";
+    bool const modern = modernNav || mode == "--modern-entry-point-1-39-33";
     uint32 const map = second || modern ? 1 : 0;
     uint32 const tileX = modern ? 39 : third ? 31 : 32;
     uint32 const tileY = modern ? 33 : third ? 43 : second ? 37 : 48;
@@ -251,10 +252,15 @@ void CheckEntryPoint(char** argv, std::string_view mode)
     uint32 area = 0;
     std::size_t layers = 0;
     bool hole = false;
+    float targetX = x + 4.f, targetY = y + 3.f, targetZ = 0.f;
+    bool targetAvailable = false;
     if (modern)
     {
-        Require(!std::filesystem::exists(root / "maps") && !std::filesystem::exists(root / "mmaps"),
-            "modern entry directory must not contain legacy maps or navigation");
+        if (modernNav)
+            Require(root == std::filesystem::canonical("build-forever-casc/verification") /
+                "start-collision-1-39-33-modern-mmap", "unexpected modern navigation directory");
+        Require(!std::filesystem::exists(root / "maps") &&
+            std::filesystem::exists(root / "mmaps") == modernNav, "modern entry directory type differs");
         std::ifstream stream(root / "modern-1-39-33.mterrain", std::ios::binary | std::ios::ate);
         auto size = stream.tellg();
         Require(stream && size > 0 && size <= 8 * 1024 * 1024, "invalid modern terrain size");
@@ -273,6 +279,17 @@ void CheckEntryPoint(char** argv, std::string_view mode)
         layers = QueryLiquidLayers(grid.Layers, static_cast<uint16>(r * 16 + c),
             point.Column - c * 8, point.Row - r * 8).size();
         Require(!hole, "modern entry terrain is a hole");
+        if (modernNav && std::floor(32.0 - double(targetY) / 533.33333) == tileX &&
+            std::floor(32.0 - double(targetX) / 533.33333) == tileY)
+        {
+            TerrainSamplePoint target{ static_cast<float>((32.0 - targetX / 533.33333 - tileY) * 128),
+                static_cast<float>((32.0 - targetY / 533.33333 - tileX) * 128) };
+            auto end = SampleModernTerrain(grid, target);
+            unsigned tr = static_cast<unsigned>(target.Row) / 8, tc = static_cast<unsigned>(target.Column) / 8;
+            targetAvailable = !end.Hole && QueryLiquidLayers(grid.Layers, static_cast<uint16>(tr * 16 + tc),
+                target.Column - tc * 8, target.Row - tr * 8).empty();
+            targetZ = end.Height;
+        }
     }
     else
     {
@@ -301,7 +318,7 @@ void CheckEntryPoint(char** argv, std::string_view mode)
     tree.UnloadMapTile(tileY, tileX);
     tree.UnloadMap();
 
-    if (modern)
+    if (modern && !modernNav)
     {
         std::cout << "modern_entry_point_probed=true map=" << map << " tile_x=" << tileX
             << " tile_y=" << tileY << " world_x=" << x << " world_y=" << y << " saved_z=" << z
@@ -334,6 +351,73 @@ void CheckEntryPoint(char** argv, std::string_view mode)
         Require(std::isfinite(nearest[0]) && std::isfinite(nearest[1]) && std::isfinite(nearest[2]),
             "entry polygon projection is nonfinite");
 
+    if (modernNav)
+    {
+        unsigned tiles = 0, polygons = 0, ground = 0, water = 0;
+        dtNavMesh const& loaded = *mesh;
+        for (int i = 0; i < loaded.getMaxTiles(); ++i)
+        {
+            auto const* tile = loaded.getTile(i);
+            if (!tile || !tile->header)
+                continue;
+            ++tiles;
+            polygons += tile->header->polyCount;
+            for (int j = 0; j < tile->header->polyCount; ++j)
+            {
+                ground += (tile->polys[j].flags & NAV_GROUND) != 0;
+                water += (tile->polys[j].flags & NAV_WATER) != 0;
+            }
+        }
+        Require(tiles == 1 && polygons && ground && water, "modern MMAP flags or tile count differ");
+        std::cout << "modern_nav_entry_point_probed=true map=" << map << " tile_x=" << tileX
+            << " tile_y=" << tileY << " world_x=" << x << " world_y=" << y << " saved_z=" << z
+            << " terrain_height=" << height << " area=" << area << " hole=" << hole
+            << " liquid_layers=" << layers << " static_hit=" << staticHit << " static_height=";
+        if (staticHit)
+            std::cout << staticHeight;
+        else
+            std::cout << "none";
+        std::cout << " vertical_los=" << clear << " mmap_tiles=" << tiles << " polygons=" << polygons
+            << " ground=" << ground << " water=" << water << " nav_found=" << bool(poly);
+        if (poly)
+            std::cout << " nearest_world=" << nearest[2] << ',' << nearest[0] << ',' << nearest[1]
+                << " nav_distance=" << dtVdist(point, nearest)
+                << " nav_near_candidate=" << (dtVdist(point, nearest) <= 5.0f);
+
+        bool pathFound = false;
+        int count = 0, points = 0;
+        float endPoint[]{ targetY, targetZ, targetX }, nearestEnd[3]{};
+        if (poly && targetAvailable && dtVdist(point, nearest) <= 5.f)
+        {
+            dtPolyRef endRef{};
+            dtStatus endStatus = query->findNearestPoly(endPoint, extents, &filter, &endRef, nearestEnd);
+            if (dtStatusSucceed(endStatus) && endRef && dtVdist(endPoint, nearestEnd) <= 5.f)
+            {
+                std::array<dtPolyRef, 256> path{};
+                dtStatus pathStatus = query->findPath(poly, endRef, nearest, nearestEnd, &filter,
+                    path.data(), &count, static_cast<int>(path.size()));
+                if (dtStatusSucceed(pathStatus) && !dtStatusDetail(pathStatus, DT_PARTIAL_RESULT | DT_BUFFER_TOO_SMALL) &&
+                    count > 0 && path[0] == poly && path[count - 1] == endRef)
+                {
+                    std::array<float, 256 * 3> straight{};
+                    std::array<unsigned char, 256> flags{};
+                    dtStatus straightStatus = query->findStraightPath(nearest, nearestEnd, path.data(), count,
+                        straight.data(), flags.data(), nullptr, &points, static_cast<int>(flags.size()));
+                    pathFound = dtStatusSucceed(straightStatus) && !dtStatusDetail(straightStatus, DT_BUFFER_TOO_SMALL) &&
+                        points >= 2 && (flags[points - 1] & DT_STRAIGHTPATH_END) &&
+                        dtVdist(straight.data() + (points - 1) * 3, nearestEnd) < .01f;
+                }
+            }
+        }
+        std::cout << " path_found=" << pathFound;
+        if (pathFound)
+            std::cout << " path_polygons=" << count << " path_points=" << points
+                << " path_end_source=" << targetX << ',' << targetY << ',' << targetZ
+                << " path_end_world=" << nearestEnd[2] << ',' << nearestEnd[0] << ',' << nearestEnd[1];
+        std::cout << " not_entry_authorization=true\n";
+        return;
+    }
+
     std::cout << "entry_point_probed=true map=" << map << " tile_x=" << tileX << " tile_y=" << tileY
         << " world_x=" << x << " world_y=" << y
         << " saved_z=" << z << " terrain_height=" << height << " area=" << area
@@ -357,14 +441,16 @@ int main(int argc, char** argv)
 {
     std::string_view mode = argc > 1 ? argv[1] : "";
     bool entryPoint = argc == 6 && (mode == "--entry-point" || mode == "--entry-point-1-32-37" ||
-        mode == "--entry-point-0-31-43" || mode == "--modern-entry-point-1-39-33");
+        mode == "--entry-point-0-31-43" || mode == "--modern-entry-point-1-39-33" ||
+        mode == "--modern-nav-entry-point-1-39-33");
     if (!entryPoint && argc != 3 && argc != 4 && !(argc == 8 && std::string(argv[1]) == "--map-only"))
     {
         std::cerr << "Usage: forever_runtime_probe <verified-map> <verified-vmaps-dir> [mmap-data-dir]\n"
             "       forever_runtime_probe --entry-point <verified-pilot-data-dir> x y z\n"
             "       forever_runtime_probe --entry-point-1-32-37 <verified-second-data-dir> x y z\n"
             "       forever_runtime_probe --entry-point-0-31-43 <verified-third-data-dir> x y z\n"
-            "       forever_runtime_probe --modern-entry-point-1-39-33 <verified-fourth-data-dir> x y z\n";
+            "       forever_runtime_probe --modern-entry-point-1-39-33 <verified-fourth-data-dir> x y z\n"
+            "       forever_runtime_probe --modern-nav-entry-point-1-39-33 <verified-modern-mmap-dir> x y z\n";
         return 2;
     }
     try

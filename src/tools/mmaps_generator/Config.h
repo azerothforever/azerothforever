@@ -148,11 +148,11 @@ namespace MMAP
         GlobalConfig _global;
         std::unordered_map<uint32, MapOverride> _maps;
 
-        bool _skipLiquid;
-        bool _skipContinents;
-        bool _skipJunkMaps;
-        bool _skipBattlegrounds;
-        bool _debugOutput;
+        bool _skipLiquid = false;
+        bool _skipContinents = false;
+        bool _skipJunkMaps = true;
+        bool _skipBattlegrounds = false;
+        bool _debugOutput = false;
 
         std::filesystem::path _dataDir;
 

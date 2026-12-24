@@ -21,3 +21,22 @@ MTR2 → Recast frame 的完整地形、真实洞位和分层液面几何已独�
 ## 验收
 
 现代第四图块直接由 MTR2 及原生 VMAP 进入 Recast/Detour，绝不通过生成旧 MAPS。以实际现代 MMAP 结构与 Detour 空间查询验证成功，不用地形/静态结果替代寻路。实验生成保持原输入数据与边界；完整现代客户端入场和玩法仍另待验证。
+
+## D6a/b 实验生成及真实 Detour 证据
+
+实际只从新隔离 root `start-collision-1-39-33-modern-mmap` 读取精确 MTR2 与 VMAP，输入 65456 ground triangles/11184 liquid triangles，合并原生 dry VMAP 后 112022 solid triangles，所有液面按经验证的 1240/1250/SoundBank0 分类为 NAV_WATER，未删减 source layers。并未创建旧 maps。单图块 25×25 subtile 参数（2000/80 vertices，cs/ch≈0.266667，walkableSlope=60/radius2/height6/climb6），原生成器 Recast/Detour 实验成功。
+
+| 文件 | bytes | SHA256 |
+|---|---:|---|
+| 001.mmap | 28 | 81e34d4242f168a4003b1316801870f0f0f49dbc1d5d696ed0b016205373787e |
+| 0013339.mmtile | 1184068 | 7434bf72c63c4a55d920f4f5f36fa415aaf49d8bd1fc8e6d669a65e6b8dfa569 |
+
+MmapHeader version20/Detour7, useLiquids=true，1 tile，5990 polygons/10258 vertices（5150 ground、840 water），native LoadNavMesh/LoadTile 成功。真实 race2/8 候选旧坐标(-618.518005,-4251.669922,38.717999)，源 ADT height38.7179/area363、modern height38.7179413/holefalse/liquid0、native static nohit/vertical clear；NAV_GROUND nearest(-618.518005,-4251.66992,38.916729) 距0.198730469。实验目标相对平面4m/3m（5m）处(-614.518005,-4248.66992,38.955986) ADT source38.956/area363、无洞无液层，最近地面38.8326683，Detour complete path 1 polygon / 2 points；仅有界局部证据，不代表角色移动授权、邻图连通或生产寻路。
+
+独立 Python `verify_modern_navigation.py` 校验 exact source/VMAP/MTR2、native header、候选投影和路径。原 static-only 模式仍 nav_status=unavailable；前三原生图块回归、完整 pilot 4469 instances 与 5442 polys/5078 ground 路径通过。错误目标、已有目录覆盖、非 modern 模式缺旧 maps、NaN/跨目录等拒绝；原始资产全部不变。初始化 Config 默认布尔值消除缺省 debugOutput 时未定义行为，隔离 YAML 显式 debugOutput=false。Native Release、CASC2/2、Python58/58、入口候选1/1、style 通过。实验性完整局部几何候选从5/8增加到6/8；仍无正式客户端登录验证。
+
+复验（从项目根目录）：
+
+```powershell
+python -B tools/forever-casc/verify_modern_navigation.py
+```

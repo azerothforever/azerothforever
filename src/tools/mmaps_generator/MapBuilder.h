@@ -97,7 +97,7 @@ namespace MMAP
         void WorkerThread();
         void WaitCompletion();
 
-        void buildTile(uint32 mapID, uint32 tileX, uint32 tileY, dtNavMesh* navMesh);
+        void buildTile(uint32 mapID, uint32 tileX, uint32 tileY, dtNavMesh* navMesh, MeshData* preloaded = nullptr);
         // move map building
         void buildMoveMapTile(uint32 mapID,
                               uint32 tileX,
@@ -132,7 +132,7 @@ namespace MMAP
         void buildMeshFromFile(char* name);
 
         // builds an mmap tile for the specified map and its mesh
-        void buildSingleTile(uint32 mapID, uint32 tileX, uint32 tileY);
+        void buildSingleTile(uint32 mapID, uint32 tileX, uint32 tileY, MeshData* preloaded = nullptr);
 
         // builds list of maps, then builds all of mmap tiles (based on the skip settings)
         void buildMaps(Optional<uint32> mapID);

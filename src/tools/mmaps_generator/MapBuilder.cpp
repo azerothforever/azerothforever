@@ -368,7 +368,7 @@ namespace MMAP
     }
 
     /**************************************************************************/
-    void MapBuilder::buildSingleTile(uint32 mapID, uint32 tileX, uint32 tileY)
+    void MapBuilder::buildSingleTile(uint32 mapID, uint32 tileX, uint32 tileY, MeshData* preloaded)
     {
         dtNavMesh* navMesh = nullptr;
         buildNavMesh(mapID, navMesh);
@@ -381,7 +381,7 @@ namespace MMAP
         /// @todo: delete the old tile as the user clearly wants to rebuild it
 
         TileBuilder tileBuilder = TileBuilder(this, m_skipLiquid, m_debugOutput);
-        tileBuilder.buildTile(mapID, tileX, tileY, navMesh);
+        tileBuilder.buildTile(mapID, tileX, tileY, navMesh, preloaded);
         dtFreeNavMesh(navMesh);
 
         _cancelationToken = true;
@@ -453,7 +453,7 @@ namespace MMAP
     }
 
     /**************************************************************************/
-    void TileBuilder::buildTile(uint32 mapID, uint32 tileX, uint32 tileY, dtNavMesh* navMesh)
+    void TileBuilder::buildTile(uint32 mapID, uint32 tileX, uint32 tileY, dtNavMesh* navMesh, MeshData* preloaded)
     {
         if (shouldSkipTile(mapID, tileX, tileY))
         {
@@ -465,11 +465,16 @@ namespace MMAP
 
         MeshData meshData;
 
-        // get heightmap data
-        m_terrainBuilder->loadMap(mapID, tileX, tileY, meshData);
+        if (preloaded)
+            meshData = std::move(*preloaded);
+        else
+        {
+            // get heightmap data
+            m_terrainBuilder->loadMap(mapID, tileX, tileY, meshData);
 
-        // get model data
-        m_terrainBuilder->loadVMap(mapID, tileY, tileX, meshData);
+            // get model data
+            m_terrainBuilder->loadVMap(mapID, tileY, tileX, meshData);
+        }
 
         // if there is no data, give up now
         if (!meshData.solidVerts.size() && !meshData.liquidVerts.size())

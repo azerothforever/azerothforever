@@ -173,6 +173,11 @@ foreach(TOOL_NAME ${TOOLS_BUILD_LIST})
   endif()
 
   if (${TOOL_PROJECT_NAME} STREQUAL "mmaps_generator")
+    if (TARGET forever_wdc5)
+      target_link_libraries(${TOOL_PROJECT_NAME} PRIVATE forever_wdc5)
+      target_include_directories(${TOOL_PROJECT_NAME} PRIVATE ${CMAKE_SOURCE_DIR}/tools/forever-casc)
+      target_compile_definitions(${TOOL_PROJECT_NAME} PRIVATE FOREVER_MODERN_NAV=1)
+    endif()
     if(WIN32)
       if("${CMAKE_MAKE_PROGRAM}" MATCHES "MSBuild")
         add_custom_command(TARGET ${TOOL_PROJECT_NAME}
