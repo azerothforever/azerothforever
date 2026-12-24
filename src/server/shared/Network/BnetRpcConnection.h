@@ -13,6 +13,7 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -27,11 +28,12 @@ class BnetRpcConnection : public std::enable_shared_from_this<BnetRpcConnection>
 {
 public:
     using Bytes = std::vector<std::uint8_t>;
-    using Handler = std::function<Bytes(RpcFrame const&)>;
+    using Handler = std::function<std::optional<Bytes>(RpcFrame const&)>;
 
-    // A nonempty handler response must contain exactly one valid RPC frame. Empty closes the connection.
+    // nullopt closes; engaged empty handles without reply. A nonempty reply must contain one or two complete frames.
     BnetRpcConnection(boost::asio::ip::tcp::socket socket, boost::asio::ssl::context& context, Handler handler,
         std::chrono::steady_clock::duration timeout = std::chrono::seconds(10));
+    ~BnetRpcConnection();
     void Start();
 
 private:

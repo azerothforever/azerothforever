@@ -8,6 +8,7 @@
 #include <boost/asio/read.hpp>
 #include <boost/asio/write.hpp>
 #include <openssl/ssl.h>
+#include <openssl/crypto.h>
 #include <stdexcept>
 #include <utility>
 
@@ -35,6 +36,14 @@ BnetRpcConnection::BnetRpcConnection(asio::ip::tcp::socket socket, ssl::context&
 {
     if (!_handler || _timeout <= std::chrono::steady_clock::duration::zero())
         throw std::invalid_argument("BNet RPC connection requires a handler and positive timeout");
+}
+
+BnetRpcConnection::~BnetRpcConnection()
+{
+    if (!_input.empty())
+        OPENSSL_cleanse(_input.data(), _input.size());
+    if (!_output.empty())
+        OPENSSL_cleanse(_output.data(), _output.size());
 }
 
 void BnetRpcConnection::Start()
@@ -95,22 +104,43 @@ void BnetRpcConnection::ReadMore(std::size_t offset)
 
 void BnetRpcConnection::Dispatch(RpcFrame const& frame)
 {
+    std::optional<Bytes> output;
     try
     {
-        _output = _handler(frame);
+        output = _handler(frame);
     }
     catch (...)
     {
         return Close();
     }
-    RpcFrame response = DecodeRpcFrame(_output);
-    if (response.Status != FrameStatus::Complete || response.Consumed != _output.size())
+    OPENSSL_cleanse(_input.data(), _input.size());
+    if (!output)
         return Close();
+    _output = std::move(*output);
+    if (_output.empty())
+        return ReadFrame();
+
+    // Validate every outgoing frame before sending any part of a notification+reply batch.
+    constexpr std::size_t MaxFrames = 2;
+    constexpr std::size_t MaxBatchBytes = MaxFrames * (2 + 65535 + MaxRpcPayloadBytes);
+    if (_output.size() > MaxBatchBytes)
+        return Close();
+    std::span<std::uint8_t const> remaining(_output);
+    for (std::size_t frames = 0; !remaining.empty(); ++frames)
+    {
+        if (frames == MaxFrames)
+            return Close();
+        auto response = DecodeRpcFrame(remaining);
+        if (response.Status != FrameStatus::Complete || !response.Consumed || response.Consumed > remaining.size())
+            return Close();
+        remaining = remaining.subspan(response.Consumed);
+    }
     asio::async_write(_stream, asio::buffer(_output), asio::bind_executor(_strand,
         [self = shared_from_this()](error_code const& error, std::size_t)
         {
             if (error || self->_closed)
                 return self->Close();
+            OPENSSL_cleanse(self->_output.data(), self->_output.size());
             self->_output.clear();
             self->ReadFrame();
         }));

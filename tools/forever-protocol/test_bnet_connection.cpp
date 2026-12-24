@@ -53,13 +53,30 @@ struct TestServer
         {
             if (error)
                 return;
-            auto handler = [this](RpcFrame const& frame) -> Bytes
+            auto handler = [this](RpcFrame const& frame) -> std::optional<Bytes>
             {
+                if (frame.Header.ServiceId == 0xFE && frame.Header.Token == 20 && frame.Header.Status == 0 &&
+                    frame.Payload.empty())
+                {
+                    ++Dispatched;
+                    return Bytes{}; // identified notification ACK requires no reply
+                }
                 if (frame.Header.ServiceId || frame.Header.MethodId != 1 || frame.Header.Token > 127)
-                    return {};
+                    return std::nullopt;
                 ++Dispatched;
-                // Synthetic test-only response; not a Connect or authentication service.
-                return { 0, 7, 0x08, 0xFE, 1, 0x18, Byte(frame.Header.Token), 0x30, 0 };
+                // Synthetic envelope fixtures; not a Connect or authentication service.
+                auto reply = [](Byte token) -> Bytes { return { 0, 7, 0x08, 0xFE, 1, 0x18, token, 0x30, 0 }; };
+                Bytes output = reply(Byte(frame.Header.Token));
+                if (frame.Header.Token == 10 || frame.Header.Token == 14)
+                {
+                    auto extra = reply(11);
+                    output.insert(output.end(), extra.begin(), extra.end());
+                    if (frame.Header.Token == 14)
+                        output.insert(output.end(), extra.begin(), extra.end());
+                }
+                if (frame.Header.Token == 13)
+                    output.push_back(0); // invalid trailing byte must reject the entire batch
+                return output;
             };
             std::make_shared<BnetRpcConnection>(std::move(socket), Context, handler, std::chrono::seconds(3))->Start();
             Accept();
@@ -112,10 +129,37 @@ int main(int argc, char** argv)
         asio::write(client, asio::buffer(joined));
         ExpectResponse(client, 8);
         ExpectResponse(client, 9);
+        request.back() = 10;
+        asio::write(client, asio::buffer(request));
+        ExpectResponse(client, 10);
+        ExpectResponse(client, 11);
+        std::array<Byte, 9> ack{ 0, 7, 0x08, 0xFE, 1, 0x18, 20, 0x30, 0 };
+        asio::write(client, asio::buffer(ack));
+        request.back() = 12;
+        asio::write(client, asio::buffer(request));
+        ExpectResponse(client, 12);
+        request.back() = 13;
+        asio::write(client, asio::buffer(request));
         std::array<Byte, 2> invalid{ 0, 0 };
-        asio::write(client, asio::buffer(invalid));
         boost::system::error_code error;
         auto count = client.read_some(asio::buffer(invalid), error);
+        Check(bool(error) && !count, "partial invalid reply batch was emitted");
+
+        Stream overflow(clientIo, trusted);
+        overflow.set_verify_callback(ssl::host_name_verification("localhost"));
+        overflow.next_layer().connect(endpoint);
+        overflow.handshake(ssl::stream_base::client);
+        request.back() = 14;
+        asio::write(overflow, asio::buffer(request));
+        count = overflow.read_some(asio::buffer(invalid), error);
+        Check(bool(error) && !count, "overlong reply batch was emitted");
+
+        Stream malformed(clientIo, trusted);
+        malformed.set_verify_callback(ssl::host_name_verification("localhost"));
+        malformed.next_layer().connect(endpoint);
+        malformed.handshake(ssl::stream_base::client);
+        asio::write(malformed, asio::buffer(invalid));
+        count = malformed.read_some(asio::buffer(invalid), error);
         Check(bool(error) && !count, "malformed RPC frame did not close TLS connection");
 
         ssl::context untrusted(ssl::context::tls_client);
@@ -142,8 +186,8 @@ int main(int argc, char** argv)
         tcp::socket silent(clientIo);
         silent.connect(endpoint);
         ExpectClosed(silent);
-        Check(server.Dispatched == 3, "invalid, untrusted or silent connections reached dispatcher");
-        std::cout << "TLS loopback: peer trust, fragmentation, coalescing, malformed input and both deadlines passed\n";
+        Check(server.Dispatched == 8, "invalid, untrusted or silent connections reached dispatcher");
+        std::cout << "TLS loopback: peer trust, fragmentation, reply batches, ACK, malformed input and both deadlines passed\n";
         return 0;
     }
     catch (std::exception const& error)

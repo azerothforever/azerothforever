@@ -292,4 +292,5 @@ Validate the authenticated account and response layout.
 - [x] P2-C2B：真实随机现代 SRP2 本地账号证明到一次性票据，独立客户端计算、异常与并发安全；6/6 回归通过。
 - [x] P2-C2C1：真实本地登录 JSON router、SRP 证明及账号列表 wire、严格输入/限流，7/7 回归通过。
 - [x] P2-C2C2：真实可信证书 TLS HTTP 随机 SRP→ticket→game accounts 回环及证书/超限/超时拒绝；8/8 通过。
+- [x] P2-B2C1：BNet TLS 有界双帧通知/应答、明确合法 ACK 无回包、整批原子拒绝；8/8 回归通过。
 - [ ] P2-C～E：现代账号、Realm、会话与实际客户端认证。
