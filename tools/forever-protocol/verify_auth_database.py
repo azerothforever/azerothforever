@@ -4,6 +4,7 @@ The unique test data dir and shared-memory name are created below the ignored re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import argparse
+import hashlib
 import os
 import secrets
 import signal
@@ -233,10 +234,14 @@ def verify(db, adapter_test=None, server_test=None):
     realm_migration = (db.repo / "data/sql/updates/db_auth/2026_12_24_01.sql").read_text(encoding="utf-8-sig")
     run(realm_migration)
     run(realm_migration)
+    world_migration = (db.repo / "data/sql/updates/db_auth/2026_12_24_02.sql").read_text(encoding="utf-8-sig")
+    run(world_migration)
+    run(world_migration)
     assert run("SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='af_modern_test' AND TABLE_NAME='account';") == columns
     assert run("SELECT COUNT(*) FROM account;") == "0"
-    assert run("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='af_modern_test' AND TABLE_NAME IN ('forever_bnet_account','forever_bnet_game_account','forever_bnet_login_ticket','forever_bnet_realm');") == "4"
+    assert run("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='af_modern_test' AND TABLE_NAME IN ('forever_bnet_account','forever_bnet_game_account','forever_bnet_login_ticket','forever_bnet_realm','forever_world_join_grant');") == "5"
     assert run("SELECT COUNT(*) FROM forever_bnet_realm;") == "0"
+    assert run("SELECT COUNT(*) FROM forever_world_join_grant;") == "0"
     realm_insert = ("INSERT INTO forever_bnet_realm(realm_address,game_region,client_build,name,"
                     "cfg_timezone,cfg_category,cfg_rules,cfg_language,content_set,super_district) VALUES ")
     reject(realm_insert + "(1174470726,2,71542,'WrongBuild',1,1,1,1,137,2);")
@@ -293,14 +298,43 @@ def verify(db, adapter_test=None, server_test=None):
         banned = int(run("SELECT id FROM account WHERE username='SYNTHETIC_BANNED_GAME';"))
         run(f"INSERT INTO forever_bnet_game_account(game_account_id,bnet_account_id,display_name,region) VALUES ({banned},{account},'SyntheticBanned',2);")
         run(f"INSERT INTO account_banned(id,bandate,unbandate,bannedby,banreason,active) VALUES ({banned},UNIX_TIMESTAMP(),UNIX_TIMESTAMP(),'test','synthetic',1);")
+        run(realm_insert + "(1174470726,2,71619,'Offline Synthetic Test',1,1,1,1,137,2),"
+            "(1174470727,3,71619,'Other Synthetic Test',1,1,1,1,136,14);")
+        run("INSERT INTO forever_bnet_account(login,srp_salt,srp_verifier,enabled,created_at) "
+            "VALUES ('DISABLED@LOCAL',UNHEX(REPEAT('11',32)),UNHEX(REPEAT('22',256)),0,UTC_TIMESTAMP(6));")
+        disabled_account = int(run("SELECT id FROM forever_bnet_account WHERE login='DISABLED@LOCAL';"))
+        run("INSERT INTO account(username,salt,verifier) VALUES ('SYNTHETIC_DISABLED_GAME',UNHEX(REPEAT('33',32)),UNHEX(REPEAT('44',32)));")
+        disabled_game = int(run("SELECT id FROM account WHERE username='SYNTHETIC_DISABLED_GAME';"))
+        run(f"INSERT INTO forever_bnet_game_account(game_account_id,bnet_account_id,display_name,region) VALUES ({disabled_game},{disabled_account},'DisabledSynthetic',2);")
+        run("INSERT INTO account(username,salt,verifier,locked) VALUES ('SYNTHETIC_LOCKED_GAME',UNHEX(REPEAT('33',32)),UNHEX(REPEAT('44',32)),1);")
+        locked_game = int(run("SELECT id FROM account WHERE username='SYNTHETIC_LOCKED_GAME';"))
+        run(f"INSERT INTO forever_bnet_game_account(game_account_id,bnet_account_id,display_name,region) VALUES ({locked_game},{account},'LockedSynthetic',2);")
+        world_insert = ("INSERT INTO forever_world_join_grant(digest,bnet_account_id,game_account_id,realm_address,"
+                        "game_region,client_build,platform_type,client_arch,client_type,issued_at,expires_at) VALUES ")
+        expired_digest = hashlib.sha256(("WG-" + "A"*40).encode()).hexdigest()
+        disabled_digest = hashlib.sha256(("WG-" + "B"*40).encode()).hexdigest()
+        run(world_insert + f"(UNHEX('{expired_digest}'),{account},{game},1174470726,2,71619,5728622,7878196,5730135,"
+            "UTC_TIMESTAMP(6)-INTERVAL 60 SECOND,UTC_TIMESTAMP(6)-INTERVAL 30 SECOND);")
+        run(world_insert + f"(UNHEX('{disabled_digest}'),{disabled_account},{disabled_game},1174470726,2,71619,5728622,7878196,5730135,"
+            "UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 30 SECOND);")
+        reject(world_insert + f"(UNHEX(REPEAT('FF',32)),{account},{game},1174470726,2,71619,5728622,7878196,5730135,"
+            "UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)+INTERVAL 31 SECOND);")
         env = db.env.copy()
         env.update(AF_AUTH_TEST_MEMORY=db.shared_name, AF_AUTH_TEST_PASSWORD=db.env["MYSQL_PWD"], AF_AUTH_TEST_DATABASE=database)
+        env.update(AF_AUTH_TEST_BANNED_GAME=str(banned), AF_AUTH_TEST_DISABLED_ACCOUNT=str(disabled_account),
+                   AF_AUTH_TEST_DISABLED_GAME=str(disabled_game), AF_AUTH_TEST_LOCKED_GAME=str(locked_game))
         env["PATH"] = os.pathsep.join((str(db.basedir / "lib"), str(db.basedir / "bin"), env.get("PATH", "")))
         result = subprocess.run([str(adapter_test)], env=env, text=True, encoding="utf-8", capture_output=True,
                                 timeout=60, creationflags=db.flags)
         if result.returncode != 0:
             raise RuntimeError(f"Modern repository fixture failed: {result.stderr[:350]}")
         print(result.stdout.strip())
+        assert int(run("SELECT COUNT(*) FROM forever_world_join_grant WHERE consumed_at IS NOT NULL;")) == 1
+        assert run("SELECT COUNT(*) FROM forever_world_join_grant WHERE OCTET_LENGTH(digest)<>32;") == "0"
+        run("DELETE FROM forever_bnet_realm;")
+        assert run("SELECT COUNT(*) FROM forever_world_join_grant;") == "0"
+        run(f"DELETE FROM forever_bnet_account WHERE id={disabled_account};")
+        run(f"DELETE FROM account WHERE id IN ({disabled_game},{locked_game});")
     if server_test:
         verify_server(db, *server_test, account, game)
     run(f"DELETE FROM forever_bnet_account WHERE id={account};")

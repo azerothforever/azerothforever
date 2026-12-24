@@ -15,3 +15,10 @@
 ## 验收
 
 隔离 MySQL 8.4.13 schema 两次应用且 legacy 无变化、没有默认 grant。使用明确的合成现代账号与 realm：有效签发/lookup/消费、错误 expected binding/region/realm/build/variant、未知或被禁用账号/被 ban/locked 游戏账号、撤销和已到期拒绝；两个实际 repository 连接并发消费相同 grant 恰好一成功，表中只保存 digest，级联清理；错误 proof 仅由 synthetic gate 测试，不宣称真实 WoW 已认证。完整协议回归后才提交与推送。下一步将实际合法 verifier 和 World readiness 连接到真实 BNet RealmJoin（仍需用户授权真实认证材料）。
+
+
+## P3-C3 实际验证（2026-12-24）
+
+已新增 migration `2026_12_24_02.sql`、`WorldGrantBinding` 与 ModernAuthRepository 的独立 prepare-only schema 校验、Issue/Lookup/Consume/Revoke。仅摘要、30秒、严格目标 build/variant、绑定当前 BNet/游戏授权与显式 realm-region。消费是带完整 expected binding、当前授权和时间条件的一条原子 prepared UPDATE，affected=1 才返回成功；不缓存或自动重试。生产 bnetserver 不调用这些方法，也不需要 World grant 表权限；RealmJoin 仍拒绝。
+
+隔离 MySQL 8.4.13：迁移两次，合成账号/Realm、错 build/variant/region/realm/owner、游戏封禁/锁定及禁用账号拒绝；已过期和禁用行即便存在也不可 lookup/consume；正确授权 grant 两实际独立连接可见，错误 expected type 不能消费，两独立连接并发正确消费恰好一个成功，拒绝重放与撤销，验证 digest 固定32字节、级联清理。没有保存任一 proof key、session key 或正式客户端信任材料。真实 TCP 和数据库专项 2/2（52.70秒），完整 CTest 19/19（52.53秒），两次 standalone Realm/TLS fixture 仍通过，隔离 DB 已停止。下一步合成端到端绑定的 proof→consume→gate 验证与实际游戏数据管线。

@@ -1,0 +1,26 @@
+-- Local modern World grant metadata. No default grants, key material or online realm state.
+CREATE TABLE IF NOT EXISTS `forever_world_join_grant` (
+  `digest` BINARY(32) NOT NULL COMMENT 'SHA256 of opaque WG- token; never plaintext',
+  `bnet_account_id` BIGINT UNSIGNED NOT NULL,
+  `game_account_id` INT UNSIGNED NOT NULL,
+  `realm_address` INT UNSIGNED NOT NULL,
+  `game_region` TINYINT UNSIGNED NOT NULL,
+  `client_build` INT UNSIGNED NOT NULL,
+  `platform_type` INT UNSIGNED NOT NULL,
+  `client_arch` INT UNSIGNED NOT NULL,
+  `client_type` INT UNSIGNED NOT NULL,
+  `issued_at` DATETIME(6) NOT NULL COMMENT 'UTC',
+  `expires_at` DATETIME(6) NOT NULL COMMENT 'UTC',
+  `consumed_at` DATETIME(6) DEFAULT NULL COMMENT 'UTC',
+  `revoked_at` DATETIME(6) DEFAULT NULL COMMENT 'UTC',
+  PRIMARY KEY (`digest`),
+  KEY `idx_forever_world_grant_expiry` (`expires_at`),
+  CONSTRAINT `fk_forever_world_grant_bnet` FOREIGN KEY (`bnet_account_id`) REFERENCES `forever_bnet_account` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_forever_world_grant_game` FOREIGN KEY (`game_account_id`) REFERENCES `forever_bnet_game_account` (`game_account_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_forever_world_grant_realm` FOREIGN KEY (`realm_address`) REFERENCES `forever_bnet_realm` (`realm_address`) ON DELETE CASCADE,
+  CONSTRAINT `chk_forever_world_grant_region` CHECK (`game_region` > 0),
+  CONSTRAINT `chk_forever_world_grant_variant` CHECK (`client_build` = 71619 AND `platform_type` = 5728622 AND `client_arch` = 7878196 AND `client_type` IN (5730135,1466914627)),
+  CONSTRAINT `chk_forever_world_grant_expiry` CHECK (`expires_at` > `issued_at` AND `expires_at` <= `issued_at` + INTERVAL 30 SECOND),
+  CONSTRAINT `chk_forever_world_grant_consumed` CHECK (`consumed_at` IS NULL OR (`consumed_at` >= `issued_at` AND `consumed_at` < `expires_at`)),
+  CONSTRAINT `chk_forever_world_grant_revoked` CHECK (`revoked_at` IS NULL OR `revoked_at` >= `issued_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='One-time local World grant binding, no keys';

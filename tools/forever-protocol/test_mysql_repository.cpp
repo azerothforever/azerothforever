@@ -41,7 +41,10 @@ int main()
         auto first = std::make_shared<ModernAuthRepository>(options);
         auto second = std::make_shared<ModernAuthRepository>(options);
         first->ValidateSchema();
-        Check(first->LoadRealmCatalog().empty(), "default database realm catalog is not empty");
+        first->ValidateWorldGrantSchema();
+        auto realms = first->LoadRealmCatalog();
+        Check(realms.size() == 2 && realms[0].Address == 1174470726 && realms[0].GameRegion == 2,
+            "explicit database realm catalog absent");
         constexpr std::string_view Password = "SyntheticFixtureOnly-DoNotUse";
         auto account = first->AccountByLogin("SYNTHETIC@LOCAL");
         Check(account && account->Enabled && account->Id && first->AccountActive(account->Id) &&
@@ -83,6 +86,59 @@ int main()
         auto revoke = first->IssueForVerifiedAccount(account->Id, now);
         Check(revoke && second->Revoke(*revoke) && !first->Consume(*revoke, now), "persistent ticket revocation failed");
         Check(!first->IssueForVerifiedAccount(0, now), "invalid account issued persistent ticket");
+
+        WorldGrantBinding binding{account->Id, static_cast<std::uint32_t>(games[0].Id), 1174470726, 2, 71619,
+            0x57696E, 0x783634, 0x576F57};
+        std::string expired = "WG-" + std::string(40, 'A');
+        Check(!first->LookupWorldGrant(expired) && !second->ConsumeWorldGrant(expired, binding), "expired World grant usable");
+        WorldGrantBinding disabled = binding;
+        disabled.BnetAccount = std::stoull(Env("AF_AUTH_TEST_DISABLED_ACCOUNT"));
+        disabled.GameAccount = static_cast<std::uint32_t>(std::stoul(Env("AF_AUTH_TEST_DISABLED_GAME")));
+        std::string disabledToken = "WG-" + std::string(40, 'B');
+        Check(!first->LookupWorldGrant(disabledToken) && !second->ConsumeWorldGrant(disabledToken, disabled) &&
+            !first->IssueWorldGrant(disabled), "disabled World binding authorized");
+        auto bad = binding; bad.GameAccount = static_cast<std::uint32_t>(std::stoul(Env("AF_AUTH_TEST_BANNED_GAME")));
+        Check(!first->IssueWorldGrant(bad), "banned game World grant issued");
+        bad.GameAccount = static_cast<std::uint32_t>(std::stoul(Env("AF_AUTH_TEST_LOCKED_GAME")));
+        Check(!first->IssueWorldGrant(bad), "locked game World grant issued");
+        bad = binding; bad.Build = 71542;
+        Check(!first->IssueWorldGrant(bad), "wrong World build authorized");
+        bad = binding; bad.ClientType = 0;
+        Check(!first->IssueWorldGrant(bad), "unknown World variant authorized");
+        bad = binding; bad.GameRegion = 3;
+        Check(!first->IssueWorldGrant(bad), "wrong World game region authorized");
+        bad = binding; bad.RealmAddress = 1174470727;
+        Check(!first->IssueWorldGrant(bad), "foreign region realm authorized");
+        bad = binding; ++bad.BnetAccount;
+        Check(!first->IssueWorldGrant(bad), "wrong World BNet owner authorized");
+
+        auto grant = first->IssueWorldGrant(binding);
+        Check(grant && first->LookupWorldGrant(*grant) == binding && second->LookupWorldGrant(*grant) == binding,
+            "persistent World grant not visible on both connections");
+        bad = binding; bad.ClientType = 0x576F5743;
+        Check(!first->ConsumeWorldGrant(*grant, bad) && first->LookupWorldGrant(*grant) == binding,
+            "mismatched client variant consumed grant");
+        bool grantA = false, grantB = false;
+        leftError = {}; rightError = {};
+        std::jthread grantLeft([&]
+        {
+            try { grantA = first->ConsumeWorldGrant(*grant, binding); }
+            catch (...) { leftError = std::current_exception(); }
+        });
+        std::jthread grantRight([&]
+        {
+            try { grantB = second->ConsumeWorldGrant(*grant, binding); }
+            catch (...) { rightError = std::current_exception(); }
+        });
+        grantLeft.join(); grantRight.join();
+        if (leftError) std::rethrow_exception(leftError);
+        if (rightError) std::rethrow_exception(rightError);
+        Check(grantA != grantB && !first->LookupWorldGrant(*grant) &&
+            !first->ConsumeWorldGrant(*grant, binding), "World grant consumer not unique");
+        auto revokedGrant = second->IssueWorldGrant(binding);
+        Check(revokedGrant && first->RevokeWorldGrant(*revokedGrant) && !second->LookupWorldGrant(*revokedGrant) &&
+            !second->ConsumeWorldGrant(*revokedGrant, binding), "revoked World grant usable");
+        std::cout << "World grant: synthetic account/realm/variant binding, expiry, disabled/ban/lock, cross-connection single consume and revocation passed\n";
 
         options.SharedMemoryName.clear();
         options.CertificateAuthority.clear();

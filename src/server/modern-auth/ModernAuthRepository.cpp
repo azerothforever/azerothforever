@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "ModernAuthRepository.h"
+#include "../shared/Realms/ForeverClientBuild.h"
 #include <mysql.h>
 #include <array>
 #include <mutex>
@@ -153,6 +154,53 @@ MYSQL_BIND OutputText(std::array<char, Size>& bytes, unsigned long& length)
 }
 
 constexpr std::string_view TicketPrefix = "TC-";
+
+constexpr std::string_view WorldGrantPrefix = "WG-";
+constexpr std::string_view WorldGrantJoins =
+    " JOIN forever_bnet_game_account g ON g.game_account_id=w.game_account_id AND g.bnet_account_id=w.bnet_account_id AND g.region=w.game_region "
+    "JOIN forever_bnet_account b ON b.id=g.bnet_account_id JOIN account a ON a.id=g.game_account_id "
+    "JOIN forever_bnet_realm r ON r.realm_address=w.realm_address AND r.game_region=g.region AND r.client_build=w.client_build ";
+constexpr std::string_view WorldGrantEligible =
+    " AND b.enabled=1 AND a.locked=0 AND a.lock_country IN ('00','') "
+    "AND NOT EXISTS (SELECT 1 FROM account_banned ban WHERE ban.id=a.id AND ban.active=1 "
+    "AND (ban.unbandate=ban.bandate OR ban.unbandate>UNIX_TIMESTAMP())) ";
+constexpr std::string_view WorldGrantLive =
+    " AND w.consumed_at IS NULL AND w.revoked_at IS NULL AND w.expires_at>UTC_TIMESTAMP(6) ";
+
+bool ValidWorldBinding(WorldGrantBinding const& value)
+{
+    return value.BnetAccount && value.GameAccount && value.GameRegion && value.GameRegion <= 255 &&
+        (value.RealmAddress >> 24) && ((value.RealmAddress >> 16) & 0xFF) && (value.RealmAddress & 0xFFFF) &&
+        value.Build == TargetBuild && value.PlatformType == 0x57696E && value.ClientArch == 0x783634 &&
+        (value.ClientType == 0x576F57 || value.ClientType == 0x576F5743);
+}
+
+std::string WorldGrantIssueSql()
+{
+    return std::string("INSERT INTO forever_world_join_grant(digest,bnet_account_id,game_account_id,realm_address,game_region,"
+        "client_build,platform_type,client_arch,client_type,issued_at,expires_at) "
+        "SELECT ?,b.id,g.game_account_id,r.realm_address,g.region,r.client_build,?,?,?,UTC_TIMESTAMP(6),"
+        "UTC_TIMESTAMP(6)+INTERVAL 30 SECOND FROM forever_bnet_game_account g "
+        "JOIN forever_bnet_account b ON b.id=g.bnet_account_id JOIN account a ON a.id=g.game_account_id "
+        "JOIN forever_bnet_realm r ON r.realm_address=? AND r.game_region=g.region "
+        "WHERE b.id=? AND g.game_account_id=? AND g.region=? AND r.client_build=?") + std::string(WorldGrantEligible);
+}
+
+std::string WorldGrantLookupSql()
+{
+    return std::string("SELECT w.bnet_account_id,w.game_account_id,w.realm_address,w.game_region,w.client_build,"
+        "w.platform_type,w.client_arch,w.client_type FROM forever_world_join_grant w") +
+        std::string(WorldGrantJoins) + "WHERE w.digest=?" + std::string(WorldGrantLive) + std::string(WorldGrantEligible);
+}
+
+std::string WorldGrantConsumeSql()
+{
+    return std::string("UPDATE forever_world_join_grant w") + std::string(WorldGrantJoins) +
+        "SET w.consumed_at=UTC_TIMESTAMP(6) WHERE w.digest=? AND w.bnet_account_id=? AND w.game_account_id=? "
+        "AND w.realm_address=? AND w.game_region=? AND w.client_build=? AND w.platform_type=? "
+        "AND w.client_arch=? AND w.client_type=?" + std::string(WorldGrantLive) + std::string(WorldGrantEligible);
+}
+
 }
 
 ModernMysqlLibrary::ModernMysqlLibrary()
@@ -300,6 +348,109 @@ std::vector<ModernRealmInfo> ModernAuthRepository::LoadRealmCatalog()
     if (result.size() != rows)
         throw std::runtime_error("Incomplete realm metadata result");
     return result;
+}
+
+void ModernAuthRepository::ValidateWorldGrantSchema()
+{
+    ThreadScope thread;
+    std::lock_guard lock(_impl->Mutex);
+    for (auto const& query : {WorldGrantIssueSql(), WorldGrantLookupSql(), WorldGrantConsumeSql(),
+        std::string("UPDATE forever_world_join_grant SET revoked_at=UTC_TIMESTAMP(6) WHERE digest=? AND consumed_at IS NULL AND revoked_at IS NULL"),
+        std::string("DELETE FROM forever_world_join_grant WHERE expires_at<=UTC_TIMESTAMP(6) LIMIT 1000")})
+    {
+        Statement probe(_impl->Db.get(), query); // Prepare only.
+    }
+}
+
+std::optional<std::string> ModernAuthRepository::IssueWorldGrant(WorldGrantBinding binding)
+{
+    if (!ValidWorldBinding(binding))
+        return {};
+    ThreadScope thread;
+    std::lock_guard lock(_impl->Mutex);
+    _impl->Execute("DELETE FROM forever_world_join_grant WHERE expires_at<=UTC_TIMESTAMP(6) LIMIT 1000");
+    for (unsigned attempt = 0; attempt < 3; ++attempt)
+    {
+        auto token = Detail::MakeToken(WorldGrantPrefix);
+        auto digest = Detail::DigestToken(token, WorldGrantPrefix);
+        if (!digest)
+            return {};
+        try
+        {
+            Statement stmt(_impl->Db.get(), WorldGrantIssueSql());
+            unsigned long length = 0;
+            std::array params{Binary(*digest, length), Number(binding.PlatformType), Number(binding.ClientArch),
+                Number(binding.ClientType), Number(binding.RealmAddress), Number(binding.BnetAccount),
+                Number(binding.GameAccount), Number(binding.GameRegion), Number(binding.Build)};
+            stmt.Execute(params);
+            if (stmt.Affected() == 1)
+                return token;
+            OPENSSL_cleanse(token.data(), token.size());
+            return {};
+        }
+        catch (MysqlError const& error)
+        {
+            OPENSSL_cleanse(token.data(), token.size());
+            if (error.Code != 1062)
+                throw;
+        }
+    }
+    return {};
+}
+
+std::optional<WorldGrantBinding> ModernAuthRepository::LookupWorldGrant(std::string_view token)
+{
+    auto digest = Detail::DigestToken(token, WorldGrantPrefix);
+    if (!digest)
+        return {};
+    ThreadScope thread;
+    std::lock_guard lock(_impl->Mutex);
+    Statement stmt(_impl->Db.get(), WorldGrantLookupSql());
+    unsigned long length = 0;
+    std::array params{Binary(*digest, length)};
+    stmt.Execute(params);
+    WorldGrantBinding binding{};
+    std::array columns{Number(binding.BnetAccount), Number(binding.GameAccount), Number(binding.RealmAddress),
+        Number(binding.GameRegion), Number(binding.Build), Number(binding.PlatformType),
+        Number(binding.ClientArch), Number(binding.ClientType)};
+    auto rows = stmt.Result(columns);
+    if (!rows)
+        return {};
+    if (rows != 1 || !stmt.Next() || !ValidWorldBinding(binding))
+        throw std::runtime_error("Invalid World grant result");
+    return binding;
+}
+
+bool ModernAuthRepository::ConsumeWorldGrant(std::string_view token, WorldGrantBinding expected)
+{
+    auto digest = Detail::DigestToken(token, WorldGrantPrefix);
+    if (!digest || !ValidWorldBinding(expected))
+        return false;
+    ThreadScope thread;
+    std::lock_guard lock(_impl->Mutex);
+    Statement stmt(_impl->Db.get(), WorldGrantConsumeSql());
+    unsigned long length = 0;
+    std::array params{Binary(*digest, length), Number(expected.BnetAccount), Number(expected.GameAccount),
+        Number(expected.RealmAddress), Number(expected.GameRegion), Number(expected.Build),
+        Number(expected.PlatformType), Number(expected.ClientArch), Number(expected.ClientType)};
+    // One atomic conditional UPDATE. Never retry a possibly committed redemption.
+    stmt.Execute(params);
+    return stmt.Affected() == 1;
+}
+
+bool ModernAuthRepository::RevokeWorldGrant(std::string_view token)
+{
+    auto digest = Detail::DigestToken(token, WorldGrantPrefix);
+    if (!digest)
+        return false;
+    ThreadScope thread;
+    std::lock_guard lock(_impl->Mutex);
+    Statement stmt(_impl->Db.get(), "UPDATE forever_world_join_grant SET revoked_at=UTC_TIMESTAMP(6) "
+        "WHERE digest=? AND consumed_at IS NULL AND revoked_at IS NULL");
+    unsigned long length = 0;
+    std::array params{Binary(*digest, length)};
+    stmt.Execute(params);
+    return stmt.Affected() == 1;
 }
 
 std::optional<LocalAccount> ModernAuthRepository::AccountByLogin(std::string_view login)

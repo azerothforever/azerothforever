@@ -42,6 +42,20 @@ struct DatabaseGameAccount
     std::uint32_t Region;
 };
 
+// Storage binding only. Does not represent proof, signer trust or World readiness.
+struct WorldGrantBinding
+{
+    std::uint64_t BnetAccount;
+    std::uint32_t GameAccount;
+    std::uint32_t RealmAddress;
+    std::uint32_t GameRegion;
+    std::uint32_t Build;
+    std::uint32_t PlatformType;
+    std::uint32_t ClientArch;
+    std::uint32_t ClientType;
+    bool operator==(WorldGrantBinding const&) const = default;
+};
+
 // Dedicated secure synchronous DB connection. Production socket workers must offload these bounded calls.
 // SQL UTC timestamps, not caller-supplied monotonic time, control persisted ticket expiry/consumption.
 class ModernAuthRepository final : public LoginTicketBackend
@@ -56,6 +70,13 @@ public:
     // Prepare schema/access probes without executing writes.
     void ValidateSchema();
     std::vector<ModernRealmInfo> LoadRealmCatalog();
+
+    // Future trusted issuer/World verifier only; current bnetserver does not expose these.
+    void ValidateWorldGrantSchema();
+    std::optional<std::string> IssueWorldGrant(WorldGrantBinding binding);
+    std::optional<WorldGrantBinding> LookupWorldGrant(std::string_view token);
+    bool ConsumeWorldGrant(std::string_view token, WorldGrantBinding expected);
+    bool RevokeWorldGrant(std::string_view token);
     std::optional<LocalAccount> AccountByLogin(std::string_view login);
     bool AccountActive(AccountId id);
     std::vector<DatabaseGameAccount> GameAccounts(AccountId id);
