@@ -357,6 +357,17 @@ void InventoryObjectTile(HANDLE storage, WdtTile const& tile)
         throw std::runtime_error("incomplete object root inventory");
 }
 
+void PrintClosureIndices(std::span<std::uint16_t const> indices)
+{
+    if (indices.empty())
+    {
+        std::cout << "none";
+        return;
+    }
+    for (std::size_t i = 0; i < indices.size(); ++i)
+        std::cout << (i ? "," : "") << indices[i];
+}
+
 void PlanTileCollision(HANDLE storage, WdtTile const& tile)
 {
     CollisionPlanBudget budget;
@@ -393,7 +404,7 @@ void PlanTileCollision(HANDLE storage, WdtTile const& tile)
     };
     std::map<std::uint32_t, RootPlan> roots;
     std::size_t retainedTotal = 0, skippedTotal = 0, liquidTotal = 0, blockedTotal = 0;
-    std::size_t selectedCollision = 0, blockedParents = 0;
+    std::size_t selectedCollision = 0, blockedParents = 0, setTotal = 0;
     for (auto const& parent : inventory.Wmo)
     {
         auto [it, inserted] = roots.try_emplace(parent.FileDataId);
@@ -403,6 +414,10 @@ void PlanTileCollision(HANDLE storage, WdtTile const& tile)
             auto raw = ReadCollisionSource(storage, parent.FileDataId, &budget);
             auto root = ReadWmoRoot(raw);
             budget.AccountRoot(root.Groups, root.DoodadDefinitions);
+            if (root.DoodadSets > CollisionPlanBudget::MaxDefinitions - setTotal)
+                throw std::runtime_error("collision closure set count exceeds bound");
+
+            setTotal += root.DoodadSets;
             std::set<std::uint32_t> unique(root.GroupIds.begin(), root.GroupIds.end());
             if (!root.RootId || unique.size() != root.Groups || root.GroupIds.size() != root.Groups)
                 throw std::runtime_error("incomplete collision plan WMO root");
@@ -414,6 +429,12 @@ void PlanTileCollision(HANDLE storage, WdtTile const& tile)
             catch (std::runtime_error const& error)
             {
                 throw std::runtime_error("collision plan root " + std::to_string(parent.FileDataId) + ": " + error.what());
+            }
+            for (std::size_t index = 0; index < plan.Data.Sets.size(); ++index)
+            {
+                auto [start, count] = plan.Data.Sets[index];
+                std::cout << "collision_closure_set=" << parent.FileDataId << " index=" << index
+                    << " start=" << start << " count=" << count << '\n';
             }
             std::set<std::uint16_t> references;
             std::size_t retained = 0, skipped = 0, liquid = 0, blocked = 0;
@@ -451,6 +472,12 @@ void PlanTileCollision(HANDLE storage, WdtTile const& tile)
                     << " flags=" << group.Flags << " flags2=" << group.Flags2 << " has_liquid=" << group.HasLiquid
                     << " liquid_type=" << group.LiquidType << " legacy_dry=" << legacyDry
                     << " blocked=" << unsupported << '\n';
+                std::set<std::uint16_t> uniqueRefs(group.DoodadIndices.begin(), group.DoodadIndices.end());
+                std::vector<std::uint16_t> groupRefs(uniqueRefs.begin(), uniqueRefs.end());
+                std::cout << "collision_closure_group=" << id << " root=" << parent.FileDataId
+                    << " skip=" << skip << " raw_count=" << group.DoodadIndices.size() << " indices=";
+                PrintClosureIndices(groupRefs);
+                std::cout << '\n';
             }
             plan.References.assign(references.begin(), references.end());
             plan.Candidate = retained && !blocked && plan.Data.Definitions.size() == root.DoodadDefinitions;
@@ -487,6 +514,10 @@ void PlanTileCollision(HANDLE storage, WdtTile const& tile)
             << " set=" << parent.DoodadSet << " parent_flags=" << parent.Flags << " scale=" << parent.Scale
             << " selected=" << selected.size() << " models=" << localModels.size() << " collision=" << collision
             << " empty=" << selected.size() - collision << " child_flags=" << flags << " blocked=" << blocked << '\n';
+        std::cout << "collision_closure_parent=" << parent.UniqueId << " root=" << parent.FileDataId
+            << " set=" << parent.DoodadSet << " indices=";
+        PrintClosureIndices(selected);
+        std::cout << '\n';
     }
     for (auto const& [id, collision] : models)
         std::cout << "collision_plan_model=" << id << " collision=" << collision << " direct=" << uses.at(id).first

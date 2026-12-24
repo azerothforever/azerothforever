@@ -14,3 +14,7 @@ P1-C2 实测 Map1(32,37) 7 个干燥可读组及126实际模型、62个选中嵌
 ## 验收
 
 实际两个短缺根的 set 范围和 retained refs 是否覆盖所有实际记录，选中 27/35 的具体索引与独立 Python 一致。任何声明不存在的记录保持缺失，原子计划仍保持 blocked_parents=2。C++ CASC 与全部 Python 回归通过；本阶段不生成任何模型文件、VMAP/MMAP，不修改客户端或生产服务。之后另行按证据决定受限通用 exporter，并核验完整图块。
+
+## P1-C3 实测
+
+真实 Map1(32,37) 5 roots、7 base groups、5 parents 全部逐索引独立对账。root113164 MOHD131 / actual130，MODS union 130、全部组refs 130、保留组refs 130；parent173791 set2 的独立选中集合与 C++ 27 个逐索引一致（13 collidable、14 empty）。root113169 MOHD74 / actual71，MODS union/全部组/保留组均 71；parent340064 set2 35 个选中逐索引一致（15 collidable、20 empty）。三空 definitions 根 set/group/selected 亦严格闭合。声明缺失索引 [130,131) 和 [71,74) 不在任何实际 set 范围或 base group refs 中。五根 reference_closure_verified=true，但原 collision-plan blocked_parents=2、dry_candidate=false、complete_vmap=false 保持原状。未填补记录、未导出。C++ CASC 2/2（0.04 秒）、CASC Python 39/39、C++ codestyle 全通过。下一步仅针对此经证据闭合的实际结构设计独立有界 local exporter，不放松旧默认解析。

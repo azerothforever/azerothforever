@@ -340,3 +340,5 @@ Validate the authenticated account and response layout.
 - [x] P1-C1：三张实际开局图块对象/根头有界清单通过，15 roots base group 引用完整；Map1(32,37) 330 M2、5 roots/7 groups/205 defs 优先，Map0(31,43) 742 M2、2 roots/19 groups/506 defs；C++ 2/2、Python33/33，未生成新 VMAP。
 
 - [x] P1-C2：Map1(32,37) 实际有界碰撞预检 1,332,764 bytes，282/330 直接、28/62 选中嵌入有碰撞，5 roots/7 dry groups/126模型；2 roots 声明与实际定义计数短缺，明确阻塞导出，C++2/2 Python36/36。
+
+- [x] P1-C3：113164/113169 声明131/74、实际130/71；全部 MODS 与实际保留组引用闭合，选中27/35逐索引独立对账，5根均闭合但旧预检仍阻塞2父；CASC2/2 Python39/39，无资产导出。
