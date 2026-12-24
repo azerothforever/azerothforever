@@ -14,3 +14,7 @@ P5-B2 5/8 实际旧开局点 source ADT/native MAPS 候选一致，但只有 Map
 ## 验收与风险
 
 仅编译已存在 native probe 目标，原 P1-V9A/B runtime regression、CASC CTest/Python 及候选协议专项保持通过。真实 pilot 精确点的 MAPS z/area、VMAP down ray hit/no_hit、有限线段 LoS、Detour ground projection 原样保存证据。其他 7 个点缺完整局部数据需后续受限提取；不能据此证明全地图、单位移动、平台/室内/动态障碍或正式 71619 入场。客户端保持只读，所有生成物仍在忽略目录。
+
+## P5-B3 实测
+
+实际重新核对 8 个源 ADT 候选点，仅 1 个具有已核验 pilot 完整局部数据，7 个缺证据并保留 unavailable。pilot Map0(32,48) 的 MAPS copy 一致，232 个 VMAP 文件逐个比对长度及 SHA256，与 P1-V9B 已记录的两个 MMAP SHA256 同样一致。精确点 native MAPS 高度 83.530838、area9；10m 有界向下静态 VMAP 射线无命中（不伪造高度），局部竖直 LoS clear；原生 Detour ground polygon 存在，nearest world(-8949.9502,-132.492996,83.7788086)，与保存候选三维距离 0.247612m。未移动角色。旧 native runtime 回归仍为 4469 实例/8 WMO、5442 polys/5078 ground、2 polygon/2 point 完整路径；CASC CTest 2/2、Python 30/30、候选入场专项 1/1、C++ codestyle 通过。新版严格输出字段独立解析在同精确点再次验证。没有假定其他七点可碰撞或寻路、未提供正式入场授权。

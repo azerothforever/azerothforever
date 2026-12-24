@@ -334,3 +334,5 @@ Validate the authenticated account and response layout.
 - [x] P5-B1：独立位置表与严格角色 scope/GUID 只读持久化查询，真实隔离 MySQL 同 GUID 跨 realm 分离、stale owner/缺失拒绝、24-byte candidate 值校验；全协议 24/24，未授予正式进世界权限。
 
 - [x] P5-B2：精确身份/角色候选位置与 ADT/native MAPS 双重核验；8 个真实候选点 5 个几何匹配、3 个证据不足（1 个源高度差大），全协议 25/25、CASC Python 28/28；不等同游戏入场授权。
+
+- [x] P5-B3：真实 pilot 精确开局点 native MAPS/VMAP/MMAP 核验，地表83.530838、静态射线无命中、竖直 LoS clear、ground nearest 距0.247612；其余7点无完整证据，CASC 2/2、Python30/30、候选专项1/1，未授予进入世界权限。
