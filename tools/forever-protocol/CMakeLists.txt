@@ -194,6 +194,10 @@ if (FOREVER_BNET_SESSION_TESTS)
         message(FATAL_ERROR "Provide test-only certificate and key for BNet v2 loopback")
     endif()
     set(FOREVER_AUTH_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../src/server/modern-auth)
+    add_executable(forever_modern_realm_test test_modern_realm.cpp)
+    target_compile_features(forever_modern_realm_test PRIVATE cxx_std_20)
+    target_link_libraries(forever_modern_realm_test PRIVATE forever_bnet_session)
+    add_test(NAME bnet_modern_realm COMMAND forever_modern_realm_test)
     add_executable(forever_bnet_v2_session_test test_bnet_v2_session.cpp
         ${FOREVER_AUTH_DIR}/LocalLoginHttp.cpp ${FOREVER_AUTH_DIR}/LoginHttpsConnection.cpp
         ${FOREVER_NETWORK_DIR}/BnetRpcConnection.cpp ${FOREVER_NETWORK_DIR}/BnetRpcFrame.cpp)

@@ -7,6 +7,7 @@
 
 #include "ConnectService.h"
 #include "LocalLoginService.h"
+#include "ModernGameUtilities.h"
 #include <array>
 #include <functional>
 #include <optional>
@@ -20,12 +21,6 @@ inline constexpr std::uint32_t AuthenticationServiceV2Hash = 0xC02F8216;
 inline constexpr std::uint32_t AuthenticationListenerV2Hash = 0x9DA8116B;
 inline constexpr std::uint32_t WoWTitleId = 0x00576F57; // FourCC "WoW", reference left-shift construction
 
-struct AuthorizedGameAccount
-{
-    std::uint64_t Id;
-    std::uint32_t Region;
-};
-
 // Called serially by the per-TLS-connection transport. Does not open a listener or connect to MySQL.
 class ModernBnetSession
 {
@@ -37,7 +32,7 @@ public:
     using GameAccounts = std::function<std::vector<AuthorizedGameAccount>(AccountId)>;
 
     ModernBnetSession(TransportId server, TransportId session, LocalLoginService& login,
-        std::string httpsLoginUrl, GameAccounts accounts);
+        std::string httpsLoginUrl, GameAccounts accounts, std::shared_ptr<ModernRealmCatalog const> catalog = {});
     ~ModernBnetSession();
 
     Reply Handle(RpcFrame const& frame, TimePoint now, std::uint64_t nowMilliseconds);
@@ -45,7 +40,7 @@ public:
 
 private:
     enum class State { Fresh, AwaitingToken, Authenticated, Rejected };
-    Reply Status(std::uint32_t token, std::uint32_t error) const;
+    Reply Status(std::uint32_t token, std::uint32_t error, std::string_view payload = {}) const;
     Reply Challenge(std::uint32_t token);
     Reply Authenticate(std::uint32_t token, std::string_view ticket, TimePoint now);
     Reply NotifyAndReply(std::uint32_t token, std::uint32_t method, std::string const& payload, bool ackFirst);
@@ -54,6 +49,7 @@ private:
     LocalLoginService& _login;
     std::string _httpsLoginUrl;
     GameAccounts _accounts;
+    ModernGameUtilities _utilities;
     State _state = State::Fresh;
     TimePoint _expires{};
     unsigned _attempts = 0;

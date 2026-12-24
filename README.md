@@ -106,3 +106,5 @@ AzerothForever 继承 AzerothCore 项目的基础源码、游戏引擎和内容�
 ### 现代独立登录服务（开发阶段）
 
 已实现并验证 `bnetserver` 的 BNet v2 / HTTPS SRP2 / MySQL 持久化票据链路，允许明确配置的本地 127.0.0.1 双监听器，严格 TLS 与数据库权限。独立子进程、合成账号与隔离 MySQL 8.4 的真实回环测试通过。构建、配置及验证细节见 [P2 独立登录服务开发文档](docs/P2-BNET-SERVER.md)。当前尚未验证正式 1.60.1.71619 客户端登录、Realm 选服或进入 World；不使用安全绕过。
+
+现代 Realm 发现的只读 v2 服务和账号/版本选择也已实现；当前显式 metadata 才能出现在离线列表，默认不提供虚构在线 Realm，World join 尚未启用。详见 [P2 Realm 开发文档](docs/P2-REALM-DISCOVERY.md)。

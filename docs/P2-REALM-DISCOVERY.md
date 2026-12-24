@@ -26,3 +26,12 @@
 ## 验收标准
 
 P2-D1 只声称独立 wire/只读列表/权限状态与 synthetic TLS 回环。P2-D2 真实进程 + 隔离 MySQL 的 realm 配置与权限实测后，方可声称现代 realm 发现过程在本地可运行；真实 71619 客户端连接、选择 Realm/进入 World 均需各自证据，未验证不得宣布完成。
+
+
+## P2-D1 实测（2026-12-24）
+
+已生成官方 Protobuf 33.4 typed GameUtilities v2（hash 0x5DBB51C2, methods 1/2），独立 wire 字节 fixture 校验 field/tag。接入 per-connection BNet session：未登录拒绝，每次重新读取数据库授权 game mapping；identity 精确匹配 id/region，client information 按参考自定义 JSON 数字 byte array（32-byte，非 base64）、精确 1.60.1.71619、Wn64/Win/x64/zhCN，区分已知 WoW/WoWC 类型但不视为已通过 World trust。拒绝重复属性、未经授权账号、错误 build/arch、无效 secret、非预期 payload；选择失效时拒绝，不把参考 realm marker 作为可转移凭证。
+
+原生 zlib（系统库或仓库原有实现）4-byte little-endian 长度、UTF-8 JSON + NUL、标准压缩。显式合成 offline realm catalog、区/地址过滤、CharacterCount/无实际代理为空、SuperDistrict 禁登录；独立进程无配置时返回空目录。没有真实 World grant；RealmJoin 返回明确 NotPermitted，未伪造角色或 join secret。
+
+验证：原生 realm wire/独立 zlib 解压 JSON/授权状态通过；真实 BNet TLS + HTTPS synthetic 登录后能完成 realm discovery、选择及 offline list；实际 standalone 隔离 MySQL 进程验证默认空 catalog、当前授权、拒绝 join 与票据重放。专项 3/3（26.14 秒），完整 Windows Release CTest 17/17（39.31 秒）。下一阶段将本地 71619 已验证的 8 组 SuperDistrict/ContentSet 映射与显式数据库 Realm metadata 接合；仍不可宣称正式客户端选服/进入 World。

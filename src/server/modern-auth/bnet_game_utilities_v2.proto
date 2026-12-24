@@ -1,0 +1,32 @@
+// Reference: Karrz1/ForeverCore@719197e, generated Client/api/{client/v2/game_utilities_service,common/v2/attribute_types}.pb.h/.cc.
+// Original hash 0x5DBB51C2, methods 1 and 2. Independently generated with maintained Protobuf.
+syntax = "proto2";
+package forever.bnet.wire;
+
+message UtilityVariant {
+  oneof type {
+    bool bool_value = 1;
+    int64 int_value = 2;
+    double float_value = 3;
+    string string_value = 4;
+    bytes blob_value = 5;
+    uint64 uint_value = 6;
+  }
+}
+message UtilityAttribute {
+  optional string name = 1;
+  optional UtilityVariant value = 2;
+}
+message UtilityProcessTaskRequest {
+  repeated UtilityAttribute attribute = 1;
+  repeated UtilityAttribute payload = 2;
+}
+message UtilityProcessTaskResponse {
+  repeated UtilityAttribute result = 1;
+}
+message UtilityGetAllValuesRequest {
+  optional string attribute_key = 1;
+}
+message UtilityGetAllValuesResponse {
+  repeated UtilityVariant attribute_value = 1;
+}

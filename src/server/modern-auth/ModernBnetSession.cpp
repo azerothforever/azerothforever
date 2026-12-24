@@ -46,8 +46,9 @@ std::uint32_t IdentityError(BuildIdentityStatus value)
 }
 
 ModernBnetSession::ModernBnetSession(TransportId server, TransportId session, LocalLoginService& login,
-    std::string httpsLoginUrl, GameAccounts accounts)
-    : _connect(server, session), _login(login), _httpsLoginUrl(std::move(httpsLoginUrl)), _accounts(std::move(accounts))
+    std::string httpsLoginUrl, GameAccounts accounts, std::shared_ptr<ModernRealmCatalog const> catalog)
+    : _connect(server, session), _login(login), _httpsLoginUrl(std::move(httpsLoginUrl)), _accounts(std::move(accounts)),
+      _utilities(std::move(catalog))
 {
     constexpr std::string_view suffix = "/bnetserver/login/";
     if (!_httpsLoginUrl.starts_with("https://") || !_httpsLoginUrl.ends_with(suffix) ||
@@ -64,14 +65,17 @@ ModernBnetSession::~ModernBnetSession()
     OPENSSL_cleanse(_sessionKey.data(), _sessionKey.size());
 }
 
-ModernBnetSession::Reply ModernBnetSession::Status(std::uint32_t token, std::uint32_t error) const
+ModernBnetSession::Reply ModernBnetSession::Status(std::uint32_t token, std::uint32_t error, std::string_view payload) const
 {
+    if (payload.size() > MaxRpcPayloadBytes || (error && !payload.empty()))
+        return {};
     wire::Header header;
     header.set_service_id(0xFE);
     header.set_token(token);
     header.set_status(error);
+    header.set_size(static_cast<std::uint32_t>(payload.size()));
     header.set_ciid(std::string(_connect.Ciid()));
-    auto reply = Detail::Encode(header);
+    auto reply = Detail::Encode(header, payload);
     if (reply.empty())
         return {};
     return reply;
@@ -178,10 +182,20 @@ ModernBnetSession::Reply ModernBnetSession::Handle(RpcFrame const& frame, TimePo
             return {};
         return reply;
     }
-    if (!_connect.IsConnected() || frame.Header.ServiceHash != AuthenticationServiceV2Hash)
+    if (!_connect.IsConnected())
         return {};
     std::uint32_t method = *frame.Header.MethodId & 0x3FFFFFFF;
     std::uint32_t token = frame.Header.Token;
+    if (frame.Header.ServiceHash == GameUtilitiesV2Hash)
+    {
+        if (_state != State::Authenticated || !_account)
+            return Status(token, Denied);
+        auto currentAccounts = _accounts(*_account);
+        auto result = _utilities.Handle(method, frame.Payload, currentAccounts);
+        return Status(token, result.Status, result.Payload);
+    }
+    if (frame.Header.ServiceHash != AuthenticationServiceV2Hash)
+        return {};
     if (method == LogonMethod)
     {
         if (_state != State::Fresh)

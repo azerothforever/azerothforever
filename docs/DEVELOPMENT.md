@@ -304,3 +304,4 @@ Validate the authenticated account and response layout.
 - [x] P2-F1a：有界认证 worker、BNet/HTTPS 异步 dispatch、纯配置校验；真实 TLS 满载拒绝、排队超时和取消无回调，15/15 回归及 3/3 专项通过。独立服务尚未启动。
 - [x] P2-F1b/F2：独立 bnetserver 真实子进程 + 两条可信回环 TLS + 隔离最小权限 MySQL 8.4，动态 SRP2 与持久化票据消费并拒绝重放，错/缺配置与身份、端口冲突失败、优雅退出；16/16 全量、最终专项 1/1 通过。正式客户端未登录。
 - [x] P2-D2a：本地目标 71619 Cfg_SuperDistrict 8/8 全读，Layout 71CA0374，确认 ContentSet 136 对应两个 district；合成 WDC5 回归 1/1，禁止参考版本映射回退。
+- [x] P2-D1：现代 GameUtilities v2 typed wire、strict 71619 client info 与账号 region 选择、显式离线 catalog、标准 zlib JSON、拒绝未验证 World join；实际 TLS 回环及 MySQL 进程专项 3/3、全量 17/17。

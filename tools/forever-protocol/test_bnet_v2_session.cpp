@@ -8,6 +8,7 @@
 #include "ModernBnetSession.h"
 #include "bnet_auth_v2.pb.h"
 #include "test_bnet_wire.h"
+#include "test_modern_realm_helpers.h"
 #include "test_login_http_helpers.h"
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ssl.hpp>
@@ -84,7 +85,7 @@ struct Server
                 {
                     tw::Check(id == Account.Id, "unauthorized BNet game account map");
                     return std::vector<AuthorizedGameAccount>{{ 9901, 2 }};
-                });
+                }, TestRealm::Catalog());
             auto handler = [this, session](RpcFrame const& request)
             {
                 ++HandledBnet;
@@ -220,6 +221,52 @@ std::string IssueTicket(Stream& stream, beast::flat_buffer& buffer, std::string 
     return ticket;
 }
 
+template <typename Request, typename Response>
+Response UtilityCall(Stream& client, unsigned method, std::uint32_t token, Request const& request)
+{
+    tw::Send(client, tw::Request(GameUtilitiesV2Hash, method, token, request.SerializeAsString()));
+    auto bytes = tw::Read(client);
+    auto header = tw::Header(bytes);
+    tw::Check(header.service_id() == 0xFE && header.token() == token && header.has_status() && !header.status(),
+        "utility RPC response header");
+    return tw::Payload<Response>(bytes);
+}
+
+void VerifyDiscovery(Stream& client, std::uint64_t game, bool catalogExpected)
+{
+    wire::UtilityGetAllValuesRequest all;
+    all.set_attribute_key("Command_RealmListRequest_v1");
+    auto regions = UtilityCall<wire::UtilityGetAllValuesRequest, wire::UtilityGetAllValuesResponse>(client, 2, 100, all);
+    tw::Check(regions.attribute_value_size() == (catalogExpected ? 1 : 0), "realm discovery region count");
+    if (catalogExpected)
+        tw::Check(regions.attribute_value(0).string_value() == TestRealm::SubRegion, "realm discovery region");
+    auto list = TestRealm::Command("Command_RealmListRequest_v1", TestRealm::SubRegion);
+    tw::Send(client, tw::Request(GameUtilitiesV2Hash, 1, 101, list.SerializeAsString()));
+    ExpectStatus(client, 101, 3);
+    tw::Send(client, tw::Request(GameUtilitiesV2Hash, 1, 102, TestRealm::Ticket(game + 1000, 2).SerializeAsString()));
+    ExpectStatus(client, 102, 0x8000006E);
+    auto ticket = UtilityCall<wire::UtilityProcessTaskRequest, wire::UtilityProcessTaskResponse>(client, 1, 103,
+        TestRealm::Ticket(game, 2));
+    std::string marker = "AuthRealmListTicket"; marker.push_back('\0');
+    tw::Check(ticket.result_size() == 1 && ticket.result(0).name() == "Param_RealmListTicket" &&
+        ticket.result(0).value().blob_value() == marker, "realm selection response marker");
+    auto result = UtilityCall<wire::UtilityProcessTaskRequest, wire::UtilityProcessTaskResponse>(client, 1, 104, list);
+    tw::Check(result.result_size() == 2 && result.result(0).name() == "Param_RealmList" &&
+        result.result(1).name() == "Param_CharacterCountList", "realm listing response fields");
+    auto realms = TestRealm::Decode(result.result(0).value().blob_value(), "JSONRealmListUpdates:");
+    auto const& updates = realms.at("updates").as_array();
+    tw::Check(updates.size() == (catalogExpected ? 1 : 0), "unexpected realm data");
+    if (catalogExpected)
+        tw::Check(updates[0].as_object().at("update").as_object().at("populationState").as_int64() == 0,
+            "world realm must be offline");
+    auto join = TestRealm::Command("Command_RealmJoinRequest_v1");
+    auto* address = join.add_attribute();
+    address->set_name("Param_RealmAddress");
+    address->mutable_value()->set_uint_value(TestRealm::Address);
+    tw::Send(client, tw::Request(GameUtilitiesV2Hash, 1, 105, join.SerializeAsString()));
+    ExpectStatus(client, 105, 0x800000E1);
+}
+
 // Explicit isolated process fixture: fixed loopback address and only synthetic account credentials.
 void VerifyExternal(char const* certificate, unsigned bnetPort, unsigned httpsPort,
     std::uint64_t account, std::uint64_t game)
@@ -246,6 +293,7 @@ void VerifyExternal(char const* certificate, unsigned bnetPort, unsigned httpsPo
     auto ticket = IssueTicket(web, buffer, origin, "synthetic", "SyntheticFixtureOnly-DoNotUse", "SyntheticWoW");
     Verify(bnet, 21, ticket);
     (void)ExpectLogonComplete(bnet, 21, ciid, account, game);
+    VerifyDiscovery(bnet, game, false);
     Verify(bnet, 22, ticket);
     ExpectStatus(bnet, 22, 3);
     tw::Check(HttpSend(web, buffer, th::GameAccounts(ticket)).result() == http::status::unauthorized,
@@ -281,6 +329,10 @@ int main(int argc, char** argv)
         Stream bnet(io, trusted);
         ConnectTls(bnet, server.BnetEndpoint);
         auto ciid = ConnectBnet(bnet);
+        wire::UtilityGetAllValuesRequest preauth;
+        preauth.set_attribute_key("Command_RealmListRequest_v1");
+        tw::Send(bnet, tw::Request(GameUtilitiesV2Hash, 2, 90, preauth.SerializeAsString()));
+        ExpectStatus(bnet, 90, 3);
         SendLogon(bnet, 20, Logon());
         ExpectChallenge(bnet, 20, server.Origin, ciid);
         Stream web(io, trusted);
@@ -289,6 +341,7 @@ int main(int argc, char** argv)
         auto ticket = IssueTicket(web, buffer, server.Origin);
         Verify(bnet, 21, ticket);
         auto key = ExpectLogonComplete(bnet, 21, ciid);
+        VerifyDiscovery(bnet, 9901, true);
         Verify(bnet, 22, ticket);
         ExpectStatus(bnet, 22, 3);
         tw::Check(HttpSend(web, buffer, th::GameAccounts(ticket)).result() == http::status::unauthorized,
