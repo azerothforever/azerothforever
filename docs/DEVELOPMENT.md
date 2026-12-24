@@ -316,3 +316,5 @@ Validate the authenticated account and response layout.
 
 - [x] P4-A1：71619 ChrRaces/ChrClasses/CharBaseInfo 58/9/56 完整目录及引用验证；未开放创建。
 - [x] P4-B1：候选现代 packed GUID、角色创建/列表请求、不可用列表、玩家登录报文结构及错误边界，20/20 回归。真实 71619 opcode/正式信任/角色服务仍待验证。
+
+- [x] P4-A2/A3/A4：实际资格、外观四表和独立条件/可见性/开局装备目录关联验证。10449/10449 choice 关联，496 普通条件 ID 与 4 可见性 ID 引用一致；114/123 开局组可读，846/846 item 引用可读组。9 加密 loadout、26 race/model sex 差异与实际权限仍不推断。

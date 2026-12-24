@@ -537,6 +537,19 @@ std::vector<Wdc5ClassCreation> ReadClassCreation(Bytes data, Wdc5Table const& ta
 
 namespace
 {
+std::array<std::uint32_t, 2> ReadPair32(Bytes data, Bytes record, Wdc5Table const& table, std::size_t field)
+{
+    auto const& column = table.Columns.at(field);
+    Require(column.Compression == 4 && column.Parameters[2] == 2 &&
+        column.Parameters[1] > 0 && column.Parameters[1] <= 32 && column.ExtraBytes % 8 == 0,
+        "unverified two-element pallet array");
+    auto index = ReadBits(record, std::uint64_t(table.PackedOffset) * 8 + column.Parameters[0], column.Parameters[1]);
+    auto pallet = Slice(data, column.ExtraOffset, column.ExtraBytes);
+    Require(index < pallet.size() / 8, "two-element pallet array index outside table");
+    std::size_t offset = std::size_t(index) * 8;
+    return {U32(pallet, offset), U32(pallet, offset + 4)};
+}
+
 std::int32_t SignedCatalogByte(std::uint32_t value)
 {
     Require(value <= 255 || value >= 0xFFFFFF80U, "catalog signed byte outside range");
@@ -632,6 +645,57 @@ std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fi
             auto vis = std::bit_cast<std::int32_t>(ReadScalar32(data, row.Record, table, 4, row.SourceId));
             out << "appearanceChoiceID=" << id << " option=" << option << " requirement=" << req
                 << " visibility=" << vis << '\n';
+        }
+    }
+    else if (fileDataId == 3450453)
+    {
+        for (auto id : CompleteCatalogIds(table, 0x61431A65, 0xCA154412, 9))
+        {
+            auto row = FindRecord(data, table, id);
+            auto read = [&](std::size_t field) { return ReadScalar32(data, row.Record, table, field, row.SourceId); };
+            auto mask = ReadPair32(data, row.Record, table, 8);
+            out << "appearanceReqID=" << id << " flags=" << read(1) << " classMask=" << read(2)
+                << " regionMask=" << read(3) << " achievement=" << std::bit_cast<std::int32_t>(read(4))
+                << " quest=" << std::bit_cast<std::int32_t>(read(5)) << " archive=" << std::bit_cast<std::int32_t>(read(6))
+                << " item=" << std::bit_cast<std::int32_t>(read(7)) << " raceMaskLow=" << mask[0]
+                << " raceMaskHigh=" << mask[1] << '\n';
+        }
+    }
+    else if (fileDataId == 4724136)
+    {
+        for (auto id : CompleteCatalogIds(table, 0x792F71F4, 0x52C27B83, 2))
+            out << "appearanceVisReqID=" << id << '\n';
+    }
+    else if (fileDataId == 1344281)
+    {
+        Require(table.TableHash == 0xE00A47FB && table.LayoutHash == 0x713CE8BB && table.FieldCount == 5 &&
+            table.Columns.size() == 5 && table.RecordCount == table.RecordIds.size() + table.UnavailableRecords &&
+            table.RecordCopies.empty() && table.CopyCount == 0 && table.RecordIds.size() <= 2048,
+            "unverified partial CharacterLoadout catalog");
+        auto ids = table.RecordIds;
+        std::sort(ids.begin(), ids.end());
+        for (auto id : ids)
+        {
+            auto row = FindRecord(data, table, id);
+            auto cls = SignedCatalogByte(ReadScalar32(data, row.Record, table, 0, row.SourceId, 1));
+            auto purpose = std::bit_cast<std::int32_t>(ReadScalar32(data, row.Record, table, 1, row.SourceId));
+            auto context = ReadScalar32(data, row.Record, table, 2, row.SourceId, 1);
+            Require(context <= 255, "loadout context outside unsigned byte");
+            auto unknown = std::bit_cast<std::int32_t>(ReadScalar32(data, row.Record, table, 3, row.SourceId));
+            auto mask = ReadPair32(data, row.Record, table, 4);
+            out << "loadoutID=" << id << " class=" << cls << " purpose=" << purpose << " context=" << context
+                << " unknown=" << unknown << " raceMaskLow=" << mask[0] << " raceMaskHigh=" << mask[1] << '\n';
+        }
+    }
+    else if (fileDataId == 1302846)
+    {
+        for (auto id : CompleteCatalogIds(table, 0x65C39BA7, 0x0C7A1862, 2))
+        {
+            auto row = FindRecord(data, table, id);
+            auto loadout = ReadScalar32(data, row.Record, table, 0, row.SourceId, 2);
+            Require(loadout <= 65535, "loadout item parent outside unsigned short");
+            auto item = ReadScalar32(data, row.Record, table, 1, row.SourceId);
+            out << "loadoutItemID=" << id << " loadout=" << loadout << " item=" << item << '\n';
         }
     }
     else if (fileDataId == 1371380)

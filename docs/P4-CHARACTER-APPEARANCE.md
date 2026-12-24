@@ -40,3 +40,12 @@ Win64 CASC C++ 2/2（0.03 秒），Python 5/5；独立脚本真实读出完整�
 - CharacterLoadout 部分可读（114/123），字段 0 class signed byte、1 purpose signed int、2 context byte、3 未知 signed int、4 双元素 RaceMask。参考将 purpose 9 用于创建角色；该字段只生成候选数据。对 9 不可读行保持明确未知，绝不推断缺失行。
 - CharacterLoadoutItem 完整 846，字段 0 loadout unsigned16、1 item unsigned32。独立验证所有 item→loadout 关联，未可读引用按未知记录单列，不能归入已验证创建清单；不自动创建物品、写 DB 或复制游戏资产。
 - 只支持已观察到的 WDC5 palletArray 两槽（compression4，array size2，index width 1..32，严格区间），保留两组 uint32 原值，不凭空组合 race bit。测试合成 palette index、错误 array size、越界、复制 ID、部分加密记录；真实独立脚本校验 Option/Choice 正数 requirement references、loadout item references 与目录实际一致。明确不授权任何创建/外观。
+
+### A3c 可见性引用进一步核实
+
+初步交叉校验发现可见性 ID 1/3/5/6 不属于 ChrCustomizationReq，核对上游 metadata 后明确另有独立 ChrCustomizationVisReq (4724136)。真实目标 table 792F71F4/layout 52C27B83，3 物理记录 + 1 copy、2 fields，完整读取。独立记录该表 ID、两个未知数值不解释；可见性引用只与该表核对，不与普通 requirement 混淆。
+
+### A3c / P4-A4 最终实测
+
+CASC C++ 2/2（0.04 秒）、Python 7/7，真实七表综合独立校验 exit0。ChrCustomizationReq 49 物理记录 + 447 copy = 496 个有效 ID，所有 159 个正数 option condition 和 10449 个 choice condition 均找到引用；可见性另表 3+1=4 ID（1/3/5/6），全部正数 visibility 引用存在。未解释条件或开启外观。
+CharacterLoadout 114/123 可读，9 encrypted unavailable 保留；52 个 purpose9 且 class 在目录的候选 loadout，846/846 个完整 loadout item 都指向可读 loadout，其中 385 指向该候选集合。未推断加密行、未验证具体 item 数据/条件或写入角色。双槽 palletArray 严格 index/width/array size/copy 验证通过。不等于完整创建、备装或正式客户端登录。

@@ -333,6 +333,42 @@ int main()
         if (!badAppearance)
             throw std::runtime_error("out-of-range race/model byte accepted");
 
+        Wdc5Table requirement{};
+        requirement.TableHash = 0x61431A65;
+        requirement.LayoutHash = 0xCA154412;
+        requirement.RecordCount = 1;
+        requirement.RecordSize = 1;
+        requirement.FieldCount = 9;
+        requirement.RecordIds = {5};
+        requirement.CopyCount = 1;
+        requirement.RecordCopies = {{9, 5}};
+        requirement.Sections = {{0, 1, 0, 0, 0, 0, false}};
+        requirement.Columns.resize(9);
+        for (std::size_t i = 1; i < 8; ++i)
+            requirement.Columns[i] = {0, 0, 0, 2, {}};
+        requirement.Columns[8] = {0, 1, 16, 4, {0, 1, 2}};
+        requirement.Columns[8].ExtraOffset = 1;
+        Bytes reqData(17, 0);
+        reqData.front() = 1;
+        Put(reqData, 9, 0x12345678);
+        Put(reqData, 13, 0x87654321);
+        auto reqOutput = DescribeCatalog(reqData, requirement, 3450453);
+        if (reqOutput.find("appearanceReqID=9") == std::string::npos ||
+            reqOutput.find("raceMaskLow=305419896 raceMaskHigh=2271560481") == std::string::npos)
+            throw std::runtime_error("requirement copy/pallet array decoding failed");
+        auto rejectReq = [&](Wdc5Table const& table)
+        {
+            try { DescribeCatalog(reqData, table, 3450453); }
+            catch (std::runtime_error const&) { return; }
+            throw std::runtime_error("invalid requirement pallet array accepted");
+        };
+        auto badReq = requirement;
+        badReq.Columns[8].Parameters[2] = 1;
+        rejectReq(badReq);
+        badReq = requirement;
+        badReq.Columns[8].ExtraBytes = 8;
+        rejectReq(badReq);
+
         bool rejected = false;
         Put(inlineData, 156, 0);
         try

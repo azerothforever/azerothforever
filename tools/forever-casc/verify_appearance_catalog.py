@@ -11,6 +11,8 @@ RACE_MODEL = (3490304, "A7E150FE", "A203BC29", 116)
 MODEL = (3384313, "49349C6E", "3FAB755", 127)
 OPTION = (3384247, "2FB7905B", "DCC2A86E", 1173)
 CHOICE = (3450554, "681D0F3D", "9559C358", 10449)
+OPTION_PATTERN = r"^appearanceOptionID=(\d+) model=(-?\d+) flags=(\d+) requirement=(-?\d+)$"
+CHOICE_PATTERN = r"^appearanceChoiceID=(\d+) option=(\d+) requirement=(-?\d+) visibility=(-?\d+)$"
 
 
 def read_rows(output, identity, pattern):
@@ -66,10 +68,8 @@ def verify(race_output, race_model_output, model_output, option_output, choice_o
     race_models = read_rows(race_model_output, RACE_MODEL,
                             r"^raceModelID=(\d+) race=(-?\d+) model=(-?\d+) sex=(-?\d+) slots=(\d+)$")
     models = read_rows(model_output, MODEL, r"^modelID=(\d+) sex=(-?\d+) display=(-?\d+) flags=(\d+)$")
-    options = read_rows(option_output, OPTION,
-                        r"^appearanceOptionID=(\d+) model=(-?\d+) flags=(\d+) requirement=(-?\d+)$")
-    choices = read_rows(choice_output, CHOICE,
-                        r"^appearanceChoiceID=(\d+) option=(\d+) requirement=(-?\d+) visibility=(-?\d+)$")
+    options = read_rows(option_output, OPTION, OPTION_PATTERN)
+    choices = read_rows(choice_output, CHOICE, CHOICE_PATTERN)
     return verify_references(races, race_models, models, options, choices)
 
 
