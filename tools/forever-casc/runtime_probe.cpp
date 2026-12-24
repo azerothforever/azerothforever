@@ -223,8 +223,12 @@ void CheckMmap(std::string const& mapPath, std::string const& dataPath)
         << " end_world=" << nearestEnd[2] << ',' << nearestEnd[0] << ',' << nearestEnd[1] << '\n';
 }
 
-void CheckEntryPoint(char** argv)
+void CheckEntryPoint(char** argv, bool second)
 {
+    uint32 const map = second ? 1 : 0;
+    uint32 const tileX = 32;
+    uint32 const tileY = second ? 37 : 48;
+    uint32 const expectedInstances = second ? 315 : 4469;
     auto parse = [](std::string const& text)
     {
         std::size_t consumed = 0;
@@ -233,38 +237,39 @@ void CheckEntryPoint(char** argv)
         return value;
     };
     float x = parse(argv[3]), y = parse(argv[4]), z = parse(argv[5]);
-    Require(std::floor(32.0 - double(y) / 533.33333) == 32 &&
-        std::floor(32.0 - double(x) / 533.33333) == 48, "entry point outside verified pilot tile");
+    Require(std::floor(32.0 - double(y) / 533.33333) == tileX &&
+        std::floor(32.0 - double(x) / 533.33333) == tileY, "entry point outside verified tile");
 
     auto root = std::filesystem::canonical(argv[2]);
     GridTerrainData terrain;
-    Require(terrain.Load((root / "maps/0004832.map").string()) == TerrainMapDataReadResult::Success,
+    auto mapFile = root / (second ? "maps/0013732.map" : "maps/0004832.map");
+    Require(terrain.Load(mapFile.string()) == TerrainMapDataReadResult::Success,
         "entry MAPS load failed");
     float height = terrain.getHeight(x, y);
     Require(std::isfinite(height) && height != INVALID_HEIGHT && std::abs(double(z) - height) <= 1.0,
         "entry height differs from terrain");
 
-    VMAP::StaticMapTree tree(0, (root / "vmaps").string());
-    Require(tree.InitMap(VMAP::VMapMgr2::getMapFileName(0)) && tree.LoadMapTile(48, 32) &&
+    VMAP::StaticMapTree tree(map, (root / "vmaps").string());
+    Require(tree.InitMap(VMAP::VMapMgr2::getMapFileName(map)) && tree.LoadMapTile(tileY, tileX) &&
         tree.numLoadedTiles() == 1 && tree.isTiled(), "entry VMAP tile unavailable");
     VMAP::ModelInstance* models = nullptr;
     uint32 instances = 0;
     tree.GetModelInstances(models, instances);
-    Require(models && instances == 4469, "entry VMAP is not the verified pilot");
+    Require(models && instances == expectedInstances, "entry VMAP is not the verified tile");
     auto internal = [&](float elevation) { return VMAP::VMapMgr2::convertPositionToInternalRep(x, y, elevation); };
     float staticHeight = tree.getHeight(internal(z + 5.0f), 10.0f);
     bool staticHit = std::isfinite(staticHeight);
     Require(staticHit ? staticHeight >= z - 5.0f && staticHeight <= z + 5.0f :
         std::isinf(staticHeight) && staticHeight > 0, "invalid static ray result");
     bool clear = tree.isInLineOfSight(internal(z + 0.5f), internal(z + 2.0f), VMAP::ModelIgnoreFlags::Nothing);
-    tree.UnloadMapTile(48, 32);
+    tree.UnloadMapTile(tileY, tileX);
     tree.UnloadMap();
 
     std::filesystem::current_path(root);
     sConfigMgr->Configure("mmap-probe.conf", {});
     Require(sConfigMgr->LoadAppConfigs(), "entry MMAP config unavailable");
-    auto mesh = MMAP::MMapMgr::LoadNavMesh(0);
-    Require(mesh && MMAP::MMapMgr::LoadTile(mesh.get(), 0, 48, 32), "entry MMAP tile unavailable");
+    auto mesh = MMAP::MMapMgr::LoadNavMesh(map);
+    Require(mesh && MMAP::MMapMgr::LoadTile(mesh.get(), map, tileY, tileX), "entry MMAP tile unavailable");
     auto query = MMAP::MMapMgr::CreateNavMeshQuery(mesh.get());
     Require(query != nullptr, "entry Detour query unavailable");
     float point[]{ y, z, x };
@@ -279,7 +284,8 @@ void CheckEntryPoint(char** argv)
         Require(std::isfinite(nearest[0]) && std::isfinite(nearest[1]) && std::isfinite(nearest[2]),
             "entry polygon projection is nonfinite");
 
-    std::cout << "entry_point_probed=true map=0 tile_x=32 tile_y=48 world_x=" << x << " world_y=" << y
+    std::cout << "entry_point_probed=true map=" << map << " tile_x=" << tileX << " tile_y=" << tileY
+        << " world_x=" << x << " world_y=" << y
         << " saved_z=" << z << " terrain_height=" << height << " area=" << terrain.getArea(x, y)
         << " static_hit=" << staticHit << " static_height=";
     if (staticHit)
@@ -299,11 +305,13 @@ void CheckEntryPoint(char** argv)
 
 int main(int argc, char** argv)
 {
-    bool entryPoint = argc == 6 && std::string(argv[1]) == "--entry-point";
+    bool secondEntry = argc == 6 && std::string(argv[1]) == "--entry-point-1-32-37";
+    bool entryPoint = secondEntry || (argc == 6 && std::string(argv[1]) == "--entry-point");
     if (!entryPoint && argc != 3 && argc != 4 && !(argc == 8 && std::string(argv[1]) == "--map-only"))
     {
         std::cerr << "Usage: forever_runtime_probe <verified-map> <verified-vmaps-dir> [mmap-data-dir]\n"
-            "       forever_runtime_probe --entry-point <verified-pilot-data-dir> x y z\n";
+            "       forever_runtime_probe --entry-point <verified-pilot-data-dir> x y z\n"
+            "       forever_runtime_probe --entry-point-1-32-37 <verified-second-data-dir> x y z\n";
         return 2;
     }
     try
@@ -311,7 +319,7 @@ int main(int argc, char** argv)
         std::cout << std::setprecision(9);
         if (entryPoint)
         {
-            CheckEntryPoint(argv);
+            CheckEntryPoint(argv, secondEntry);
             return 0;
         }
         if (argc == 8)

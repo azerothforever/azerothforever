@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only evidence for the exact verified Map0 pilot entry candidate, not gameplay authorization."""
+"""Read-only evidence for verified entry candidates, not gameplay authorization."""
 import argparse
 import hashlib
 import json
@@ -11,11 +11,22 @@ import sys
 from run_map_batch import BASE, NATIVE, ROOT
 from verify_start_candidates import float32
 from verify_world_entry_candidates import BATCHES, expected
+from verify_dry_collision_tile import verify as verify_raw
+from verify_vmap_mixed import verify as verify_native
 
 PILOT = BASE / "mmap-tile-0-32-48"
 MMAP_HASHES = {
     "000.mmap": (28, "2a2fe194f90166e7e20f4bcb23a6039f65f3cba5f309b9f9d26f8044d0ec6842"),
     "0004832.mmtile": (1065536, "b01b24da807a16a9c502be314109e34fd5229922c0e9b1c61f88c076b2d3b509"),
+}
+
+SECOND = BASE / "start-collision-1-32-37-native"
+SECOND_RAW = BASE / "start-collision-1-32-37-raw"
+SECOND_TILE = (1, 32, 37)
+
+SECOND_MMAP_HASHES = {
+    "001.mmap": (28, "de2b803256f8f47a20793cbb5374c1e8fba0c97f0157d40e02a37239e40256ef"),
+    "0013732.mmtile": (482044, "eb70754af78e78923e0eb2a27ee505b7261f0407d40024090ba1f21303d54cfa"),
 }
 
 
@@ -55,7 +66,34 @@ def verify_pilot():
         raise ValueError("unexpected pilot configuration")
 
 
-def probe_result(output, point):
+def verify_second(client):
+    maps = files(SECOND / "maps", 1)
+    original = files(BASE / "start-maps-1-32-37", 8)
+    if (maps != {"0013732.map": original["0013732.map"]}
+            or maps["0013732.map"] != (132680, "e43e9141c8944b1f62d30730bd5b25fcaa2945cc5c48c21f97322eae1da911af")):
+        raise ValueError("second MAPS copy differs")
+    raw = files(SECOND_RAW, 90)
+    vmaps = files(SECOND / "vmaps", 90)
+    if (sum(size for size, _ in raw.values()) > 64 * 1024**2
+            or sum(size for size, _ in vmaps.values()) > 128 * 1024**2
+            or len(vmaps) != 90
+            or vmaps.get("001.vmtree") != (6409, "0778604273eee606f760b572f9033df155e78c12e6de52f1f0caebf10118c834")
+            or vmaps.get("001_32_37.vmtile") != (27102, "9ae07ffcef1ba35cba122e81b436b0eb5d7c65060972a31de1cefe2dbc73abfb")
+            or files(SECOND / "mmaps", 2) != SECOND_MMAP_HASHES):
+        raise ValueError("second asset count, size or MMAP hash mismatch")
+    source = verify_raw(SECOND_RAW, client)
+    if (source["instances"], source["models"], source["triangles_unique_models"]) != (315, 88, 9145):
+        raise ValueError("second raw identity mismatch")
+    native = verify_native(SECOND_RAW, SECOND / "vmaps")
+    if native["tile"] != SECOND_TILE or native["instances"] != 315 or len(native["models"]) != 88:
+        raise ValueError("second VMAP identity mismatch")
+    config = SECOND / "mmap-probe.conf"
+    if (config.resolve() != config or config.stat().st_size > 128
+            or config.read_text().strip() != '[worldserver]\nDataDir = "."'):
+        raise ValueError("unexpected second configuration")
+
+
+def probe_result(output, point, tile=(0, 32, 48)):
     lines = [line for line in output.splitlines() if line.startswith("entry_point_probed=true ")]
     if len(lines) != 1:
         raise ValueError("missing/duplicate native point result")
@@ -70,10 +108,10 @@ def probe_result(output, point):
     if set(fields) != base_fields | (nav_fields if fields.get("nav_found") == "1" else set()):
         raise ValueError("unexpected native point fields")
     x, y, z = map(float32, point["legacy_xyz"])
-    if ((fields["map"], fields["tile_x"], fields["tile_y"]) != ("0", "32", "48") or
+    if ((fields["map"], fields["tile_x"], fields["tile_y"]) != tuple(map(str, tile)) or
             tuple(float32(fields[key]) for key in ("world_x", "world_y", "saved_z")) != (x, y, z)
             or int(fields["area"]) != point["actual_area"] or fields["not_entry_authorization"] != "true"):
-        raise ValueError("pilot point identity mismatch")
+        raise ValueError("entry point identity mismatch")
     terrain = float(fields["terrain_height"])
     if not math.isfinite(terrain) or abs(terrain - point["actual_height"]) >= .05 or abs(terrain - z) > 1:
         raise ValueError("terrain mismatch")
@@ -103,8 +141,11 @@ def probe_result(output, point):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client", type=Path, default=Path("C:/wow/World of Warcraft"))
+    parser.add_argument("--second-tile", action="store_true")
     args = parser.parse_args()
     verify_pilot()
+    if args.second_tile:
+        verify_second(args.client)
     cmd = [sys.executable, str(Path(__file__).with_name("verify_start_candidates.py")), "--client", str(args.client)]
     for name in BATCHES:
         cmd.extend(("--batch-name", name))
@@ -115,25 +156,35 @@ def main():
     points = json.loads(proc.stdout)["points"]
     if not 1 <= len(points) <= 32:
         raise ValueError("unexpected source point count")
-    results = []
-    for point in points:
-        if (point.get("map_id"), point.get("tile_x"), point.get("tile_y")) != (0, 32, 48):
-            continue
-        if expected(point) != "candidate_geometry_match":
-            raise ValueError("pilot source/native geometry is not matched")
-        run = subprocess.run([str(NATIVE), "--entry-point", str(PILOT), *map(str, point["legacy_xyz"])],
-                             cwd=ROOT, capture_output=True, check=True, text=True, timeout=60)
-        results.append(probe_result(run.stdout, point))
-    if not results:
-        raise ValueError("no verified pilot point")
-    for args in (("0", "0", "0"), ("nan", "0", "0")):
-        rejected = subprocess.run([str(NATIVE), "--entry-point", str(PILOT), *args],
-                                  cwd=ROOT, capture_output=True, timeout=10)
-        if rejected.returncode == 0:
-            raise ValueError("out-of-tile or nonfinite point accepted")
-    print(json.dumps({"source_points": len(points), "pilot_points": results,
-                      "evidence_unavailable": len(points) - len(results), "not_entry_authorization": True},
-                     sort_keys=True))
+    tiles = [(PILOT, (0, 32, 48), "--entry-point", "pilot_points")]
+    if args.second_tile:
+        tiles.append((SECOND, SECOND_TILE, "--entry-point-1-32-37", "second_points"))
+    report = {"source_points": len(points), "not_entry_authorization": True}
+    for directory, tile, mode, label in tiles:
+        results = []
+        for point in points:
+            if (point.get("map_id"), point.get("tile_x"), point.get("tile_y")) != tile:
+                continue
+            if expected(point) != "candidate_geometry_match":
+                raise ValueError("source/native geometry is not matched")
+            run = subprocess.run([str(NATIVE), mode, str(directory), *map(str, point["legacy_xyz"])],
+                                 cwd=ROOT, capture_output=True, check=True, text=True, timeout=60)
+            results.append(probe_result(run.stdout, point, tile))
+            if directory == SECOND:
+                wrong = subprocess.run([str(NATIVE), mode, str(PILOT), *map(str, point["legacy_xyz"])],
+                                       cwd=ROOT, capture_output=True, timeout=10)
+                if wrong.returncode == 0:
+                    raise ValueError("wrong tile assets accepted")
+        if not results:
+            raise ValueError("no verified entry point")
+        for coords in (("0", "0", "0"), ("nan", "0", "0")):
+            rejected = subprocess.run([str(NATIVE), mode, str(directory), *coords],
+                                      cwd=ROOT, capture_output=True, timeout=10)
+            if rejected.returncode == 0:
+                raise ValueError("out-of-tile or nonfinite point accepted")
+        report[label] = results
+    report["evidence_unavailable"] = len(points) - sum(len(report[label]) for _, _, _, label in tiles)
+    print(json.dumps(report, sort_keys=True))
 
 
 if __name__ == "__main__":
