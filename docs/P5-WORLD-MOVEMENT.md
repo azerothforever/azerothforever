@@ -23,3 +23,7 @@ P4 已实现隔离的候选角色请求与完整列表编码，尚未验证正�
 在 shared/Network 复用现有 GUID codec，新建纯函数 candidate movement packet；独立 C++ target、Python struct golden vectors，覆盖 basic、fall no direction、fall with direction、mask/unknown bits、截断每一字节、尾随、非有限值、零/伪造无效 GUID。LoginVerifyWorld 独立 24-byte golden，SetActiveMover 精确 GUID；全 protocol CTest 回归与 C++ lint。仅构建测试工具，未添加生产 handler、SQL 或配置迁移。
 
 下一步须在正式 trust 和 71619 报文证据可用后才允许真实会话联机；移动需要经过已授权角色 scope、位置/碰撞/速度/时间服务端判定、状态同步单独设计。候选 codec 正确不能视为游戏世界可玩。
+
+## P5-A1 验证
+
+Win64 Release 专项 2/2（0.93 秒），独立 Python struct 输入 54/63/75 bytes（基础、无方向 fall、有方向 fall）均由 C++ 完整读取，初始化 24 bytes 逐字节匹配。拒绝每个截断前缀、尾随、无效 GUID、未知/矛盾 flags、非零 force count、8 个不支持的 presence bits、padding、NaN/Inf、fall 与方向不一致、非法 map。全协议 CTest 24/24（59.32 秒，包含临时隔离的 MySQL/TCP），C++ codestyle 通过。参考文件提交历史确认 Karrz1 (0b3aaea, fed11fd)；原始 GPL 来源保留。没有生产 opcode/handler，没有运行真实客户端认证。

@@ -33,6 +33,14 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME modern_roster_vectors COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/verify_roster_vectors.py" $<TARGET_FILE:forever_roster_packet_test>)
 
+add_executable(forever_movement_packet_test test_movement_packet.cpp
+    ${FOREVER_NETWORK_DIR}/ModernCharacterPacket.cpp ${FOREVER_NETWORK_DIR}/ModernMovementPacket.cpp)
+target_compile_features(forever_movement_packet_test PRIVATE cxx_std_20)
+target_include_directories(forever_movement_packet_test PRIVATE ${FOREVER_NETWORK_DIR})
+add_test(NAME modern_movement_packet COMMAND forever_movement_packet_test)
+add_test(NAME modern_movement_vectors COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/verify_movement_vectors.py" $<TARGET_FILE:forever_movement_packet_test>)
+
 option(FOREVER_WORLD_CIPHER_TESTS "Build modern World AES-GCM record tests" OFF)
 if (FOREVER_WORLD_CIPHER_TESTS)
     find_package(OpenSSL REQUIRED)

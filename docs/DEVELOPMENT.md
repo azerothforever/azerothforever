@@ -328,3 +328,5 @@ Validate the authenticated account and response layout.
 
 - [x] P1-B3/B4：针对开局图块验证两张原生 MAPS；两张多层严格拒绝，完成真实多层覆盖与异类型拓扑证据。
 - [x] P1-B5/B6：172 层真实 LVF0 侧车保留所有高度/depth/coverage/属性，严格读回与 9 个实际查询点独立几何验证；C++ 2/2、Python 4/4，未进入生产查询。
+
+- [x] P5-A1：候选世界初始化 24 bytes、基础移动 54/63/75 bytes 独立 Python 对照，严格拒绝未知权限 flags 和未支持可选结构；全协议 24/24。未建立正式客户端移动、地图进入或授权。
