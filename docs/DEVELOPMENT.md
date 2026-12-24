@@ -306,3 +306,4 @@ Validate the authenticated account and response layout.
 - [x] P2-D2a：本地目标 71619 Cfg_SuperDistrict 8/8 全读，Layout 71CA0374，确认 ContentSet 136 对应两个 district；合成 WDC5 回归 1/1，禁止参考版本映射回退。
 - [x] P2-D1：现代 GameUtilities v2 typed wire、strict 71619 client info 与账号 region 选择、显式离线 catalog、标准 zlib JSON、拒绝未验证 World join；实际 TLS 回环及 MySQL 进程专项 3/3、全量 17/17。
 - [x] P2-D2b：实际 71619 cfg/rules/category 与 SuperDistrict pair 校验，增量只读持久化 Realm 目录、双独立进程空/离线目录和授权 region 过滤实测，专项3/3及完整17/17通过。
+- [x] P3-C1：严格 AuthChallenge/AuthSession payload、必须注入合法 verifier、实际合成 HMAC/Ed25519 验签、单次 ACK/双向 AES-GCM gate，18/18 回归；无真实客户端登录与 WorldJoin 许可。

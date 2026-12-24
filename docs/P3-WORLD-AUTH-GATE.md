@@ -21,3 +21,8 @@
 ## 3. 验收
 
 原生 fixture 独立字节构造校验挑战 65 byte、AuthSession 81+ticket、LE 与 MSB bit、空/过大/截断/尾随/非零 padding/非法 realm；明确状态机检查错 greeting、错序/重放/错误 proof/错误 realm/异常签名、未 ACK 不允许 encrypted；使用合成 HMAC 和 Ed25519 确认真实正反向 AES-GCM 计数与独立验签，而非 mock always-true。记录真实测试数量、编译日志与安全边界。正式客户端实际成功仍要单独验收。
+
+
+## P3-C1 实际验证（2026-12-24）
+
+Win64 Release 原生编译 `ModernWorldAuthPacket` 与 `ModernWorldAuthGate` 成功。独立字节 fixture 确认 challenge 65-byte，AuthSession 固定81+ticket、LE 字段和 MSB bit、截断/尾随/错误 realm/空与超大 ticket 拒绝。真实 OpenSSL 运行期 CSPRNG synthetic grant、HMAC-SHA256 proof 与实际 Ed25519 公钥独立验签，校验错 proof/realm、一次性 grant 重用，签名后正确 ACK 才启用两方向 AES-GCM counter=2；加密重放与前置加密、非法 ACK 关闭。无默认 verifier、没有正式签名密钥或 WorldJoin 打开。全量 Windows CTest **18/18**（60.10 秒），World gate 专项 0.07 秒。独立 TCP transport 下一阶段，正式客户端仍未验证。

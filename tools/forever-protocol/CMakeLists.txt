@@ -28,6 +28,13 @@ if (FOREVER_WORLD_CIPHER_TESTS)
     target_include_directories(forever_world_cipher_test PRIVATE ${FOREVER_NETWORK_DIR})
     target_link_libraries(forever_world_cipher_test PRIVATE OpenSSL::Crypto)
     add_test(NAME modern_world_cipher COMMAND forever_world_cipher_test)
+    add_executable(forever_world_auth_gate_test test_world_auth_gate.cpp
+        ${FOREVER_NETWORK_DIR}/ModernWorldFrame.cpp ${FOREVER_NETWORK_DIR}/ModernWorldCipher.cpp
+        ${FOREVER_NETWORK_DIR}/ModernWorldAuthPacket.cpp ${FOREVER_NETWORK_DIR}/ModernWorldAuthGate.cpp)
+    target_compile_features(forever_world_auth_gate_test PRIVATE cxx_std_20)
+    target_include_directories(forever_world_auth_gate_test PRIVATE ${FOREVER_NETWORK_DIR})
+    target_link_libraries(forever_world_auth_gate_test PRIVATE OpenSSL::Crypto)
+    add_test(NAME modern_world_auth_gate COMMAND forever_world_auth_gate_test)
 endif()
 
 add_executable(forever_modern_server_options_test test_modern_server_options.cpp
