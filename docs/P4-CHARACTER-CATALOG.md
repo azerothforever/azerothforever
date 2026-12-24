@@ -16,3 +16,9 @@
 ## P1-C2 实测
 
 CASC native CTest 2/2（0.15 秒）；独立 Python 2/2，错误 ID、重复组合、遗漏记录、错误 layout、signed byte 越界拒绝。真实目标本地 CASC 三表完整读取成功：58 race、9 class、56 个唯一 CharBaseInfo 组合，所引用 race/class 全部存在于对应目录。class ID = 1,2,3,4,5,7,8,9,11；组合 race ID = 1,2,3,4,5,6,7,8,95,96；otherFactionRace 56 行实际值均为 0，不推断其含义。保留其他 race 目录仅用于存在性验证，未批准创建。无游戏资产导出，仅源代码及数字统计。
+
+## P4-A2 预先设计：创建资格的目录证据
+
+- 复用完整验证的 71619 ChrRaces / ChrClasses layout 和 strict column decoder。参考 [ForeverCore DB2Structure](https://github.com/Karrz1/ForeverCore/blob/719197e82751d95831b72f6cc01f2d2ee14f907c/src/server/game/DataStores/DB2Structure.h)、[DBCEnums](https://github.com/Karrz1/ForeverCore/blob/719197e82751d95831b72f6cc01f2d2ee14f907c/src/server/game/DataStores/DBCEnums.h)；race 的外部 ID 对应 file fields 14 Flags、15 FactionID、25 StartingLevel、27 PlayableRaceBit，class 使用 file fields 14 Flags、15 StartingLevel。读取原值（signed 32-bit 维持符号）并按 ID 输出，严格匹配 table/layout/count，不缺失、不补值。
+- 独立校验覆盖全部 race/class ID，输出实际存在组合且按参考 flag 排除 NPCOnly (0x1)、NotSelectable (0x200)、InternalOnly (0x1000000) 的候选，PlayableRaceBit 非负且小于 64。候选只是目录证据，不能作为服务端创建许可。若实际 flag/bit 值与公开参考不一致，以原值证据为准，不将异常补成有效。
+- 合成 direct / signed common field、错误 layout 和缺失/重复行验证；实际输出数值统计，保留 71619 数据读取证据、不发布原始游戏资产。此步不修改角色数据库、Realm 玩法/账户授权，也不将 race/class start level 作为唯一开局规则。
