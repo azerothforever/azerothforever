@@ -5,6 +5,7 @@
 #ifndef AZEROTHFOREVER_MODERN_AUTH_REPOSITORY_H
 #define AZEROTHFOREVER_MODERN_AUTH_REPOSITORY_H
 
+#include "../shared/Realms/WorldIdentity.h"
 #include "LocalLoginService.h"
 #include "ModernRealmCatalog.h"
 #include <memory>
@@ -43,18 +44,7 @@ struct DatabaseGameAccount
 };
 
 // Storage binding only. Does not represent proof, signer trust or World readiness.
-struct WorldGrantBinding
-{
-    std::uint64_t BnetAccount;
-    std::uint32_t GameAccount;
-    std::uint32_t RealmAddress;
-    std::uint32_t GameRegion;
-    std::uint32_t Build;
-    std::uint32_t PlatformType;
-    std::uint32_t ClientArch;
-    std::uint32_t ClientType;
-    bool operator==(WorldGrantBinding const&) const = default;
-};
+using WorldGrantBinding = World::WorldIdentity;
 
 // Dedicated secure synchronous DB connection. Production socket workers must offload these bounded calls.
 // SQL UTC timestamps, not caller-supplied monotonic time, control persisted ticket expiry/consumption.

@@ -32,6 +32,7 @@ struct Server
     tcp::acceptor Acceptor{Io, tcp::endpoint(asio::ip::address_v4::loopback(), 0)};
     Forever::Bnet::BoundedDispatch Worker{1, 2};
     ModernWorldAuthGate::Verifier Verify;
+    WorldIdentity ExpectedIdentity;
     tcp::endpoint Endpoint = Acceptor.local_endpoint();
     std::chrono::steady_clock::duration Timeout;
     std::atomic<unsigned> Verified{0};
@@ -42,11 +43,12 @@ struct Server
 
     explicit Server(SyntheticAuthority& authority, std::chrono::steady_clock::duration timeout = 2s,
         std::function<void()> beforeVerify = {})
-        : Server(authority.Callback(), timeout, std::move(beforeVerify)) { }
+        : Server(authority.Callback(), authority.Identity, timeout, std::move(beforeVerify)) { }
 
-    explicit Server(ModernWorldAuthGate::Verifier verify, std::chrono::steady_clock::duration timeout = 2s,
+    explicit Server(ModernWorldAuthGate::Verifier verify, WorldIdentity identity,
+        std::chrono::steady_clock::duration timeout = 2s,
         std::function<void()> beforeVerify = {})
-        : Verify(std::move(verify)), Timeout(timeout), BeforeVerify(std::move(beforeVerify))
+        : Verify(std::move(verify)), ExpectedIdentity(identity), Timeout(timeout), BeforeVerify(std::move(beforeVerify))
     {
         Accept();
         Thread = std::jthread([this] { Io.run(); });
@@ -81,11 +83,11 @@ struct Server
                     return Verify(challenge, request);
                 });
             auto connection = std::make_shared<ModernWorldConnection>(std::move(socket), std::move(gate), Worker,
-                [this](View plaintext) -> std::optional<Bytes>
+                [this](WorldIdentity identity, View plaintext) -> std::optional<Bytes>
                 {
                     ++Dispatched;
                     // Echo only the synthetic authenticated packet.
-                    if (plaintext.size() != 5 || plaintext[0] != 1)
+                    if (identity != ExpectedIdentity || plaintext.size() != 5 || plaintext[0] != 1)
                         return {};
                     return Bytes(plaintext.begin(), plaintext.end());
                 }, Timeout);
@@ -345,8 +347,7 @@ void DatabaseGrant()
             -> std::optional<VerifiedWorldAuth>
         {
             // The synthetic wire has packed realm address fields, not the separate game region.
-            if (request.Region != (binding.RealmAddress >> 24) ||
-                request.Site != ((binding.RealmAddress >> 16) & 255) || request.Realm != (binding.RealmAddress & 65535))
+            if (!MatchesWorldRealm(binding, request.Region, request.Site, request.Realm))
                 return {};
             auto transcript = Transcript(challenge, request);
             auto proof = Mac(authority.Secret, transcript, 'P');
@@ -368,12 +369,12 @@ void DatabaseGrant()
             auto key = Mac(authority.Secret, transcript, 'K');
             auto signedData = Mac(key, transcript, 'S');
             auto notice = Sign(authority.Signer.get(), signedData);
-            VerifiedWorldAuth result(key, std::move(notice));
+            VerifiedWorldAuth result(key, std::move(notice), binding);
             OPENSSL_cleanse(key.data(), key.size());
             return result;
         };
     };
-    Server left(verifier(first), 5s), right(verifier(second), 5s);
+    Server left(verifier(first), binding, 5s), right(verifier(second), binding, 5s);
     asio::io_context io;
     {
         tcp::socket bad(io);

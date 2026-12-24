@@ -16,3 +16,7 @@ P3 合成真实 TCP 已验证 durable grant 只能消费一次，但 ModernWorld
 - Gate 独立测试：GetIdentity 在 challenge/await/session pending/错误 ACK/closed 均不可见，成功 ACK 后精确全字段；verifier 返回零 account、错误 realm、build/variant 拒绝。原有签名/GCM/重放/超时仍通过。
 - 真实 loopback 测试：明文/pre-ACK 不触发 handler，唯一持久 grant 成功连接收到与 DB binding 完全一致的身份，两个不同合成账号不得共享状态，失败或 replay 不调用 handler；原有 20 项完整协议回归。
 - 只测试独立临时 MySQL，不读取/写入用户数据库、不创建 production signer、不绕过认证。
+
+## P4-B2 实测结果
+
+共享 WorldIdentity 值与严格验证复用，VerifiedWorldAuth 提供完整身份；gate 只在 Encrypted 后返回复制值，Close/失败清除。TCP handler 必须匹配预期已认证身份；数据库合成双连接唯一胜者精确使用被消费的 DB binding。独立测试覆盖两个账号/两 gate、无 ACK 不可见、错误 realm、零账号、错误 region/build/variant、失败 ACK/回放清除。Win64 受影响 World gate、connection、repository、bnetserver 全部编译通过，C++ codestyle 通过；全量 20/20（55.02 秒）含独立临时 MySQL。未开启生产 World join 或实际客户端登录。

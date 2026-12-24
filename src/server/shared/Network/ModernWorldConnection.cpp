@@ -178,8 +178,14 @@ void ModernWorldConnection::DispatchFrame()
     Wipe(_input);
     if (!plaintext)
         return Close();
+    auto identity = _gate->GetIdentity();
+    if (!identity)
+    {
+        Wipe(*plaintext);
+        return Close();
+    }
     std::optional<Bytes> response;
-    try { response = _handler(*plaintext); }
+    try { response = _handler(*identity, *plaintext); }
     catch (...) { }
     Wipe(*plaintext);
     if (!response)

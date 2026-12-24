@@ -167,14 +167,6 @@ constexpr std::string_view WorldGrantEligible =
 constexpr std::string_view WorldGrantLive =
     " AND w.consumed_at IS NULL AND w.revoked_at IS NULL AND w.expires_at>UTC_TIMESTAMP(6) ";
 
-bool ValidWorldBinding(WorldGrantBinding const& value)
-{
-    return value.BnetAccount && value.GameAccount && value.GameRegion && value.GameRegion <= 255 &&
-        (value.RealmAddress >> 24) && ((value.RealmAddress >> 16) & 0xFF) && (value.RealmAddress & 0xFFFF) &&
-        value.Build == TargetBuild && value.PlatformType == 0x57696E && value.ClientArch == 0x783634 &&
-        (value.ClientType == 0x576F57 || value.ClientType == 0x576F5743);
-}
-
 std::string WorldGrantIssueSql()
 {
     return std::string("INSERT INTO forever_world_join_grant(digest,bnet_account_id,game_account_id,realm_address,game_region,"
@@ -364,7 +356,7 @@ void ModernAuthRepository::ValidateWorldGrantSchema()
 
 std::optional<std::string> ModernAuthRepository::IssueWorldGrant(WorldGrantBinding binding)
 {
-    if (!ValidWorldBinding(binding))
+    if (!World::ValidWorldIdentity(binding))
         return {};
     ThreadScope thread;
     std::lock_guard lock(_impl->Mutex);
@@ -416,7 +408,7 @@ std::optional<WorldGrantBinding> ModernAuthRepository::LookupWorldGrant(std::str
     auto rows = stmt.Result(columns);
     if (!rows)
         return {};
-    if (rows != 1 || !stmt.Next() || !ValidWorldBinding(binding))
+    if (rows != 1 || !stmt.Next() || !World::ValidWorldIdentity(binding))
         throw std::runtime_error("Invalid World grant result");
     return binding;
 }
@@ -424,7 +416,7 @@ std::optional<WorldGrantBinding> ModernAuthRepository::LookupWorldGrant(std::str
 bool ModernAuthRepository::ConsumeWorldGrant(std::string_view token, WorldGrantBinding expected)
 {
     auto digest = Detail::DigestToken(token, WorldGrantPrefix);
-    if (!digest || !ValidWorldBinding(expected))
+    if (!digest || !World::ValidWorldIdentity(expected))
         return false;
     ThreadScope thread;
     std::lock_guard lock(_impl->Mutex);

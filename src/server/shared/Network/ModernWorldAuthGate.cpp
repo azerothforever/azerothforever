@@ -9,8 +9,9 @@
 
 namespace Forever::World
 {
-VerifiedWorldAuth::VerifiedWorldAuth(RecordCipher::Key const& key, RecordCipher::Bytes notice)
-    : Key(key), SignedNotice(std::move(notice))
+VerifiedWorldAuth::VerifiedWorldAuth(RecordCipher::Key const& key, RecordCipher::Bytes notice,
+    WorldIdentity identity)
+    : Key(key), SignedNotice(std::move(notice)), Identity(identity)
 {
 }
 
@@ -20,9 +21,10 @@ VerifiedWorldAuth::~VerifiedWorldAuth()
 }
 
 VerifiedWorldAuth::VerifiedWorldAuth(VerifiedWorldAuth&& other) noexcept
-    : Key(other.Key), SignedNotice(std::move(other.SignedNotice))
+    : Key(other.Key), SignedNotice(std::move(other.SignedNotice)), Identity(other.Identity)
 {
     OPENSSL_cleanse(other.Key.data(), other.Key.size());
+    other.Identity = {};
 }
 
 ModernWorldAuthGate::ModernWorldAuthGate(WorldAuthOpcodes opcodes, std::uint8_t dosZeroBits, Verifier verifier)
@@ -39,9 +41,15 @@ ModernWorldAuthGate::~ModernWorldAuthGate()
     Close();
 }
 
+std::optional<WorldIdentity> ModernWorldAuthGate::GetIdentity() const noexcept
+{
+    return _state == State::Encrypted ? _identity : std::nullopt;
+}
+
 void ModernWorldAuthGate::Close() noexcept
 {
     _state = State::Closed;
+    _identity.reset();
     OPENSSL_cleanse(_pendingKey.data(), _pendingKey.size());
     _sender.reset();
     _receiver.reset();
@@ -100,13 +108,16 @@ std::optional<ModernWorldAuthGate::Bytes> ModernWorldAuthGate::AcceptPlainFrame(
         try
         {
             auto verified = _verifier(_challenge, *session);
-            if (!verified || verified->SignedNotice.empty() ||
+            if (!verified || !ValidWorldIdentity(verified->Identity) ||
+                !MatchesWorldRealm(verified->Identity, session->Region, session->Site, session->Realm) ||
+                verified->SignedNotice.empty() ||
                 std::all_of(verified->Key.begin(), verified->Key.end(), [](std::uint8_t b) { return b == 0; }))
                 return Fail();
             auto notice = EncodePlaintextFrame(_opcodes.EnterEncrypted, verified->SignedNotice);
             if (!notice)
                 return Fail();
             _pendingKey = verified->Key;
+            _identity = verified->Identity;
             _verifier = nullptr;
             ++_receivedPlain;
             ++_sentPlain;
@@ -119,7 +130,7 @@ std::optional<ModernWorldAuthGate::Bytes> ModernWorldAuthGate::AcceptPlainFrame(
         }
     }
 
-    if (*frame.PlaintextOpcode != _opcodes.Ack || frame.Payload.size() != OpcodeBytes)
+    if (!_identity || *frame.PlaintextOpcode != _opcodes.Ack || frame.Payload.size() != OpcodeBytes)
         return Fail();
     ++_receivedPlain;
     try

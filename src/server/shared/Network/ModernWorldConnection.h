@@ -22,9 +22,9 @@ class ModernWorldConnection : public std::enable_shared_from_this<ModernWorldCon
 {
 public:
     using Bytes = RecordCipher::Bytes;
-    using Handler = std::function<std::optional<Bytes>(std::span<std::uint8_t const>)>;
+    using Handler = std::function<std::optional<Bytes>(WorldIdentity, std::span<std::uint8_t const>)>;
 
-    // Handler receives only authenticated plaintext (including the opcode); nullopt closes,
+    // Handler receives the authenticated identity copy and GCM plaintext (including opcode); nullopt closes,
     // engaged empty means no reply. Production handlers must enqueue bounded gameplay work.
     ModernWorldConnection(boost::asio::ip::tcp::socket socket, std::unique_ptr<ModernWorldAuthGate> gate,
         Bnet::BoundedDispatch& worker, Handler handler,

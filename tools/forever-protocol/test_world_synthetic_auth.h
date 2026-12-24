@@ -102,6 +102,7 @@ inline Bytes Transcript(AuthChallenge const& challenge, AuthSessionView const& r
 
 struct SyntheticAuthority
 {
+    WorldIdentity Identity{1, 2, 0x46010046, 2, 71619, 0x57696E, 0x783634, 0x576F57};
     Key Secret{};
     Bytes Ticket = Bytes(20);
     bool Used = false;
@@ -128,7 +129,7 @@ struct SyntheticAuthority
         auto key = Mac(Secret, transcript, 'K');
         auto signedData = Mac(key, transcript, 'S');
         auto notice = Sign(Signer.get(), signedData);
-        VerifiedWorldAuth result(key, std::move(notice));
+        VerifiedWorldAuth result(key, std::move(notice), Identity);
         OPENSSL_cleanse(key.data(), key.size());
         return result;
     }

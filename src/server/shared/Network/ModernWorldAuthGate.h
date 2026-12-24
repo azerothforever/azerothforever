@@ -5,10 +5,12 @@
 #ifndef AZEROTHFOREVER_MODERN_WORLD_AUTH_GATE_H
 #define AZEROTHFOREVER_MODERN_WORLD_AUTH_GATE_H
 
+#include "../Realms/WorldIdentity.h"
 #include "ModernWorldAuthPacket.h"
 #include "ModernWorldCipher.h"
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace Forever::World
 {
@@ -24,7 +26,7 @@ struct WorldAuthOpcodes
 // Move-only; key is wiped on destruction and move.
 struct VerifiedWorldAuth
 {
-    VerifiedWorldAuth(RecordCipher::Key const& key, RecordCipher::Bytes notice);
+    VerifiedWorldAuth(RecordCipher::Key const& key, RecordCipher::Bytes notice, WorldIdentity identity);
     ~VerifiedWorldAuth();
     VerifiedWorldAuth(VerifiedWorldAuth const&) = delete;
     VerifiedWorldAuth& operator=(VerifiedWorldAuth const&) = delete;
@@ -33,6 +35,7 @@ struct VerifiedWorldAuth
 
     RecordCipher::Key Key;
     RecordCipher::Bytes SignedNotice;
+    WorldIdentity Identity;
 };
 
 // Transport-independent, one per TCP connection. No real verifier/key/signer is supplied by this class.
@@ -50,6 +53,8 @@ public:
     ModernWorldAuthGate& operator=(ModernWorldAuthGate const&) = delete;
 
     State GetState() const noexcept { return _state; }
+    // Exposed as a copy only after authenticated encryption has been acknowledged.
+    std::optional<WorldIdentity> GetIdentity() const noexcept;
     std::optional<Bytes> AcceptGreeting(std::span<std::uint8_t const> greeting);
     // Returns challenge-verified signed notification, or engaged empty after ACK.
     std::optional<Bytes> AcceptPlainFrame(std::span<std::uint8_t const> frame);
@@ -66,6 +71,7 @@ private:
     State _state = State::AwaitGreeting;
     AuthChallenge _challenge{};
     RecordCipher::Key _pendingKey{};
+    std::optional<WorldIdentity> _identity;
     std::uint64_t _sentPlain = 0;
     std::uint64_t _receivedPlain = 0;
     std::unique_ptr<RecordCipher> _sender;
