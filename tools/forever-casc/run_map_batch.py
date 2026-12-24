@@ -11,7 +11,7 @@ import struct
 import subprocess
 import time
 
-from plan_map_batch import MIB, RESERVE_BYTES, TILE_ALLOWANCE, plan
+from plan_map_batch import MIB, RESERVE_BYTES, TILE_ALLOWANCE, parse_tile, plan
 from verify_map import inspect
 from verify_map_inventory import verify
 
@@ -81,8 +81,8 @@ def write_record(path, record):
     publish(temp, path)
 
 
-def run_native(path, tile, sample):
-    x, y = coordinates(tile)
+def run_native(path, tile, sample, point=None):
+    x, y = coordinates(tile) if point is None else point
     proc = subprocess.run([str(NATIVE), "--map-only", str(path), str(x), str(y), str(sample["height"]),
                            str(sample["area"]), str(int(sample["hole"]))], cwd=ROOT,
                           capture_output=True, text=True, errors="replace", timeout=30)
@@ -156,6 +156,7 @@ def main():
     parser.add_argument("batch_name")
     parser.add_argument("--client", type=Path, default=Path("C:/wow/World of Warcraft"))
     parser.add_argument("--map-id", type=int)
+    parser.add_argument("--tile", type=parse_tile, action="append")
     parser.add_argument("--max-tiles", type=int, default=4)
     parser.add_argument("--budget-mib", type=int, default=8)
     args = parser.parse_args()
@@ -176,8 +177,11 @@ def main():
     lock.mkdir()  # exclusive runner; stale lock requires explicit inspection
     try:
         done = recover(directory, content, manifest_hash)
+        requested = set(args.tile) if args.tile else None
+        if requested is not None and len(requested) != len(args.tile):
+            raise ValueError("duplicate explicit tile")
         selected = plan(content, args.map_id, args.max_tiles, args.budget_mib, done,
-                        shutil.disk_usage(directory).free)
+                        shutil.disk_usage(directory).free, requested)
         for tile in selected:
             try:
                 record = convert(directory, tile, manifest_hash, args.client)
