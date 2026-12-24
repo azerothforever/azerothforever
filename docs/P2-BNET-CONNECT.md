@@ -18,3 +18,7 @@
 ## 验收
 
 原 native protocol CTest 继续通过；新增 build gate 测试；Connect fixture 必须验证实际生成的 protobuf 字段、响应 token/ciid/server/client IDs、正确状态迁移及拒绝路径。若 C++ protobuf 尚未构建，先提交已验证独立成果，schema/服务代码不伪称通过。现代用户账号/客户端 TLS 信任链/Realm 登录均尚未通过，保持 P2 未完成。
+
+## Windows 验证（2026-12-24）
+
+官方 Protobuf 33.4.0 源码 commit edaa823d8b36a8656d7b2b9241b7d0bfe50af878，Abseil commit 76bb24329e8bf5f39704eb10d21b9a80befa7c81，Win64 Release 构建及 SDK 安装成功，protoc --version 为 libprotoc 33.4。实际生成 C++ proto、链接官方库，Connect/KeepAlive native 与真实可信 TLS loopback 专项 2/2（0.10 秒）。负面测试含非法 protobuf/空字段、错误路由和状态。此阶段尚不等同正式客户端登录；v2 Logon/HTTPS 整合单独验证。
