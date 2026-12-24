@@ -22,3 +22,7 @@
 已新增 migration `2026_12_24_02.sql`、`WorldGrantBinding` 与 ModernAuthRepository 的独立 prepare-only schema 校验、Issue/Lookup/Consume/Revoke。仅摘要、30秒、严格目标 build/variant、绑定当前 BNet/游戏授权与显式 realm-region。消费是带完整 expected binding、当前授权和时间条件的一条原子 prepared UPDATE，affected=1 才返回成功；不缓存或自动重试。生产 bnetserver 不调用这些方法，也不需要 World grant 表权限；RealmJoin 仍拒绝。
 
 隔离 MySQL 8.4.13：迁移两次，合成账号/Realm、错 build/variant/region/realm/owner、游戏封禁/锁定及禁用账号拒绝；已过期和禁用行即便存在也不可 lookup/consume；正确授权 grant 两实际独立连接可见，错误 expected type 不能消费，两独立连接并发正确消费恰好一个成功，拒绝重放与撤销，验证 digest 固定32字节、级联清理。没有保存任一 proof key、session key 或正式客户端信任材料。真实 TCP 和数据库专项 2/2（52.70秒），完整 CTest 19/19（52.53秒），两次 standalone Realm/TLS fixture 仍通过，隔离 DB 已停止。下一步合成端到端绑定的 proof→consume→gate 验证与实际游戏数据管线。
+
+## P3-C3b 合成持久授权与 TCP gate 集成设计
+
+仅当独立协议测试同时启用 World cipher 与隔离 MySQL 时，测试程序新增显式 --database 模式。使用同一临时 MySQL 实例、两个独立 repository/两条 loopback TCP listener，合法测试账户绑定到唯一 realm address，运行期随机 synthetic HMAC secret 与 Ed25519 signer（不存入 DB、不用于真实客户端）。客户端按 TCP challenge 提供绑定 transcript proof；verifier 首先比对 wire region/site/realm 与 expected packed address、验证合成 proof，然后 lookup 完整 binding、并发 rendezvous，最后 atomic consume。错误 proof/realm 不消耗；两条已验证连接竞争同一 grant 仅一条取得签名通知及后续 ACK+GCM echo。验证失败连接不得获得 gameplay dispatch，重复使用拒绝，数据库 consumed 总数与签名成功数一致。保留现有无 DB 的 TCP 回归；测试不暴露真实 RealmJoin，不修改安全流程，不启动实际客户端或用户数据库。
