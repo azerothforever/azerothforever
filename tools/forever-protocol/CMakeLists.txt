@@ -24,6 +24,15 @@ target_compile_features(forever_character_packet_test PRIVATE cxx_std_20)
 target_include_directories(forever_character_packet_test PRIVATE ${FOREVER_NETWORK_DIR})
 add_test(NAME modern_character_packet COMMAND forever_character_packet_test)
 
+add_executable(forever_roster_packet_test test_roster_packet.cpp
+    ${FOREVER_NETWORK_DIR}/ModernCharacterPacket.cpp ${FOREVER_NETWORK_DIR}/ModernRosterPacket.cpp)
+target_compile_features(forever_roster_packet_test PRIVATE cxx_std_20)
+target_include_directories(forever_roster_packet_test PRIVATE ${FOREVER_NETWORK_DIR})
+add_test(NAME modern_roster_packet COMMAND forever_roster_packet_test)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME modern_roster_vectors COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/verify_roster_vectors.py" $<TARGET_FILE:forever_roster_packet_test>)
+
 option(FOREVER_WORLD_CIPHER_TESTS "Build modern World AES-GCM record tests" OFF)
 if (FOREVER_WORLD_CIPHER_TESTS)
     find_package(OpenSSL REQUIRED)

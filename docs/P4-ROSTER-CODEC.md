@@ -17,3 +17,7 @@ P4-B4 已真实验证合成 TCP 到只读角色库，但库仅摘要字段，不
 ## 验收
 
 用 C++ 与独立 Python struct/bit 向量交叉验证空成功、本地单条完整记录（19 slots、非零 flags、timestamp、surname、custom、race/class unlock）、optional mask；坏 identity/realm/GUID/名字/浮点/重复/超限/非空未支持领域拒绝；原有20项协议回归。不把 candidate 输出接入 listener、不给实际客户端宣称成功。后续设计持久化完整角色元数据与条件权限，待合法正式 trust 和真实 opcode/布局证据后才允许实际成功列表。
+
+## P4-B5 实测
+
+Win64 独立候选编码成功。空成功 30 bytes、完整一条 691 bytes（19 slots、两项 customization、姓名 UTF8、guild GUID、非零 flags/64-bit times、race/class unlock、optional mask）与独立 Python struct/bit 向量逐字节一致。拒绝不完整快照、坏身份/Realm/GUID、重复 slot/option、非法 UTF8、负地图、非有限坐标、非空 mail/unsupported sections、超64记录与超帧；共享 UTF8 校验用于原 create decode/roster DB 读取。专项 3/3（0.12s），受影响 repo/World/bnetserver 编译及全量 22/22（67.77s，独立临时 MySQL/TCP 回归），C++ 样式通过。候选编码未接入 listener，正式 71619 opcode、真实 trust 和完整 DB snap 未验证。

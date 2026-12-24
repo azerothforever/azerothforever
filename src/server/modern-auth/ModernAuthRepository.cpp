@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "ModernAuthRepository.h"
+#include "../shared/Network/ModernCharacterText.h"
 #include "../shared/Realms/ForeverClientBuild.h"
 #include "ModernCharacterRosterRepository.h"
 #include <array>
@@ -211,60 +212,6 @@ constexpr std::string_view RosterListSql =
     "SELECT guid,name,race,character_class,sex,level,slot_position FROM forever_character_roster "
     "WHERE bnet_account_id=? AND game_account_id=? AND realm_address=? AND game_region=? "
     "ORDER BY slot_position,guid LIMIT 65";
-
-bool ValidRosterName(std::string_view name) noexcept
-{
-    if (name.empty() || name.size() > 63)
-        return false;
-
-    for (std::size_t i = 0; i < name.size();)
-    {
-        auto first = static_cast<std::uint8_t>(name[i++]);
-        if (!first)
-            return false;
-
-        if (first < 0x80)
-            continue;
-
-        unsigned count = 0;
-        std::uint32_t code = 0, minimum = 0;
-        if (first >= 0xC2 && first <= 0xDF)
-        {
-            count = 1;
-            code = first & 0x1F;
-            minimum = 0x80;
-        }
-        else if (first >= 0xE0 && first <= 0xEF)
-        {
-            count = 2;
-            code = first & 0x0F;
-            minimum = 0x800;
-        }
-        else if (first >= 0xF0 && first <= 0xF4)
-        {
-            count = 3;
-            code = first & 7;
-            minimum = 0x10000;
-        }
-        else
-            return false;
-
-        if (count > name.size() - i)
-            return false;
-
-        for (unsigned j = 0; j < count; ++j)
-        {
-            auto next = static_cast<std::uint8_t>(name[i++]);
-            if ((next & 0xC0) != 0x80)
-                return false;
-
-            code = (code << 6) | (next & 0x3F);
-        }
-        if (code < minimum || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))
-            return false;
-    }
-    return true;
-}
 
 constexpr std::string_view TicketPrefix = "TC-";
 
@@ -727,7 +674,7 @@ std::optional<std::vector<ModernCharacterSummary>> ModernCharacterRosterReposito
     while (stmt.Next())
     {
         if (guidLength != row.Guid.size() || !row.Guid.back() || nameLength > 63 ||
-            !ValidRosterName(std::string_view(name.data(), nameLength)) || !row.Race || row.Race > 127 ||
+            !World::ValidCharacterText(std::string_view(name.data(), nameLength)) || !row.Race || row.Race > 127 ||
             !row.Class || row.Class > 127 || row.Sex > 1 || !row.Level || row.Position > 65535)
             return {};
 

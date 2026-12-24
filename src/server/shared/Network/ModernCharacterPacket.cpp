@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "ModernCharacterPacket.h"
+#include "ModernCharacterText.h"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -70,11 +71,12 @@ public:
     std::string_view Text(std::size_t length)
     {
         auto data = Take(length);
-        if (std::find(data.begin(), data.end(), 0) != data.end())
+        auto text = data.empty() ? std::string_view{} :
+            std::string_view(reinterpret_cast<char const*>(data.data()), data.size());
+        if (!ValidCharacterText(text, true))
             _valid = false;
 
-        return data.empty() ? std::string_view{} :
-            std::string_view(reinterpret_cast<char const*>(data.data()), data.size());
+        return text;
     }
 
     bool Valid() const { return _valid; }
