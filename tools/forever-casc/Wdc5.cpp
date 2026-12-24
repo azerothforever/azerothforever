@@ -497,6 +497,32 @@ std::vector<Wdc5CharBaseInfo> ReadCharBaseInfo(Bytes data, Wdc5Table const& tabl
     return rows;
 }
 
+std::vector<Wdc5RaceCreation> ReadRaceCreation(Bytes data, Wdc5Table const& table)
+{
+    std::vector<Wdc5RaceCreation> rows;
+    for (auto id : CompleteCatalogIds(table, 0x53F1783C, 0x4F44C796, 51))
+    {
+        auto record = FindRecord(data, table, id);
+        auto read = [&](std::size_t field) { return ReadScalar32(data, record.Record, table, field, record.SourceId); };
+        rows.push_back({id, read(15), std::bit_cast<std::int32_t>(read(16)),
+            std::bit_cast<std::int32_t>(read(26)), std::bit_cast<std::int32_t>(read(28))});
+    }
+    return rows;
+}
+
+std::vector<Wdc5ClassCreation> ReadClassCreation(Bytes data, Wdc5Table const& table)
+{
+    std::vector<Wdc5ClassCreation> rows;
+    for (auto id : CompleteCatalogIds(table, 0xF5889D8C, 0xAFC9B0C2, 43))
+    {
+        auto record = FindRecord(data, table, id);
+        auto flags = ReadScalar32(data, record.Record, table, 14, record.SourceId);
+        auto level = ReadScalar32(data, record.Record, table, 15, record.SourceId);
+        rows.push_back({id, flags, std::bit_cast<std::int32_t>(level)});
+    }
+    return rows;
+}
+
 std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fileDataId)
 {
     std::ostringstream out;
@@ -513,16 +539,25 @@ std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fi
         Require(table.LayoutHash == 0x4F44C796 && table.FieldCount == 51, "unverified ChrRaces layout");
         RecordView record = FindRecord(data, table, 1);
         out << "raceId=1 clientFile=" << ReadString(data, table, record, 1, 1) << "\nraceIDs=";
-        for (auto id : CompleteCatalogIds(table, 0x53F1783C, 0x4F44C796, 51))
-            out << id << ' ';
+        auto rows = ReadRaceCreation(data, table);
+        for (auto const& row : rows)
+            out << row.Id << ' ';
+        out << '\n';
+        for (auto const& row : rows)
+            out << "raceCreationID=" << row.Id << " flags=" << row.Flags << " faction=" << row.FactionId
+                << " start=" << row.StartingLevel << " raceBit=" << row.PlayableRaceBit << '\n';
     }
     else if (fileDataId == 1361031)
     {
         Require(table.LayoutHash == 0xAFC9B0C2 && table.FieldCount == 43, "unverified ChrClasses layout");
         RecordView record = FindRecord(data, table, 1);
         out << "classId=1 clientFile=" << ReadString(data, table, record, 1, 1) << "\nclassIDs=";
-        for (auto id : CompleteCatalogIds(table, 0xF5889D8C, 0xAFC9B0C2, 43))
-            out << id << ' ';
+        auto rows = ReadClassCreation(data, table);
+        for (auto const& row : rows)
+            out << row.Id << ' ';
+        out << '\n';
+        for (auto const& row : rows)
+            out << "classCreationID=" << row.Id << " flags=" << row.Flags << " start=" << row.StartingLevel << '\n';
     }
     else if (fileDataId == 1343386)
     {

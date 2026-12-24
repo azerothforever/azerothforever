@@ -226,6 +226,41 @@ int main()
         invalidCharacter.EncryptedSections = 1;
         rejectCharacter(baseInfo, invalidCharacter);
 
+        Wdc5Table creation{};
+        creation.TableHash = 0x53F1783C;
+        creation.LayoutHash = 0x4F44C796;
+        creation.RecordCount = 2;
+        creation.RecordSize = 4;
+        creation.FieldCount = 51;
+        creation.RecordIds = {1, 2};
+        creation.Sections = {{0, 2, 0, 0, 0, 0, false}};
+        creation.Columns.resize(51);
+        creation.Columns[15] = {0, 32, 0, 0, {}};
+        creation.Columns[16] = {0, 0, 0, 2, {7, 0, 0}};
+        creation.Columns[26] = {0, 0, 0, 2, {1, 0, 0}};
+        creation.Columns[28] = {0, 0, 0, 2, {0xFFFFFFFF, 0, 0}};
+        Bytes flags{0x01, 0, 0, 0, 0x00, 0x02, 0, 0};
+        auto raceCreation = ReadRaceCreation(flags, creation);
+        if (raceCreation.size() != 2 || raceCreation[0].Flags != 1 || raceCreation[1].Flags != 512 ||
+            raceCreation[0].FactionId != 7 || raceCreation[1].StartingLevel != 1 ||
+            raceCreation[1].PlayableRaceBit != -1)
+            throw std::runtime_error("race creation field decoding failed");
+        bool invalidRace = false;
+        creation.LayoutHash ^= 1;
+        try { ReadRaceCreation(flags, creation); }
+        catch (std::runtime_error const&) { invalidRace = true; }
+        if (!invalidRace)
+            throw std::runtime_error("unverified race creation layout accepted");
+        creation.TableHash = 0xF5889D8C;
+        creation.LayoutHash = 0xAFC9B0C2;
+        creation.FieldCount = 43;
+        creation.Columns.resize(43);
+        creation.Columns[14] = {0, 32, 0, 0, {}};
+        creation.Columns[15] = {0, 0, 0, 2, {7, 0, 0}};
+        auto classCreation = ReadClassCreation(flags, creation);
+        if (classCreation.size() != 2 || classCreation[0].Flags != 1 || classCreation[1].StartingLevel != 7)
+            throw std::runtime_error("class creation field decoding failed");
+
         bool rejected = false;
         Put(inlineData, 156, 0);
         try

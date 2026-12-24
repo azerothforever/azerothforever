@@ -120,3 +120,23 @@ struct Wdc5CharBaseInfo
 
 // Complete verified 71619 catalog only. Existence of a row is not creation authorization.
 std::vector<Wdc5CharBaseInfo> ReadCharBaseInfo(std::span<std::uint8_t const> data, Wdc5Table const& table);
+
+struct Wdc5RaceCreation
+{
+    std::uint32_t Id;
+    std::uint32_t Flags;
+    std::int32_t FactionId;
+    std::int32_t StartingLevel;
+    std::int32_t PlayableRaceBit;
+};
+
+struct Wdc5ClassCreation
+{
+    std::uint32_t Id;
+    std::uint32_t Flags;
+    std::int32_t StartingLevel;
+};
+
+// Full catalog evidence only; flags do not authorize creating characters.
+std::vector<Wdc5RaceCreation> ReadRaceCreation(std::span<std::uint8_t const> data, Wdc5Table const& table);
+std::vector<Wdc5ClassCreation> ReadClassCreation(std::span<std::uint8_t const> data, Wdc5Table const& table);

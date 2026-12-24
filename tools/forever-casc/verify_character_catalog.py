@@ -46,6 +46,24 @@ def verify(race_output, class_output, base_output):
     return races, classes, triples
 
 
+def verify_creation(race_output, class_output, races, classes, combinations):
+    race_pattern = r"^raceCreationID=(\d+) flags=(\d+) faction=(-?\d+) start=(-?\d+) raceBit=(-?\d+)$"
+    class_pattern = r"^classCreationID=(\d+) flags=(\d+) start=(-?\d+)$"
+    race_rows = [tuple(map(int, row)) for row in re.findall(race_pattern, race_output, re.M)]
+    class_rows = [tuple(map(int, row)) for row in re.findall(class_pattern, class_output, re.M)]
+    for rows, expected in ((race_rows, races), (class_rows, classes)):
+        if len(rows) != len(expected) or {row[0] for row in rows} != expected:
+            raise ValueError("creation metadata ID coverage mismatch")
+        if not all(0 <= row[1] <= 0xFFFFFFFF and
+                   all(-0x80000000 <= field <= 0x7FFFFFFF for field in row[2:]) for row in rows):
+            raise ValueError("creation metadata outside signed field bounds")
+    # Reference flags only; a surviving candidate is not creation permission.
+    blocked = 0x1 | 0x200 | 0x1000000
+    candidates = {rid for rid, flags, _, _, bit in race_rows if not flags & blocked and 0 <= bit < 64}
+    supported = {(r, c) for _, r, c, _ in combinations if r in candidates}
+    return race_rows, class_rows, supported
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client", type=Path, default=Path("C:/wow/World of Warcraft"))
@@ -62,6 +80,14 @@ def main():
     print("classIDs=" + " ".join(map(str, sorted(classes))))
     print("combination raceIDs=" + " ".join(map(str, sorted({r for _, r, _, _ in rows}))))
     print("otherFactionRace values=" + " ".join(map(str, sorted({other for _, _, _, other in rows}))))
+    race_rows, class_rows, candidates = verify_creation(outputs[0], outputs[1], races, classes, rows)
+    print("reference-filtered candidate combinations=" + str(len(candidates)))
+    print("reference-filtered candidate raceIDs=" + " ".join(map(str, sorted({r for r, _ in candidates}))))
+    print("excluded combination raceIDs=" + " ".join(map(str, sorted({r for _, r, _, _ in rows} -
+                                                                      {r for r, _ in candidates}))))
+    print("candidate race start values=" + " ".join(map(str, sorted({start for rid, _, _, start, _ in race_rows
+                                                                    if rid in {r for r, _ in candidates}}))))
+    print("class start values=" + " ".join(map(str, sorted({start for _, _, start in class_rows}))))
     print("not creation authorization")
 
 
