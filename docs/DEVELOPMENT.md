@@ -338,3 +338,5 @@ Validate the authenticated account and response layout.
 - [x] P5-B3：真实 pilot 精确开局点 native MAPS/VMAP/MMAP 核验，地表83.530838、静态射线无命中、竖直 LoS clear、ground nearest 距0.247612；其余7点无完整证据，CASC 2/2、Python30/30、候选专项1/1，未授予进入世界权限。
 
 - [x] P1-C1：三张实际开局图块对象/根头有界清单通过，15 roots base group 引用完整；Map1(32,37) 330 M2、5 roots/7 groups/205 defs 优先，Map0(31,43) 742 M2、2 roots/19 groups/506 defs；C++ 2/2、Python33/33，未生成新 VMAP。
+
+- [x] P1-C2：Map1(32,37) 实际有界碰撞预检 1,332,764 bytes，282/330 直接、28/62 选中嵌入有碰撞，5 roots/7 dry groups/126模型；2 roots 声明与实际定义计数短缺，明确阻塞导出，C++2/2 Python36/36。

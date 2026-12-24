@@ -374,6 +374,33 @@ int main()
             { auto p = instance; p.FileDataId = p.UniqueId = i; bad.M2Placements.push_back(p); }
             bad.DoodadCount = static_cast<std::uint32_t>(bad.M2Placements.size());
             BuildObjectTileInventory(std::span(&bad, 1)); });
+        CollisionPlanBudget budget;
+        budget.CheckObjects(objectInventory);
+        budget.AccountRead(CollisionPlanBudget::MaxFile);
+        budget.AccountRoot(64, 1024);
+        budget.AccountRoot(64, 1024);
+        budget.AccountSelected(2048);
+        for (std::size_t i = 0; i < CollisionPlanBudget::MaxModels; ++i)
+            budget.AccountModel();
+
+        if (budget.Groups != 128 || budget.Definitions != 2048 || budget.Selected != 2048 ||
+            budget.Models != 512 || budget.ReadLimit() != CollisionPlanBudget::MaxFile)
+            throw std::runtime_error("collision plan budget mismatch");
+
+        Reject([&]() { budget.AccountRoot(1, 0); });
+        Reject([&]() { budget.AccountSelected(1); });
+        Reject([&]() { budget.AccountModel(); });
+        Reject([&]() { budget.AccountRead(CollisionPlanBudget::MaxFile + 1); });
+        Reject([&]() { CollisionPlanBudget fresh; fresh.AccountRoot(65, 1); });
+        Reject([&]() { CollisionPlanBudget fresh; fresh.AccountRead(0); });
+        for (unsigned i = 1; i < 4; ++i)
+            budget.AccountRead(CollisionPlanBudget::MaxFile);
+
+        if (budget.ReadLimit() != 0)
+            throw std::runtime_error("collision byte bound mismatch");
+
+        Reject([&]() { budget.AccountRead(1); });
+        Reject([&]() { auto bad = objectInventory; bad.M2Source = 2049; budget.CheckObjects(bad); });
         Reject([&]() { ReadObjectReferences(obj, 1); });
         Reject([&]() { Bytes bad = obj; bad.pop_back(); ReadObjectReferences(bad); });
         Bytes model(282);
@@ -458,6 +485,28 @@ int main()
         Add(mismatchRoot, "MODD", definitions);
         if (ReadWmoEmbeddedData(mismatchRoot).Definitions.size() != 2)
             throw std::runtime_error("incorrect actual MODD count handling");
+
+        auto shortfall = [&](std::uint32_t declared, Bytes sourceSets)
+        {
+            Bytes result;
+            Add(result, "MVER", wmoVersion);
+            Put(embeddedHeader, 20, declared);
+            Add(result, "MOHD", embeddedHeader);
+            Add(result, "GFID", gfid);
+            Add(result, "MODS", sourceSets);
+            Add(result, "MODI", Bytes(idBytes.begin(), idBytes.begin() + 8));
+            Add(result, "MODD", definitions);
+            return result;
+        };
+        auto shortRoot = shortfall(3, sets);
+        Reject([&]() { ReadWmoEmbeddedData(shortRoot); });
+        if (ReadWmoEmbeddedData(shortRoot, true).Definitions.size() != 2 ||
+            ReadWmoEmbeddedData(shortfall(4, sets), true).Definitions.size() != 2)
+            throw std::runtime_error("preflight definition shortfall changed actual records");
+
+        Reject([&]() { auto invalidSets = sets; Put(invalidSets, 24, 3);
+            ReadWmoEmbeddedData(shortfall(3, invalidSets), true); });
+        Reject([&]() { ReadWmoEmbeddedData(shortfall(2049, sets), true); });
 
         Bytes group;
         Add(group, "MVER", wmoVersion);

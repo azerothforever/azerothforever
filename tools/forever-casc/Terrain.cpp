@@ -928,7 +928,7 @@ WmoRootReference ReadWmoRoot(Bytes data)
     return root;
 }
 
-WmoEmbeddedData ReadWmoEmbeddedData(Bytes data)
+WmoEmbeddedData ReadWmoEmbeddedData(Bytes data, bool preflightAllowShortfall)
 {
     auto root = ReadWmoRoot(data);
     std::size_t pos = 0;
@@ -949,8 +949,10 @@ WmoEmbeddedData ReadWmoEmbeddedData(Bytes data)
     }
     std::size_t actualCount = definitions.size() / 40;
     bool verifiedCountMismatch = actualCount < root.DoodadDefinitions && ids.size() / 4 == root.DoodadDefinitions;
+    // Read-only preflight may inspect a declared count shortfall, but never reconstruct it.
+    bool preflightMismatch = preflightAllowShortfall && actualCount < root.DoodadDefinitions && root.DoodadDefinitions <= CollisionPlanBudget::MaxDefinitions;
     if (sets.size() != std::uint64_t(root.DoodadSets) * 32 || definitions.size() % 40 != 0 || ids.size() % 4 != 0 ||
-        (actualCount != root.DoodadDefinitions && !verifiedCountMismatch))
+        (actualCount != root.DoodadDefinitions && !verifiedCountMismatch && !preflightMismatch))
         throw std::runtime_error("invalid embedded WMO doodad counts: MODS=" + std::to_string(sets.size()) +
             " declared_sets=" + std::to_string(root.DoodadSets) + " MODD=" + std::to_string(definitions.size()) +
             " declared_defs=" + std::to_string(root.DoodadDefinitions) + " MODI=" + std::to_string(ids.size()));
@@ -1414,6 +1416,44 @@ ObjectTileInventory BuildObjectTileInventory(std::span<ObjectReferences const> s
     }
     Require(m2Ids.size() + wmoIds.size() <= MaxTileModels, "tile model count exceeds bound");
     return result;
+}
+
+std::size_t CollisionPlanBudget::ReadLimit() const
+{
+    Require(Bytes <= MaxBytes, "invalid collision read budget");
+    return std::min(MaxFile, MaxBytes - Bytes);
+}
+
+void CollisionPlanBudget::AccountRead(std::size_t bytes)
+{
+    Require(bytes && bytes <= ReadLimit(), "collision plan source byte bound exceeded");
+    Bytes += bytes;
+}
+
+void CollisionPlanBudget::AccountRoot(std::size_t groups, std::size_t definitions)
+{
+    Require(groups && groups <= 64 && Groups <= MaxGroups && groups <= MaxGroups - Groups &&
+        Definitions <= MaxDefinitions && definitions <= MaxDefinitions - Definitions, "collision plan root bound exceeded");
+    Groups += groups;
+    Definitions += definitions;
+}
+
+void CollisionPlanBudget::AccountSelected(std::size_t instances)
+{
+    Require(Selected <= MaxSelected && instances <= MaxSelected - Selected, "collision plan selected bound exceeded");
+    Selected += instances;
+}
+
+void CollisionPlanBudget::AccountModel()
+{
+    Require(Models < MaxModels, "collision plan model bound exceeded");
+    ++Models;
+}
+
+void CollisionPlanBudget::CheckObjects(ObjectTileInventory const& inventory) const
+{
+    Require(inventory.M2Source <= MaxPlacements && inventory.WmoSource <= MaxPlacements - inventory.M2Source &&
+        inventory.Wmo.size() <= MaxParents, "collision plan placement bound exceeded");
 }
 
 static std::vector<std::uint8_t> SerializeM2Transform(std::uint32_t uniqueId, std::array<float, 3> const& position,

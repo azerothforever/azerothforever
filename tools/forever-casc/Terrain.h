@@ -208,6 +208,26 @@ struct ObjectTileInventory
 
 ObjectTileInventory BuildObjectTileInventory(std::span<ObjectReferences const> sources);
 
+struct CollisionPlanBudget
+{
+    static constexpr std::size_t MaxBytes = 512ULL * 1024 * 1024;
+    static constexpr std::size_t MaxFile = 128ULL * 1024 * 1024;
+    static constexpr std::size_t MaxPlacements = 2048;
+    static constexpr std::size_t MaxParents = 32;
+    static constexpr std::size_t MaxGroups = 128;
+    static constexpr std::size_t MaxDefinitions = 2048;
+    static constexpr std::size_t MaxSelected = 2048;
+    static constexpr std::size_t MaxModels = 512;
+
+    std::size_t ReadLimit() const;
+    void AccountRead(std::size_t bytes);
+    void AccountRoot(std::size_t groups, std::size_t definitions);
+    void AccountSelected(std::size_t instances);
+    void AccountModel();
+    void CheckObjects(ObjectTileInventory const& inventory) const;
+    std::size_t Bytes = 0, Groups = 0, Definitions = 0, Selected = 0, Models = 0;
+};
+
 struct CollisionGeometry
 {
     std::uint32_t Vertices;
@@ -298,7 +318,7 @@ std::vector<std::uint8_t> SerializeRawSingleWmo(WmoRootReference const& root,
 std::vector<std::uint8_t> SerializeSingleWmoPlacement(WmoPlacement const& placement,
     std::uint32_t mapId, std::uint32_t tileX, std::uint32_t tileY, std::string_view modelName);
 
-WmoEmbeddedData ReadWmoEmbeddedData(std::span<std::uint8_t const> data);
+WmoEmbeddedData ReadWmoEmbeddedData(std::span<std::uint8_t const> data, bool preflightAllowShortfall = false);
 std::vector<std::uint16_t> SelectWmoDoodads(WmoEmbeddedData const& data, std::uint16_t set,
     std::span<std::uint16_t const> references);
 

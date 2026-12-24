@@ -94,7 +94,8 @@ std::optional<std::size_t> ReportReadableMetadata(HANDLE file, ULONGLONG size)
     return firstEncrypted;
 }
 
-std::vector<std::uint8_t> ReadTerrainFile(HANDLE storage, std::uint32_t fileDataId)
+std::vector<std::uint8_t> ReadTerrainFile(HANDLE storage, std::uint32_t fileDataId,
+    std::size_t maxBytes = CollisionPlanBudget::MaxFile)
 {
     HANDLE raw = nullptr;
     if (!CascOpenFile(storage, CASC_FILE_DATA_ID(fileDataId), CASC_LOCALE_ZHCN,
@@ -103,7 +104,7 @@ std::vector<std::uint8_t> ReadTerrainFile(HANDLE storage, std::uint32_t fileData
 
     std::unique_ptr<void, decltype(&CascCloseFile)> file(raw, &CascCloseFile);
     ULONGLONG size = 0;
-    if (!CascGetFileSize64(file.get(), &size) || size == 0 || size > 128ULL * 1024 * 1024)
+    if (!CascGetFileSize64(file.get(), &size) || size == 0 || size > CollisionPlanBudget::MaxFile || size > maxBytes)
         throw std::runtime_error("invalid local terrain file size");
 
     std::vector<std::uint8_t> data(static_cast<std::size_t>(size));
@@ -275,16 +276,35 @@ void ExportSingleWmo(HANDLE storage, WdtTile const& tile, std::filesystem::path 
         << " omitted=" << placements.size() - instances << " complete_vmap=false\n";
 }
 
-void InventoryObjectTile(HANDLE storage, WdtTile const& tile)
+std::vector<std::uint8_t> ReadCollisionSource(HANDLE storage, std::uint32_t id, CollisionPlanBudget* budget)
+{
+    auto bytes = ReadTerrainFile(storage, id, budget ? budget->ReadLimit() : CollisionPlanBudget::MaxFile);
+    if (budget)
+        budget->AccountRead(bytes.size());
+
+    return bytes;
+}
+
+ObjectTileInventory ReadTileObjectInventory(HANDLE storage, WdtTile const& tile, CollisionPlanBudget* budget = nullptr)
 {
     if (!tile.Obj0Adt || !tile.Obj1Adt || tile.Obj0Adt == tile.Obj1Adt)
         throw std::runtime_error("missing or duplicate object ADT identity");
 
-    auto first = ReadObjectReferences(ReadTerrainFile(storage, tile.Obj0Adt), MaxTilePlacements);
+    std::size_t cap = budget ? CollisionPlanBudget::MaxPlacements : MaxTilePlacements;
+    auto first = ReadObjectReferences(ReadCollisionSource(storage, tile.Obj0Adt, budget), cap);
     std::size_t firstCount = std::size_t(first.DoodadCount) + first.WmoCount;
-    std::array sources{ std::move(first), ReadObjectReferences(ReadTerrainFile(storage, tile.Obj1Adt),
-        MaxTilePlacements - firstCount) };
+    std::array sources{ std::move(first), ReadObjectReferences(ReadCollisionSource(storage, tile.Obj1Adt, budget),
+        cap - firstCount) };
     auto inventory = BuildObjectTileInventory(sources);
+    if (budget)
+        budget->CheckObjects(inventory);
+
+    return inventory;
+}
+
+void InventoryObjectTile(HANDLE storage, WdtTile const& tile)
+{
+    auto inventory = ReadTileObjectInventory(storage, tile);
     std::set<std::uint32_t> m2Models;
     std::map<std::uint32_t, std::size_t> wmoRoots;
     std::size_t unsupported = 0, scaled = 0;
@@ -335,6 +355,152 @@ void InventoryObjectTile(HANDLE storage, WdtTile const& tile)
         << " unsupported_placement_flags=" << unsupported << " nonunit_scaled=" << scaled << " complete_vmap=false\n";
     if (!complete)
         throw std::runtime_error("incomplete object root inventory");
+}
+
+void PlanTileCollision(HANDLE storage, WdtTile const& tile)
+{
+    CollisionPlanBudget budget;
+    auto inventory = ReadTileObjectInventory(storage, tile, &budget);
+    std::map<std::uint32_t, bool> models;
+    std::map<std::uint32_t, std::pair<std::size_t, std::size_t>> uses;
+    auto collidable = [&](std::uint32_t id)
+    {
+        auto found = models.find(id);
+        if (found != models.end())
+            return found->second;
+
+        if (!id)
+            throw std::runtime_error("zero collision source model ID");
+
+        budget.AccountModel();
+        bool collision = ReadM2Collision(ReadCollisionSource(storage, id, &budget)).Triangles != 0;
+        models.emplace(id, collision);
+        return collision;
+    };
+    std::size_t directCollision = 0;
+    for (auto const& placement : inventory.M2)
+    {
+        directCollision += collidable(placement.FileDataId);
+        ++uses[placement.FileDataId].first;
+    }
+
+    auto directModels = models.size();
+    struct RootPlan
+    {
+        WmoEmbeddedData Data;
+        std::vector<std::uint16_t> References;
+        bool Candidate = true;
+    };
+    std::map<std::uint32_t, RootPlan> roots;
+    std::size_t retainedTotal = 0, skippedTotal = 0, liquidTotal = 0, blockedTotal = 0;
+    std::size_t selectedCollision = 0, blockedParents = 0;
+    for (auto const& parent : inventory.Wmo)
+    {
+        auto [it, inserted] = roots.try_emplace(parent.FileDataId);
+        RootPlan& plan = it->second;
+        if (inserted)
+        {
+            auto raw = ReadCollisionSource(storage, parent.FileDataId, &budget);
+            auto root = ReadWmoRoot(raw);
+            budget.AccountRoot(root.Groups, root.DoodadDefinitions);
+            std::set<std::uint32_t> unique(root.GroupIds.begin(), root.GroupIds.end());
+            if (!root.RootId || unique.size() != root.Groups || root.GroupIds.size() != root.Groups)
+                throw std::runtime_error("incomplete collision plan WMO root");
+
+            try
+            {
+                plan.Data = ReadWmoEmbeddedData(raw, true);
+            }
+            catch (std::runtime_error const& error)
+            {
+                throw std::runtime_error("collision plan root " + std::to_string(parent.FileDataId) + ": " + error.what());
+            }
+            std::set<std::uint16_t> references;
+            std::size_t retained = 0, skipped = 0, liquid = 0, blocked = 0;
+            std::uint64_t bsp = 0, candidates = 0;
+            for (auto id : root.GroupIds)
+            {
+                WmoGroupInventory group;
+                ReadWmoGroup(ReadCollisionSource(storage, id, &budget), &group);
+                bool skip = ShouldSkipWmoGroup(root, group);
+                bool legacyDry = !(root.Flags & 4) && !group.HasLiquid && group.LiquidType == 15;
+                bool wet = group.HasLiquid || (group.LiquidType && !legacyDry);
+                bool unsupported = !skip && (wet || !group.BspNodes || !group.BspTriangles ||
+                    group.HasWideIndices || (group.Flags2 & 0x80));
+                for (auto ref : group.DoodadIndices)
+                {
+                    if (ref >= plan.Data.Definitions.size())
+                        throw std::runtime_error("group doodad reference outside definitions");
+
+                    if (!skip)
+                        references.insert(ref);
+                }
+                if (skip)
+                    ++skipped;
+                else
+                {
+                    ++retained;
+                    liquid += wet;
+                    blocked += unsupported;
+                    bsp += group.BspTriangles;
+                    candidates += group.CollisionTriangles;
+                }
+                std::cout << "collision_plan_group=" << id << " root=" << parent.FileDataId
+                    << " skip=" << skip << " bsp=" << group.BspTriangles << " candidates=" << group.CollisionTriangles
+                    << " nodes=" << group.BspNodes << " wide=" << group.HasWideIndices << " mpy2=" << group.HasWideMaterials
+                    << " flags=" << group.Flags << " flags2=" << group.Flags2 << " has_liquid=" << group.HasLiquid
+                    << " liquid_type=" << group.LiquidType << " legacy_dry=" << legacyDry
+                    << " blocked=" << unsupported << '\n';
+            }
+            plan.References.assign(references.begin(), references.end());
+            plan.Candidate = retained && !blocked && plan.Data.Definitions.size() == root.DoodadDefinitions;
+            retainedTotal += retained;
+            skippedTotal += skipped;
+            liquidTotal += liquid;
+            blockedTotal += blocked;
+            std::cout << "collision_plan_root=" << parent.FileDataId << " groups=" << root.Groups
+                << " retained=" << retained << " skipped=" << skipped << " liquid_groups=" << liquid
+                << " blocked_groups=" << blocked << " bsp=" << bsp << " candidates=" << candidates
+                << " declared_defs=" << root.DoodadDefinitions << " actual_defs=" << plan.Data.Definitions.size()
+                << " sets=" << plan.Data.Sets.size() << " retained_refs=" << plan.References.size()
+                << " dry_candidate=" << plan.Candidate << '\n';
+        }
+
+        auto selected = SelectWmoDoodads(plan.Data, parent.DoodadSet, plan.References);
+        budget.AccountSelected(selected.size());
+        std::set<std::uint32_t> localModels;
+        std::size_t collision = 0;
+        unsigned flags = 0;
+        for (auto index : selected)
+        {
+            auto const& child = plan.Data.Definitions[index];
+            flags |= child.Flags;
+            localModels.insert(child.FileDataId);
+            collision += collidable(child.FileDataId);
+            ++uses[child.FileDataId].second;
+        }
+        bool blocked = !plan.Candidate || (flags & ~3U) || (parent.Flags & ~0xCU) ||
+            ((parent.Flags & 4) && parent.Scale != 1024);
+        blockedParents += blocked;
+        selectedCollision += collision;
+        std::cout << "collision_plan_parent=" << parent.UniqueId << " root=" << parent.FileDataId
+            << " set=" << parent.DoodadSet << " parent_flags=" << parent.Flags << " scale=" << parent.Scale
+            << " selected=" << selected.size() << " models=" << localModels.size() << " collision=" << collision
+            << " empty=" << selected.size() - collision << " child_flags=" << flags << " blocked=" << blocked << '\n';
+    }
+    for (auto const& [id, collision] : models)
+        std::cout << "collision_plan_model=" << id << " collision=" << collision << " direct=" << uses.at(id).first
+            << " embedded=" << uses.at(id).second << '\n';
+
+    std::cout << "collision_plan_complete=1 bytes=" << budget.Bytes << " direct=" << inventory.M2.size()
+        << " direct_models=" << directModels << " direct_collision=" << directCollision
+        << " direct_empty=" << inventory.M2.size() - directCollision << " parents=" << inventory.Wmo.size()
+        << " roots=" << roots.size() << " groups=" << budget.Groups << " retained=" << retainedTotal
+        << " skipped=" << skippedTotal << " liquid_groups=" << liquidTotal << " blocked_groups=" << blockedTotal
+        << " definitions=" << budget.Definitions << " selected=" << budget.Selected
+        << " selected_collision=" << selectedCollision << " selected_empty=" << budget.Selected - selectedCollision
+        << " model_union=" << models.size() << " blocked_parents=" << blockedParents
+        << " dry_candidate=" << (blockedParents == 0) << " complete_vmap=false\n";
 }
 
 void InventoryWmoTile(HANDLE storage, WdtTile const& tile)
@@ -1002,12 +1168,13 @@ int main(int argc, char** argv)
 
     bool collisionProbe = argc == 9 && std::string_view(argv[8]) == "--collision-probe";
     bool objectInventory = argc == 9 && std::string_view(argv[8]) == "--object-inventory";
+    bool collisionPlan = argc == 9 && std::string_view(argv[8]) == "--collision-plan";
     bool wmoInventory = argc == 9 && std::string_view(argv[8]) == "--wmo-inventory";
     bool doodadInventory = argc == 9 && std::string_view(argv[8]) == "--wmo-doodad-inventory";
     bool complexInventory = argc == 9 && std::string_view(argv[8]) == "--wmo-complex-inventory";
-    if (argc == 9 && !collisionProbe && !objectInventory && !wmoInventory && !doodadInventory && !complexInventory)
+    if (argc == 9 && !collisionProbe && !objectInventory && !collisionPlan && !wmoInventory && !doodadInventory && !complexInventory)
     {
-        std::cerr << "Expected --collision-probe, --object-inventory, --wmo-inventory or --wmo-doodad-inventory after coordinates.\n";
+        std::cerr << "Expected a collision, object, WMO or doodad inventory/plan option after coordinates.\n";
         return 2;
     }
 
@@ -1348,6 +1515,8 @@ int main(int argc, char** argv)
                 ExportM2Tile(storage.get(), tile, tileOutput, selectedMap, tileX, tileY);
             if (objectInventory)
                 InventoryObjectTile(storage.get(), tile);
+            if (collisionPlan)
+                PlanTileCollision(storage.get(), tile);
             if (wmoInventory)
                 InventoryWmoTile(storage.get(), tile);
             if (doodadInventory)

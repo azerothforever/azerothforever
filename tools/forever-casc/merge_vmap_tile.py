@@ -2,7 +2,6 @@
 """Merge only the verified 71619 raw collision samples for map 0 tile (32,48)."""
 
 import argparse
-import filecmp
 import json
 from pathlib import Path
 import shutil
@@ -44,10 +43,22 @@ def allocate_ids(reserved, keys):
     return allocated
 
 
+def same_bytes(first, second):
+    if first.stat().st_size != second.stat().st_size:
+        return False
+    with first.open("rb") as left, second.open("rb") as right:
+        while True:
+            a, b = left.read(1024 * 1024), right.read(1024 * 1024)
+            if a != b:
+                return False
+            if not a:
+                return True
+
+
 def register_model(models, name, flags, path):
     if name in models:
         previous_flags, previous_path = models[name]
-        require(previous_flags == flags and filecmp.cmp(previous_path, path, shallow=False),
+        require(previous_flags == flags and same_bytes(previous_path, path),
                 f"different raw model with same FileDataID: {name}")
     else:
         models[name] = flags, path
