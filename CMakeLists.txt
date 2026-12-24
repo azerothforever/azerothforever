@@ -137,6 +137,12 @@ if (FOREVER_CASC_TOOLS)
     add_subdirectory(tools/forever-casc)
 endif()
 
+option(FOREVER_PROTOCOL_TESTS "Build opt-in modern protocol regression tests" OFF)
+if (FOREVER_PROTOCOL_TESTS)
+    enable_testing()
+    add_subdirectory(tools/forever-protocol)
+endif()
+
 #
 # Loading application sources
 #
