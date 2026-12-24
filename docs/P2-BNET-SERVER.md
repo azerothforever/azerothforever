@@ -1,0 +1,28 @@
+# P2-F：现代 bnetserver 独立服务入口与集成验收
+
+## 目标与依赖
+
+在 legacy authserver/worldserver 保持原状的前提下，提供可明确配置、仅本地回环绑定的现代 BNet v2 + HTTPS 登录服务。依赖 P2-B2 Connect/认证 v2 真实 TLS 验证、P2-C2E 数据库 repository、P2-C2C HTTPS router。不要把尚未通过官方 Protobuf 运行时编译的 BNet 逻辑宣称为可运行服务。先完成独立集成测试，再考虑 root CMake 的 opt-in target 和安装。P2-F 仅代表登录服务，不包括真实 Realm join、World auth 或完整 71619 客户端支持。
+
+## 1. 启动、配置与 TLS
+
+- 单一可执行入口 `bnetserver`；默认不开启对外监听或自动启动数据库。可独立执行 `--version` / `--help`（不读密钥、不连接数据库），配置参数显式提供；Windows/Linux 以同一 C++20/CMake 框架构建，复用 Boost.Asio/Beast、OpenSSL、官方现代 Protobuf SDK、MySQL C API。
+- 明确 `--bnet-port`、`--https-port`，本阶段固定 127.0.0.1，拒绝同一端口与非法地址/端口。测试允许 OS 分配端口 0，但生产配置不得使用 0。HTTPS origin 必须是合法 https URI（显式端口与 listener 一致，无用户凭据、路径/查询/片段）；认证通知 login URL 由同一个 origin + `/bnetserver/login/` 构造（以已验证 router route 为准，不新增重定向）。
+- 要求服务证书链、匹配私钥和客户端正常信任；TLS 1.2+；不内置测试证书与 key，不默认 insecure、不关闭 hostname/证书验证、不生成或安装客户端信任根。只有独立集成 fixture 使用临时自签测试证书与明确测试 CA。正式客户端必须走用户授权的合法 server trust，缺少即 fail closed。
+- MySQL 明确 Host/Port/User/Database/CA，TCP VERIFY_IDENTITY；Windows isolated test 可显式 shared-memory，不能 TCP fallback。密码从专门环境变量或访问受限文件读取，不从命令行、日志、仓库、配置示例泄漏。使用权限最小账号，迁移先由单独步骤审核执行；服务不建库、不调整用户权限、不自动清理/迁移旧账号。
+- 启动顺序：解析/验证配置 → TLS 上下文 → MySQL library → repository → 双端口 bind/listen → 开始 accept。任一失败不进入 accept，返回非零，无半启动。先验证账户 schema 是否可用；不能使用假账号或虚构 realm。日志仅服务状态、脱敏错误代码，不能输出密码、票据、SRP 证明、session key、原始请求、异常中敏感连接串。
+
+## 2. 生命周期与认证连接
+
+- 全局持有 `ModernMysqlLibrary`、`shared_ptr<ModernAuthRepository>`、LocalLoginService，使用同一真实 repository 做 account lookup/active/game mapping/persistent ticket backend；HTTP router 和每条 BNet session 回调显式映射 repository 的游戏账号信息，不增补不存在的账号。
+- 复用 `BnetRpcConnection` 与 `LoginHttpsConnection`；每条 BNet socket 独有 `ModernBnetSession`，共享 LocalLoginService；server transport id 与 per-connection session id 由进程启动 epoch 和严格单调/安全随机非零 label 分配，碰撞拒绝，不能成为授权凭据。Handle 每次使用真实 steady_clock（票据 DB 时间以 UTC 为准）、system clock 毫秒（wire 时间）。通知/应答和账号授权以已验证 v2 握手为准。
+- 监听器采用异步 accept，分别设置全局连接上限、pending dispatch 上限，IO worker 管理 TLS（握手/读写和超时），DB/SRP callback 由独立固定数量工作线程运行，禁止同步 DB 调用阻塞 IO 或 legacy world 线程。不要一个连接创建无限线程；当前同步 dispatcher 需增加可选异步 dispatch adapter，只有请求解析完成后 post 给有界队列，保留输入所有权，完成后回原连接 strand，检查 generation/closed 状态；当队列满或超时，关闭连接，不执行重复/陈旧认证。每条连接最多一个 in-flight request。保留现有同步测试路径以防行为回归，不在 handler 内同时读写 socket。
+- 停机通过 signal/console event 关闭 acceptors、停止新 dispatch，连接取消/超时，清空/等待受控 DB worker，随后 join IO/worker，再析构 router/login、repository、MySQL library。数据库断线、证书错误、过载时拒绝认证，不自动以相同 token 重试。测试覆盖服务停止、两端口释放和连接回调不访问已析构对象。
+
+## 3. 验收顺序
+
+1. **P2-F1**：独立 target 编译，命令参数验证、缺证书/错 CA/库不可用/端口碰撞失败且无监听；正常测试 TLS listener 启停，两套 socket 都是 loopback，负载上限与超时可观测。
+2. **P2-F2**：独立 MySQL 8.4.13 shared-memory 迁移和 synthetic account fixture 启动真实 bnetserver 子进程，从真实 TCP TLS BNet Connect → 71619 Logon → HTTPS form/挑战/独立 SRP2 proof → 持久化票据与 game accounts → VerifyAuthToken → LogonComplete，拒绝失败/重复/过期/禁用/锁定账号、伪造票据和证书。重复连接或独立 BNet 连接竞争同票据，只有一个成功；利用拒绝队列和故意慢连接验证未占满 IO。测试完明确终止本子进程和隔离数据库，不触及现有 C:\mysql\data。
+3. **P2-F3**：全部协议回归、native Release、`--version`；记录实际日志、Git commit 与 push；README 只记录已实测构建和本地配置，不承诺真实客户端登录。随后才衔接 P2-D/P3 Realm 与 World（参考 docs/P3-WORLD-PROTOCOL.md），真客户端验收单列。
+
+当前状态：设计完成；依赖官方 Protobuf SDK 编译及真实 BNet v2 测试，尚未实现服务入口。
