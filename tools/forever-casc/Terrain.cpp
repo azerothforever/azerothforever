@@ -537,7 +537,7 @@ AdtTerrain ReadAdtTerrain(Bytes data, std::optional<TerrainSamplePoint> point,
             "incomplete terrain grid");
     }
     if (layers)
-        Require(result.LegacyLiquidCells == 0 && result.LiquidLayers != 0 &&
+        Require(result.LegacyLiquidCells == 0 && (modern || result.LiquidLayers != 0) &&
             result.LiquidLayers == layers->size(), "liquid layer export would lose source information");
 
     return result;
@@ -718,12 +718,23 @@ std::vector<LiquidSquareSample> QueryLiquidLayers(std::span<LiquidLayer const> l
     return result;
 }
 
+static bool IsVerifiedDryModernTerrain(std::uint32_t build, std::uint32_t map, std::uint16_t tileX,
+    std::uint16_t tileY, std::uint32_t wdt, std::uint32_t root)
+{
+    return build == 71619 && map == 0 && tileX == 28 && tileY == 28 && wdt == 775971 && root == 777127;
+}
+
 std::vector<std::uint8_t> SerializeModernTerrain(ModernTerrainGrid const& grid,
     std::uint32_t build, std::uint32_t map, std::uint16_t tileX, std::uint16_t tileY,
     std::uint32_t wdt, std::uint32_t root)
 {
     Require(grid.FlightBounds.empty() || grid.FlightBounds.size() == 36, "invalid modern terrain flight bounds");
-    auto liquid = SerializeLiquidLayers(grid.Layers, build, map, tileX, tileY, wdt, root);
+    // Empty MLQ2 is not a valid sidecar; only this proven genuinely dry source may omit the section.
+    bool const dry = IsVerifiedDryModernTerrain(build, map, tileX, tileY, wdt, root);
+    Require(dry == grid.Layers.empty(), "modern terrain dry identity or liquid payload differs");
+    std::vector<std::uint8_t> liquid;
+    if (!dry)
+        liquid = SerializeLiquidLayers(grid.Layers, build, map, tileX, tileY, wdt, root);
     constexpr std::size_t HeaderBytes = 40, CellBytes = 596, MaxBytes = 8 * 1024 * 1024;
     std::size_t size = HeaderBytes + CellBytes * grid.Cells.size() + grid.FlightBounds.size() + liquid.size();
     Require(size <= MaxBytes, "modern terrain container exceeds bound");
@@ -771,8 +782,11 @@ ModernTerrainGrid ReadModernTerrain(Bytes data, std::uint32_t build, std::uint32
     Require((flightBytes == 0 || flightBytes == 36) && flightBytes <= data.size() - pos &&
         liquidBytes == data.size() - pos - flightBytes, "invalid modern terrain payload lengths");
 
+    bool const dry = IsVerifiedDryModernTerrain(build, map, tileX, tileY, wdt, root);
+    Require(dry == (liquidBytes == 0), "modern terrain dry identity or liquid payload differs");
     ModernTerrainGrid grid;
-    grid.Layers = ReadLiquidLayers(data.subspan(pos + flightBytes, liquidBytes), build, map, tileX, tileY, wdt, root);
+    if (!dry)
+        grid.Layers = ReadLiquidLayers(data.subspan(pos + flightBytes, liquidBytes), build, map, tileX, tileY, wdt, root);
     grid.FlightBounds.assign(data.begin() + pos, data.begin() + pos + flightBytes);
     pos = HeaderBytes;
     for (ModernTerrainCell& cell : grid.Cells)

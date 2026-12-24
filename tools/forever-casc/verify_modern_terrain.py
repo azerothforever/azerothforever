@@ -16,7 +16,9 @@ from verify_start_liquid import EXE, MULTILAYER, read_sidecar, world_to_cell
 
 HEADER = struct.Struct("<4sIIIHHIIIII")
 CELL = struct.Struct("<IIQ145f")
+DRY_IDENTITY = (0, 28, 28, 775971, 777127)
 CANDIDATES = {
+    (0, 28, 28): (1676.7099609375, 1678.31005859375),
     (1, 30, 12): (10311.2998046875, 832.4630126953125),
     (1, 39, 33): (-618.5180053710938, -4251.669921875),
 }
@@ -40,7 +42,10 @@ def parse(data, identity):
         cells.append((area, mode, bits, heights))
     flight = data[pos:pos + flight_size]
     liquid = data[pos + flight_size:]
-    verify_layers(liquid, identity)
+    if (tuple(identity) == DRY_IDENTITY) != (liquid_size == 0):
+        raise ValueError("modern terrain dry identity or liquid payload differs")
+    if liquid:
+        verify_layers(liquid, identity)
     return cells, flight, liquid
 
 
@@ -91,14 +96,63 @@ def compare(client, tile, path, identity, cells, covered, x, y):
                 layers=len(layers),types=[layer["type"] for layer in layers])
 
 
+def verify_dry(client,roots):
+    identity=DRY_IDENTITY
+    key=identity[:3]
+    tile=roots[key]
+    if (tile["wdt_id"],tile["root_adt"])!=identity[3:]:
+        raise ValueError("dry terrain source identity differs")
+    path=BASE/"modern-0-28-28.mterrain"
+    if path.resolve()!=path or path.parent!=BASE.resolve() or not path.is_file() or path.stat().st_size>8*1024**2:
+        raise ValueError("unsafe dry modern terrain path")
+    data=path.read_bytes()
+    if len(data)!=152616 or hashlib.sha256(data).hexdigest()!="08ab5d581aac6314a202502e7edf6de1cedb8d8d5057278b1225ac1d0a31b562":
+        raise ValueError("dry source file identity differs")
+    cells,flight,liquid=parse(data,identity)
+    if flight or liquid or (BASE/"layered-0-28-28.mliq2").exists():
+        raise ValueError("unexpected dry liquid artifact")
+    hole_cells=[(i,bits) for i,(_,mode,bits,_) in enumerate(cells) if mode and bits]
+    if hole_cells!=[(40,211934100062208),(41,217020518514229248),(238,50528256)] or any(
+            bits for _,mode,bits,_ in cells if not mode):
+        raise ValueError("dry high-resolution hole cells differ")
+    start=compare(client,tile,path,identity,cells,{},*CANDIDATES[key])
+    if start["source"]["area"]!=154 or start["layers"] or start["source"]["hole"] or abs(start["source"]["height"]-138.553)>.002:
+        raise ValueError("dry source surface differs")
+    holes=[]
+    for i,bits in hole_cells:
+        bit=(bits & -bits).bit_length()-1
+        x=float32((32-key[2]-(i//16*8+bit//8+.75)/128)*533.33333)
+        y=float32((32-key[1]-(i%16*8+bit%8+.25)/128)*533.33333)
+        r=compare(client,tile,path,identity,cells,{},x,y)
+        if not r["terrain"]["hole"] or r["layers"]:
+            raise ValueError("dry source high resolution hole differs")
+        holes.append(dict(cell=i,mask=bits,query=r))
+    prefix=[str(EXE),"--modern",str(path),"71619",*map(str,identity)]
+    for bad in ([*prefix,"256","0","0"],[*prefix,"0","nan","0"],[*prefix[:-1],"777128","0","0","0"],
+                [str(EXE),str(path),"71619",*map(str,identity),"0","0","0"]):
+        refused=subprocess.run(bad,cwd=ROOT,capture_output=True,timeout=15)
+        if refused.returncode==0:
+            raise ValueError("invalid dry native modern query accepted")
+    if path.read_bytes()!=data:
+        raise ValueError("dry verification artifact changed")
+    return dict(tile=key,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),cells=len(cells),
+                heights=sum(len(c[3]) for c in cells),flight_bytes=len(flight),liquid_bytes=0,high_hole_cells=len(hole_cells),
+                hole_squares=sum(bits.bit_count() for _,bits in hole_cells),start=start,holes=holes,
+                not_entry_authorization=True)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client",type=Path,default=Path("C:/wow/World of Warcraft"))
+    parser.add_argument("--sixth-tile",action="store_true")
     args=parser.parse_args()
     manifest=BASE/"map-inventory-71619-v1.tsv"
     if manifest.resolve()!=manifest or manifest.stat().st_size>2*1024**2:
         raise ValueError("unsafe terrain manifest")
     roots=root_index(manifest.read_bytes())
+    if args.sixth_tile:
+        print(json.dumps(verify_dry(args.client,roots),sort_keys=True))
+        return
     results=[]
     for key in sorted(MULTILAYER):
         tile=roots[key]

@@ -319,6 +319,31 @@ int main()
         Reject([&]() { auto bad = std::make_unique<ModernTerrainGrid>(*readBack);
             bad->Layers[0].Coverage = 2; BuildModernTerrainMesh(*bad, 30, 12); });
 
+        auto drySource = std::make_unique<ModernTerrainGrid>();
+        auto dryAdt = ReadAdtTerrain(adt, TerrainSamplePoint{0, 0}, {}, nullptr, nullptr, drySource.get());
+        if (dryAdt.LiquidLayers || !drySource->Layers.empty() || !dryAdt.Sample ||
+            SampleModernTerrain(*drySource, TerrainSamplePoint{0, 0}).Height != dryAdt.Sample->Height)
+            throw std::runtime_error("genuinely dry ADT modern collection differs");
+        Reject([&]() { std::vector<LiquidLayer> empty; ReadAdtTerrain(adt, std::nullopt, {}, nullptr, &empty); });
+        auto dryModern = std::make_unique<ModernTerrainGrid>(*readBack);
+        dryModern->Layers.clear();
+        auto dryBytes = SerializeModernTerrain(*dryModern, 71619, 0, 28, 28, 775971, 777127);
+        auto dryBack = std::make_unique<ModernTerrainGrid>(ReadModernTerrain(dryBytes, 71619, 0, 28, 28, 775971, 777127));
+        if (dryBytes.size() != 40 + 596 * 256 + 36 || !dryBack->Layers.empty() ||
+            SerializeModernTerrain(*dryBack, 71619, 0, 28, 28, 775971, 777127) != dryBytes ||
+            BuildModernTerrainMesh(*dryBack, 28, 28).Liquids.size() ||
+            SampleModernTerrain(*dryBack, TerrainSamplePoint{1.25f, 2.25f}).Hole !=
+            SampleModernTerrain(*readBack, TerrainSamplePoint{1.25f, 2.25f}).Hole)
+            throw std::runtime_error("verified dry modern terrain roundtrip, mesh or hole differs");
+        Reject([&]() { SerializeModernTerrain(*dryModern, 71619, 1, 30, 12, 782779, 784305); });
+        Reject([&]() { SerializeModernTerrain(*readBack, 71619, 0, 28, 28, 775971, 777127); });
+        Reject([&]() { SerializeLiquidLayers(dryBack->Layers, 71619, 0, 28, 28, 775971, 777127); });
+        Reject([&]() { auto bad = modernBytes; bad.resize(40 + 596 * 256 + 36); Put(bad, 36, 0);
+            readModern(bad); });
+        Reject([&]() { auto bad = dryBytes; Put(bad, 36, 1); bad.push_back(0);
+            ReadModernTerrain(bad, 71619, 0, 28, 28, 775971, 777127); });
+        Reject([&]() { ReadModernTerrain(dryBytes, 71619, 0, 28, 29, 775971, 777127); });
+
         Reject([&]() { SampleModernTerrain(*readBack, TerrainSamplePoint{128, 0}); });
         Reject([&]() { SampleModernTerrain(*readBack, TerrainSamplePoint{0, std::numeric_limits<float>::quiet_NaN()}); });
         Reject([&]() { ReadModernTerrain(modernBytes, 71619, 1, 30, 13, 782779, 784305); });

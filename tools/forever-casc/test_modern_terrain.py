@@ -2,7 +2,7 @@ import struct
 import unittest
 
 import test_liquid_layers
-from verify_modern_terrain import CELL, HEADER, parse, sample
+from verify_modern_terrain import CELL, HEADER, DRY_IDENTITY, parse, sample
 
 
 class ModernTerrainTest(unittest.TestCase):
@@ -28,6 +28,26 @@ class ModernTerrainTest(unittest.TestCase):
             sample(cells, 256, 0., 0.)
         with self.assertRaises(ValueError):
             sample(cells, 0, float("nan"), 0.)
+
+    def test_exact_dry_format(self):
+        cell=CELL.pack(154,1,1<<10,*([138.5]*145))
+        header=HEADER.pack(b"MTR2",1,71619,*DRY_IDENTITY,256,0,0)
+        dry=header+cell*256
+        cells,flight,liquid=parse(dry,DRY_IDENTITY)
+        self.assertEqual((len(cells),flight,liquid),(256,b"",b""))
+        self.assertTrue(sample(cells,0,2.25,1.25)["hole"])
+        self.assertFalse(sample(cells,0,3.25,1.25)["hole"])
+        wrong=HEADER.pack(b"MTR2",1,71619,*self.identity,256,0,0)+cell*256
+        with self.assertRaises(ValueError):
+            parse(wrong,self.identity)
+        wet=HEADER.pack(b"MTR2",1,71619,*DRY_IDENTITY,256,0,1)+cell*256+b"x"
+        with self.assertRaises(ValueError):
+            parse(wet,DRY_IDENTITY)
+        for bad in (dry[:-1],dry+b"x"):
+            with self.assertRaises(ValueError):
+                parse(bad,DRY_IDENTITY)
+        with self.assertRaises(ValueError):
+            parse(dry,(0,28,29,775971,777127))
 
     def test_corruption(self):
         data = self.fixture()

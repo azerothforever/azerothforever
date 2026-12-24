@@ -382,3 +382,5 @@ Validate the authenticated account and response layout.
 - [x] P1-D8b：第六 raw 479实例（370 direct、5 WMO、104 embedded）64模型/34659三角面/66文件693165B，实际source2705782B；所有父变换/27组逻辑ID/BSP/AABB及引用精确匹配，106695 actual118、selected0。原始组三角面1694/2879 Z121.670416348（与保存Z差0.000418m）、2431 Z128.306157695，支持真实地下层结构。仍待实际 native tree floor/ceiling/LoS/LocationInfo；CASC2/2、Python69/69、普通/native、style、第四第五raw以及3负例通过。
 
 - [x] P1-D8c：第六 native VMAP 实际479实例/64模型/66文件1528587 bytes，整树、父与逻辑组1490原生 down/floor/LocationInfo 均121.670418、上射线128.306152、净空6.63573456m、LoS clear，真实地下地面与保存点差0.00042m。现代地表高16.883m不改变保存点。8/8候选实验性静态几何、7/8局部寻路；CASC2/2、Python71/71、协议1/1、native Release/style、过去图块/完整 pilot 及错误候选负例通过。未授权入场，待干 MTR2 与地下 MMAP。
+
+- [x] P1-D8d：第六干 MTR2 实际152616B SHA08ab5d581aac6314a202502e7edf6de1cedb8d8d5057278b1225ac1d0a31b562，256cell/37120heights、3真实 highres cell 24孔格，0液层/0液区段；独立 mesh65440地面三角面/37120vertices/FNV11822410543714083285，真实三孔与源一致。干源非空限制已修复但 standalone MLQ2 和湿图块严格不变；CASC2/2、Python72/72、协议1/1、普通/native Release/style、湿 MTR2/mesh 及地下 native回归。待第六实际 MMAP，未授权入场。

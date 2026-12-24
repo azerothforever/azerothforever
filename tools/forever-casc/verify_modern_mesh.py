@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Independently compare exact modern terrain and liquid mesh geometry, not navigation."""
+import argparse
 import hashlib
 import json
 import math
@@ -7,7 +8,7 @@ import struct
 import subprocess
 
 from verify_liquid_layers import HEADER, LAYER
-from verify_modern_terrain import parse
+from verify_modern_terrain import parse, DRY_IDENTITY
 from verify_start_candidates import float32
 from verify_start_liquid import BASE, EXE, read_sidecar
 
@@ -89,8 +90,12 @@ def geometry(data,identity):
 
 
 def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sixth-tile",action="store_true")
+    args=parser.parse_args()
+    tiles={DRY_IDENTITY:(152616,"08ab5d581aac6314a202502e7edf6de1cedb8d8d5057278b1225ac1d0a31b562")} if args.sixth_tile else TILES
     result=[]
-    for identity,(length,digest) in TILES.items():
+    for identity,(length,digest) in tiles.items():
         key=identity[:3]
         path=BASE/("modern-%d-%d-%d.mterrain"%key)
         if path.resolve()!=path or path.parent!=BASE.resolve() or path.stat().st_size!=length:
@@ -100,7 +105,10 @@ def main():
             raise ValueError("modern mesh source hash differs")
         _,_,payload=parse(data,identity)
         sidecar=BASE/("layered-%d-%d-%d.mliq2"%key)
-        if read_sidecar(sidecar,key)!=payload:
+        if identity==DRY_IDENTITY:
+            if payload or sidecar.exists():
+                raise ValueError("dry modern mesh unexpectedly contains liquid")
+        elif read_sidecar(sidecar,key)!=payload:
             raise ValueError("modern mesh source liquid payload differs")
         expected=geometry(data,identity)
         cmd=[str(EXE),"--mesh",str(path),"71619",*map(str,identity)]
@@ -110,12 +118,17 @@ def main():
         actual=json.loads(run.stdout)
         if actual!=expected:
             raise ValueError("native and independent modern mesh differ")
-        for denied in ([*cmd[:-1],str(identity[-1]+1)], [*cmd[:2],str(sidecar),*cmd[3:]]):
+        wrong_source=BASE/"modern-1-30-12.mterrain" if identity==DRY_IDENTITY else sidecar
+        for denied in ([*cmd[:-1],str(identity[-1]+1)], [*cmd[:2],str(wrong_source),*cmd[3:]]):
             bad=subprocess.run(denied,capture_output=True,timeout=15)
             if bad.returncode==0:
                 raise ValueError("wrong mesh source accepted")
-        if path.read_bytes()!=data or read_sidecar(sidecar,key)!=payload:
+        if path.read_bytes()!=data or (sidecar.exists() if identity==DRY_IDENTITY else read_sidecar(sidecar,key)!=payload):
             raise ValueError("mesh source artifact changed")
+        if identity==DRY_IDENTITY and (actual["hole_squares"],actual["ground"]["vertices"],
+                actual["ground"]["triangles"],actual["ground"]["fingerprint"],actual["liquids"])!=(
+                    24,37120,65440,11822410543714083285,[]):
+            raise ValueError("dry exact terrain geometry differs")
         result.append(dict(tile=key,ground=actual["ground"],holes=actual["hole_squares"],
                            layers=len(actual["liquids"]),
                            liquid_vertices=sum(l["mesh"]["vertices"] for l in actual["liquids"]),

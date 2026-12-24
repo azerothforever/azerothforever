@@ -1916,6 +1916,9 @@ int main(int argc, char** argv)
             std::vector<std::uint8_t> wdt = ReadTerrainFile(storage.get(),
                 static_cast<std::uint32_t>(entry.WdtFileDataId));
             WdtTile tile = ReadWdtTile(wdt, tileX, tileY);
+            bool const dryModern = selectedMap == 0 && tileX == 28 && tileY == 28 &&
+                entry.WdtFileDataId == 775971 && tile.RootAdt == 777127 &&
+                tile.Obj0Adt == 777128 && tile.Obj1Adt == 777129;
             if (!modernOutput.empty())
             {
                 bool const first = selectedMap == 1 && tileX == 30 && tileY == 12 &&
@@ -1923,8 +1926,10 @@ int main(int argc, char** argv)
                 bool const second = selectedMap == 1 && tileX == 39 && tileY == 33 &&
                     entry.WdtFileDataId == 782779 && tile.RootAdt == 786440;
                 auto base = std::filesystem::canonical("build-forever-casc/verification");
-                auto name = first ? "modern-1-30-12.mterrain" : "modern-1-39-33.mterrain";
-                if ((!first && !second) || std::filesystem::absolute(modernOutput).lexically_normal() != base / name ||
+                auto name = dryModern ? "modern-0-28-28.mterrain" :
+                    first ? "modern-1-30-12.mterrain" : "modern-1-39-33.mterrain";
+                if ((!first && !second && !dryModern) ||
+                    std::filesystem::absolute(modernOutput).lexically_normal() != base / name ||
                     std::filesystem::exists(std::filesystem::symlink_status(modernOutput)))
                     throw std::runtime_error("modern terrain output requires an exact new verification file");
             }
@@ -1960,6 +1965,33 @@ int main(int argc, char** argv)
                 << " multiLiquidCells=" << terrain.MultiLiquidCells << " multiWetLayerCells=" << terrain.MultiWetLayerCells
                 << " overlappingLiquidSquares=" << terrain.OverlappingLiquidSquares
                 << " multipleWetTypesCells=" << terrain.MultipleWetTypesCells << '\n';
+            if (!modernOutput.empty() && dryModern && (adt.size() != 454788 || terrain.Cells != 256 ||
+                terrain.HeightSamples != 37120 || terrain.HighResHoleCells != 3 || terrain.LowResHoleCells ||
+                terrain.HighResUnrepresentableCells || terrain.LegacyLiquidCells || terrain.LiquidCells ||
+                terrain.LiquidLayers || !terrain.LiquidPairs.empty()))
+                throw std::runtime_error("sixth dry modern terrain source evidence differs");
+
+            auto writeModern = [&](ModernTerrainGrid const& modern, std::optional<TerrainSample> const& source)
+            {
+                auto tx = static_cast<std::uint16_t>(tileX), ty = static_cast<std::uint16_t>(tileY);
+                auto id = static_cast<std::uint32_t>(entry.WdtFileDataId);
+                auto bytes = SerializeModernTerrain(modern, TargetBuild, selectedMap, tx, ty, id, tile.RootAdt);
+                auto back = std::make_unique<ModernTerrainGrid>(
+                    ReadModernTerrain(bytes, TargetBuild, selectedMap, tx, ty, id, tile.RootAdt));
+                if (SerializeModernTerrain(*back, TargetBuild, selectedMap, tx, ty, id, tile.RootAdt) != bytes)
+                    throw std::runtime_error("modern terrain roundtrip differs");
+                if (point && source)
+                {
+                    TerrainSample sample = SampleModernTerrain(*back, *point);
+                    if (sample.Height != source->Height || sample.AreaId != source->AreaId || sample.Hole != source->Hole)
+                        throw std::runtime_error("modern terrain source sample differs");
+                }
+                if (std::filesystem::space(modernOutput.parent_path()).available < (1ULL << 30) + bytes.size())
+                    throw std::runtime_error("modern terrain output would violate disk reserve");
+                WriteVerificationArtifact(modernOutput, bytes, ".mterrain");
+                std::cout << "modern_terrain_artifact=" << modernOutput.string() << " bytes=" << bytes.size()
+                    << " cells=256 heights=37120 layers=" << back->Layers.size() << " experimental=true\n";
+            };
             if (!terrain.LiquidPairs.empty())
             {
                 std::vector<std::uint8_t> typesData = ReadTerrainFile(storage.get(), 1371380);
@@ -2000,27 +2032,7 @@ int main(int argc, char** argv)
                         << " format_version=1 experimental=true\n";
                 }
                 if (modern)
-                {
-                    auto tx = static_cast<std::uint16_t>(tileX), ty = static_cast<std::uint16_t>(tileY);
-                    auto id = static_cast<std::uint32_t>(entry.WdtFileDataId);
-                    auto bytes = SerializeModernTerrain(*modern, TargetBuild, selectedMap, tx, ty, id, tile.RootAdt);
-                    auto back = std::make_unique<ModernTerrainGrid>(
-                        ReadModernTerrain(bytes, TargetBuild, selectedMap, tx, ty, id, tile.RootAdt));
-                    if (SerializeModernTerrain(*back, TargetBuild, selectedMap, tx, ty, id, tile.RootAdt) != bytes)
-                        throw std::runtime_error("modern terrain roundtrip differs");
-                    if (point && liquid.Sample)
-                    {
-                        TerrainSample sample = SampleModernTerrain(*back, *point);
-                        if (sample.Height != liquid.Sample->Height || sample.AreaId != liquid.Sample->AreaId ||
-                            sample.Hole != liquid.Sample->Hole)
-                            throw std::runtime_error("modern terrain source sample differs");
-                    }
-                    if (std::filesystem::space(modernOutput.parent_path()).available < (1ULL << 30) + bytes.size())
-                        throw std::runtime_error("modern terrain output would violate disk reserve");
-                    WriteVerificationArtifact(modernOutput, bytes, ".mterrain");
-                    std::cout << "modern_terrain_artifact=" << modernOutput.string() << " bytes=" << bytes.size()
-                        << " cells=256 heights=37120 layers=" << back->Layers.size() << " experimental=true\n";
-                }
+                    writeModern(*modern, liquid.Sample);
                 if (grid)
                 {
                     auto bytes = SerializeLegacyMap(*grid, TargetBuild);
@@ -2028,6 +2040,14 @@ int main(int argc, char** argv)
                     std::cout << "map_artifact=" << output.string() << " bytes=" << bytes.size()
                         << " format_version=9 experimental=true\n";
                 }
+            }
+            else if (!modernOutput.empty() && dryModern)
+            {
+                auto modern = std::make_unique<ModernTerrainGrid>();
+                auto dry = ReadAdtTerrain(adt, point, {}, nullptr, nullptr, modern.get());
+                if (!modern->Layers.empty() || dry.LiquidLayers || dry.LegacyLiquidCells)
+                    throw std::runtime_error("sixth dry modern terrain contains unexpected liquid");
+                writeModern(*modern, dry.Sample);
             }
             else if (!liquidOutput.empty() || !modernOutput.empty())
                 throw std::runtime_error("no verified MH2O layers for liquid or modern terrain artifact");
