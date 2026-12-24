@@ -122,7 +122,14 @@ void BnetRpcConnection::Close()
         return;
     _closed = true;
     error_code ignored;
-    _deadline.cancel(ignored);
     _stream.lowest_layer().close(ignored);
+    try
+    {
+        _deadline.cancel();
+    }
+    catch (boost::system::system_error const&)
+    {
+        // The underlying socket is already closed; no timer failure may reopen it.
+    }
 }
 }

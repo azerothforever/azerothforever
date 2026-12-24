@@ -36,3 +36,5 @@ bnet_tls_loopback ......... Passed 6.07 sec
 - 官方 vcpkg baseline `9eec002d` 对应 protobuf 6.33.4，实际尝试在独立 build 目录安装；GitHub:443 连接失败，registry 未完成下载，下一步重试并继续可独立的 Connect/schema 与 build profile 开发。不回退到参考仓库旧 protobuf 或降低 TLS 校验。
 
 尚未使用目标真实客户端、Modern account/Realm 或生产登录服务，P2-B2B/后续阶段待实现。
+
+实际 worldserver 集成编译发现根工程启用 `BOOST_ASIO_NO_DEPRECATED`，旧 timer `cancel(error_code)` 不可用。改用非弃用 `cancel()` 并保留关闭异常安全；独立 TLS 测试增加同宏后重新编译，2/2 通过，继续 worldserver。
