@@ -50,8 +50,9 @@ class ModernServer
 {
 public:
     ModernServer(ssl::context& tls, std::shared_ptr<ModernAuthRepository> repository,
-        LocalLoginService& login, LocalLoginHttp& router, ModernServerOptions const& options)
-        : _tls(tls), _repository(std::move(repository)), _login(login), _router(router), _origin(options.Origin),
+        LocalLoginService& login, LocalLoginHttp& router, ModernServerOptions const& options,
+        std::shared_ptr<ModernRealmCatalog const> catalog)
+        : _tls(tls), _repository(std::move(repository)), _login(login), _router(router), _origin(options.Origin), _catalog(std::move(catalog)),
           _bnet(_io, tcp::endpoint(asio::ip::address_v4::loopback(), static_cast<unsigned short>(options.BnetPort)), false),
           _https(_io, tcp::endpoint(asio::ip::address_v4::loopback(), static_cast<unsigned short>(options.HttpsPort)), false),
           _signals(_io, SIGINT, SIGTERM)
@@ -125,7 +126,7 @@ private:
                         for (auto const& account : repo->GameAccounts(id))
                             result.push_back({ account.Id, account.Region });
                         return result;
-                    });
+                    }, _catalog);
                 auto connection = std::make_shared<BnetRpcConnection>(std::move(socket), _tls,
                     [session](RpcFrame const& frame)
                     {
@@ -181,6 +182,7 @@ private:
     LocalLoginService& _login;
     LocalLoginHttp& _router;
     std::string _origin;
+    std::shared_ptr<ModernRealmCatalog const> _catalog;
     tcp::acceptor _bnet;
     tcp::acceptor _https;
     asio::signal_set _signals;
@@ -240,6 +242,7 @@ int main(int argc, char** argv)
         OPENSSL_cleanse(options.Database.Password.data(), options.Database.Password.size());
         options.Database.Password.clear();
         repository->ValidateSchema();
+        auto catalog = std::make_shared<ModernRealmCatalog const>(repository->LoadRealmCatalog());
 
         LocalLoginService login(
             [repository](std::string_view name) { return repository->AccountByLogin(name); },
@@ -252,7 +255,7 @@ int main(int argc, char** argv)
                 result.push_back({ account.DisplayName, account.Expansion });
             return result;
         });
-        ModernServer server(tls, repository, login, router, options);
+        ModernServer server(tls, repository, login, router, options, std::move(catalog));
         return server.Run();
     }
     catch (...)

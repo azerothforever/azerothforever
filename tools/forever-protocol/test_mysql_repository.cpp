@@ -40,6 +40,8 @@ int main()
         ModernMysqlLibrary library;
         auto first = std::make_shared<ModernAuthRepository>(options);
         auto second = std::make_shared<ModernAuthRepository>(options);
+        first->ValidateSchema();
+        Check(first->LoadRealmCatalog().empty(), "default database realm catalog is not empty");
         constexpr std::string_view Password = "SyntheticFixtureOnly-DoNotUse";
         auto account = first->AccountByLogin("SYNTHETIC@LOCAL");
         Check(account && account->Enabled && account->Id && first->AccountActive(account->Id) &&

@@ -56,7 +56,8 @@ public:
     {
         if (mysql_stmt_param_count(_stmt.get()) != N)
             throw std::runtime_error("Modern auth statement parameter mismatch");
-        Check(mysql_stmt_bind_param(_stmt.get(), params.data()));
+        if constexpr (N != 0)
+            Check(mysql_stmt_bind_param(_stmt.get(), params.data()));
         Check(mysql_stmt_execute(_stmt.get()));
     }
     template <std::size_t N>
@@ -259,12 +260,46 @@ void ModernAuthRepository::ValidateSchema()
             "JOIN forever_bnet_account b ON b.id=g.bnet_account_id JOIN account a ON a.id=g.game_account_id "
             "LEFT JOIN account_banned ban ON ban.id=a.id LIMIT 0",
         "SELECT digest,bnet_account_id,issued_at,expires_at,consumed_at,revoked_at FROM forever_bnet_login_ticket LIMIT 0",
+        "SELECT game_region,realm_address,client_build,name,cfg_timezone,cfg_category,cfg_rules,cfg_language,"
+            "content_set,super_district FROM forever_bnet_realm LIMIT 0",
         "INSERT INTO forever_bnet_login_ticket(digest,bnet_account_id,issued_at,expires_at) VALUES(?,?,?,?)",
         "UPDATE forever_bnet_login_ticket SET consumed_at=?,revoked_at=? WHERE digest=?",
         "DELETE FROM forever_bnet_login_ticket WHERE expires_at<=UTC_TIMESTAMP(6) LIMIT 1000" })
     {
         Statement probe(_impl->Db.get(), query); // Prepare only; no modifications or account access.
     }
+}
+
+std::vector<ModernRealmInfo> ModernAuthRepository::LoadRealmCatalog()
+{
+    ThreadScope thread;
+    std::lock_guard lock(_impl->Mutex);
+    Statement stmt(_impl->Db.get(),
+        "SELECT game_region,realm_address,client_build,name,cfg_timezone,cfg_category,cfg_rules,cfg_language,"
+        "content_set,super_district FROM forever_bnet_realm ORDER BY realm_address LIMIT 129");
+    std::array<MYSQL_BIND, 0> params{};
+    stmt.Execute(params);
+    ModernRealmInfo row{};
+    std::array<char, 129> name{};
+    unsigned long nameLength = 0;
+    std::array columns{ Number(row.GameRegion), Number(row.Address), Number(row.Build), OutputText(name, nameLength),
+        Number(row.ConfigTimezone), Number(row.ConfigCategory), Number(row.ConfigRules), Number(row.ConfigLanguage),
+        Number(row.ContentSet), Number(row.SuperDistrict) };
+    auto rows = stmt.Result(columns);
+    if (rows > 128)
+        throw std::runtime_error("Modern realm metadata exceeds bound");
+    std::vector<ModernRealmInfo> result;
+    result.reserve(static_cast<std::size_t>(rows));
+    while (stmt.Next())
+    {
+        if (!nameLength || nameLength > 128)
+            throw std::runtime_error("Invalid realm metadata name");
+        row.Name.assign(name.data(), nameLength);
+        result.push_back(row);
+    }
+    if (result.size() != rows)
+        throw std::runtime_error("Incomplete realm metadata result");
+    return result;
 }
 
 std::optional<LocalAccount> ModernAuthRepository::AccountByLogin(std::string_view login)

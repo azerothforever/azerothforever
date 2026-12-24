@@ -99,7 +99,7 @@ def verify_server(db, server, client, cert, key, account, game):
     # Dedicated, least privilege synthetic account on the temporary MySQL instance.
     db.run(f"CREATE USER 'af_bnet_fixture'@'localhost' IDENTIFIED BY '{password}';")
     for table in ("account", "account_banned", "forever_bnet_account", "forever_bnet_game_account",
-                  "forever_bnet_login_ticket"):
+                  "forever_bnet_login_ticket", "forever_bnet_realm"):
         db.run(f"GRANT SELECT ON `{database}`.`{table}` TO 'af_bnet_fixture'@'localhost';")
     db.run(f"GRANT INSERT, UPDATE, DELETE ON `{database}`.forever_bnet_login_ticket TO 'af_bnet_fixture'@'localhost';")
     env = db.env.copy()
@@ -119,14 +119,17 @@ def verify_server(db, server, client, cert, key, account, game):
         except OSError:
             return False
 
-    with reserve() as bnet_socket, reserve() as https_socket:
-        bnet = bnet_socket.getsockname()[1]
-        https = https_socket.getsockname()[1]
-    assert bnet != https
+    def make_args():
+        with reserve() as bnet_socket, reserve() as https_socket:
+            bnet = bnet_socket.getsockname()[1]
+            https = https_socket.getsockname()[1]
+        assert bnet != https
+        args = [str(server), "--bnet-port", str(bnet), "--https-port", str(https),
+                "--https-origin", f"https://localhost:{https}", "--cert", str(cert), "--key", str(key),
+                "--db-user", "af_bnet_fixture", "--db-name", database, "--db-shared-memory", db.shared_name]
+        return args, bnet, https
 
-    args = [str(server), "--bnet-port", str(bnet), "--https-port", str(https),
-            "--https-origin", f"https://localhost:{https}", "--cert", str(cert), "--key", str(key),
-            "--db-user", "af_bnet_fixture", "--db-name", database, "--db-shared-memory", db.shared_name]
+    args, bnet, https = make_args()
 
     # Wrong credential must fail before opening either listener.
     wrong = env.copy()
@@ -158,42 +161,54 @@ def verify_server(db, server, client, cert, key, account, game):
         result = subprocess.run(conflict, env=env, capture_output=True, timeout=15, creationflags=db.flags)
         assert result.returncode != 0 and not listening(bnet), "partial standalone startup on port conflict"
 
-    log_path = db.root / "bnetserver.log"
-    process = None
+    def run_process(args, bnet, https, mode):
+        log_path = db.root / f"bnetserver-{mode}.log"
+        process = None
+        try:
+            # A private process group enables a targeted CTRL_BREAK rather than terminating other processes.
+            with log_path.open("wb") as log:
+                process = subprocess.Popen(args, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                           creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+                deadline = time.monotonic() + 20
+                while time.monotonic() < deadline:
+                    if process.poll() is not None:
+                        raise RuntimeError(f"Standalone bnetserver failed startup; see {log_path}")
+                    if listening(bnet) and listening(https):
+                        break
+                    time.sleep(0.1)
+                else:
+                    raise RuntimeError("Standalone bnetserver dual listeners not ready")
+
+                count_sql = ("SELECT COUNT(*) FROM forever_bnet_login_ticket "
+                             f"WHERE bnet_account_id={account} AND consumed_at IS NOT NULL;")
+                before = int(db.run(count_sql, database).stdout.strip())
+                result = subprocess.run([str(client), "--external", str(cert), str(bnet), str(https),
+                                         str(account), str(game), mode], env=env, capture_output=True, text=True,
+                                        encoding="utf-8", timeout=30, creationflags=db.flags)
+                if result.returncode != 0:
+                    raise RuntimeError(f"Standalone TLS client fixture failed: {result.stderr[:350]}")
+                print(result.stdout.strip())
+                after = int(db.run(count_sql, database).stdout.strip())
+                assert after == before + 1, "standalone persistent ticket not consumed exactly once"
+
+                process.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGTERM)
+                assert process.wait(timeout=15) == 0, "standalone bnetserver graceful exit failed"
+                assert not listening(bnet) and not listening(https), "listener remained open after exit"
+        finally:
+            if process and process.poll() is None:
+                process.terminate()
+                process.wait(timeout=15)
     try:
-        # A private process group enables a targeted CTRL_BREAK rather than terminating other processes.
-        with log_path.open("wb") as log:
-            process = subprocess.Popen(args, env=env, stdout=log, stderr=subprocess.STDOUT,
-                                       creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
-            deadline = time.monotonic() + 20
-            while time.monotonic() < deadline:
-                if process.poll() is not None:
-                    raise RuntimeError(f"Standalone bnetserver failed startup; see {log_path}")
-                if listening(bnet) and listening(https):
-                    break
-                time.sleep(0.1)
-            else:
-                raise RuntimeError("Standalone bnetserver dual listeners not ready")
-
-            count_sql = ("SELECT COUNT(*) FROM forever_bnet_login_ticket "
-                         f"WHERE bnet_account_id={account} AND consumed_at IS NOT NULL;")
-            before = int(db.run(count_sql, database).stdout.strip())
-            result = subprocess.run([str(client), "--external", str(cert), str(bnet), str(https),
-                                     str(account), str(game)], env=env, capture_output=True, text=True,
-                                    encoding="utf-8", timeout=30, creationflags=db.flags)
-            if result.returncode != 0:
-                raise RuntimeError(f"Standalone TLS client fixture failed: {result.stderr[:350]}")
-            print(result.stdout.strip())
-            after = int(db.run(count_sql, database).stdout.strip())
-            assert after == before + 1, "standalone persistent ticket not consumed exactly once"
-
-            process.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGTERM)
-            assert process.wait(timeout=15) == 0, "standalone bnetserver graceful exit failed"
-            assert not listening(bnet) and not listening(https), "listener remained open after exit"
+        assert db.run("SELECT COUNT(*) FROM forever_bnet_realm;", database).stdout.strip() == "0"
+        run_process(args, bnet, https, "empty")
+        # Explicit synthetic metadata only; a second account-region realm must not leak into the selected realm.
+        db.run("INSERT INTO forever_bnet_realm(realm_address,game_region,client_build,name,cfg_timezone,"
+               "cfg_category,cfg_rules,cfg_language,content_set,super_district) VALUES "
+               "(1174470726,2,71619,'Offline Synthetic Realm',1,1,1,1,137,2),"
+               "(1174470727,3,71619,'Other Synthetic Realm',1,1,1,1,136,14);", database)
+        assert db.run("SELECT COUNT(*) FROM forever_bnet_realm;", database).stdout.strip() == "2"
+        run_process(*make_args(), "offline")
     finally:
-        if process and process.poll() is None:
-            process.terminate()
-            process.wait(timeout=15)
         env.pop("FOREVER_BNET_DB_PASSWORD", None)
     print("Standalone bnetserver: dual loopback TLS listeners, isolated least-privilege MySQL, one-shot persistent ticket and graceful release passed.")
 
@@ -215,9 +230,23 @@ def verify(db, adapter_test=None, server_test=None):
     assert run("SELECT COUNT(*) FROM account;") == "0"
     run(migration)
     run(migration)
+    realm_migration = (db.repo / "data/sql/updates/db_auth/2026_12_24_01.sql").read_text(encoding="utf-8-sig")
+    run(realm_migration)
+    run(realm_migration)
     assert run("SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='af_modern_test' AND TABLE_NAME='account';") == columns
     assert run("SELECT COUNT(*) FROM account;") == "0"
-    assert run("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='af_modern_test' AND TABLE_NAME IN ('forever_bnet_account','forever_bnet_game_account','forever_bnet_login_ticket');") == "3"
+    assert run("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='af_modern_test' AND TABLE_NAME IN ('forever_bnet_account','forever_bnet_game_account','forever_bnet_login_ticket','forever_bnet_realm');") == "4"
+    assert run("SELECT COUNT(*) FROM forever_bnet_realm;") == "0"
+    realm_insert = ("INSERT INTO forever_bnet_realm(realm_address,game_region,client_build,name,"
+                    "cfg_timezone,cfg_category,cfg_rules,cfg_language,content_set,super_district) VALUES ")
+    reject(realm_insert + "(1174470726,2,71542,'WrongBuild',1,1,1,1,137,2);")
+    reject(realm_insert + "(1174470726,2,71619,'WrongPair',1,1,1,1,136,2);")
+    reject(realm_insert + "(1174470726,2,71619,'WrongCategory',1,54,1,1,137,2);")
+    reject(realm_insert + "(1174470726,2,71619,'WrongRules',1,1,15,1,137,2);")
+    reject(realm_insert + "(0,2,71619,'WrongAddress',1,1,1,1,137,2);")
+    run(realm_insert + "(1174470726,2,71619,'ExplicitTest',1,1,1,1,136,14);")
+    reject(realm_insert + "(1174470726,3,71619,'Duplicate',1,1,1,1,137,2);")
+    run("DELETE FROM forever_bnet_realm;")
     if adapter_test or server_test:
         from verify_srp2_vectors import generate
         fixture = generate()[0]

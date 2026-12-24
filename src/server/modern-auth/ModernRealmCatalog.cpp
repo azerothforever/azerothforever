@@ -8,6 +8,7 @@
 #include <boost/json.hpp>
 #include <zlib.h>
 #include <algorithm>
+#include <array>
 #include <set>
 #include <stdexcept>
 
@@ -35,6 +36,20 @@ std::string Compress(std::string_view tag, json::object const& object)
         throw std::runtime_error("Realm response compression failed");
     result.resize(4 + size);
     return result;
+}
+
+bool ValidTargetIds(ModernRealmInfo const& realm)
+{
+    // Actual local 71619 numeric data, not the reference's older 71542 fallback.
+    constexpr std::array<std::pair<std::uint32_t, std::uint32_t>, 8> districts{{
+        {1,136}, {2,137}, {3,138}, {4,140}, {5,13}, {7,156}, {14,136}, {15,139}
+    }};
+    auto category = realm.ConfigCategory;
+    bool knownCategory = (category >= 1 && category <= 52) || category == 55 || category == 56 || category == 58 ||
+        (category >= 159 && category <= 175) || (category >= 179 && category <= 199) ||
+        (category >= 201 && category <= 207);
+    return realm.ConfigRules >= 1 && realm.ConfigRules <= 14 && knownCategory &&
+        std::find(districts.begin(), districts.end(), std::pair{realm.SuperDistrict, realm.ContentSet}) != districts.end();
 }
 
 json::object Entry(ModernRealmInfo const& realm)
@@ -68,7 +83,7 @@ ModernRealmCatalog::ModernRealmCatalog(std::vector<ModernRealmInfo> realms) : _r
             realm.Name.empty() || realm.Name.size() > 128 ||
             std::any_of(realm.Name.begin(), realm.Name.end(), [](unsigned char c) { return c < 32 || c == 127; }) ||
             !realm.ConfigTimezone || !realm.ConfigCategory || !realm.ConfigRules || !realm.ConfigLanguage ||
-            !realm.ContentSet || !realm.SuperDistrict)
+            !ValidTargetIds(realm))
             throw std::invalid_argument("Invalid explicit realm metadata");
         boost::system::error_code error;
         (void)json::parse(json::serialize(json::value(realm.Name)), error);

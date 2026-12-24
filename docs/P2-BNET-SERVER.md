@@ -50,3 +50,5 @@ cmake --build build-forever-protocol --config Release --target bnetserver
 ```
 
 正常启动需预先显式迁移/最小权限授权的独立数据库、用户合法提供的证书链和匹配私钥、HTTPS localhost（或 127.0.0.1）origin 对应合法证书、两个不冲突回环端口、数据库安全 CA 及环境变量 `FOREVER_BNET_DB_PASSWORD`（不把密码写命令行或仓库）。仅测试模式用明确隔离的 shared-memory 实例；不更改正式客户端、CA 信任及任何现有数据库服务。不提供默认账号、密码、真实 online realm 或客户端补丁。
+
+P2-D2b 更新：独立 bnetserver 启动还要求事先应用 `2026_12_24_01.sql`（独立 modern Realm metadata 表、默认空）；服务账户该表只需 SELECT。启动仅加载一次目录，配置更新后显式重启，未验证 World 的 realm 全为 offline。隔离 MySQL 两次真实进程（空/显式离线目录）验证通过，详见 [P2 Realm 数据文档](P2-REALM-DATA.md)。

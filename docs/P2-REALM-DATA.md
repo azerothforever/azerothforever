@@ -55,3 +55,10 @@
 - Cfg_Regions：249 physical，实际 Region_ID 数值集合包含 70，也包含大于 255 的值（最大 3435）；不能将它与 8 位 packed Realm region 或授权 game-region 混用，当前仅诊断。
 
 以上最小数值元数据用于版本固定验证，不导出原始客户端表。后续 SQL/C++ catalog 对明确 config/category ID 与区/内容对做校验。
+
+
+## P2-D2b 实际验收（2026-12-24）
+
+增量 migration `2026_12_24_01.sql` 新建 `forever_bnet_realm`，默认没有任何记录、无 online 字段。SQL CHECK 校验地址三部分、game region、精确 71619、名称大小、真实 category/rules ID 和八组区/内容 pair；C++ catalog 对相同目标元数据再次校验（136 可对应 1 或 14，不自动推断）。MySQL repository prepare-only startup 新表检查、prepared read-only snapshot，LIMIT 129 拒绝超过128条；独立 bnetserver 启动时读并传递 immutable catalog，不改 legacy 表或自动迁移。
+
+独立 MySQL 8.4.13 fixture：两次应用 migration、无 legacy 结构改变、默认空、错 build/pair/category/rules/address/重复主键拒绝。服务账户仅新增表 SELECT。真实两个 bnetserver 子进程，第一验证默认空，第二显式合成两个离线 Realm（不同 game region），TLS/HTTPS SRP2 后实际数据库读目录，只返回当前授权 region 的 71619 Realm、拒绝另一 region、拒绝未验证 Join；两次票据消费均恰好一次，优雅退出后端口释放，隔离数据库停止。专项 3/3（32.98秒），完整回归 17/17（43.92秒）。真实客户端进入 World 仍未验证。

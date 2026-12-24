@@ -6,6 +6,7 @@
 #define AZEROTHFOREVER_MODERN_AUTH_REPOSITORY_H
 
 #include "LocalLoginService.h"
+#include "ModernRealmCatalog.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -54,6 +55,7 @@ public:
 
     // Prepare schema/access probes without executing writes.
     void ValidateSchema();
+    std::vector<ModernRealmInfo> LoadRealmCatalog();
     std::optional<LocalAccount> AccountByLogin(std::string_view login);
     bool AccountActive(AccountId id);
     std::vector<DatabaseGameAccount> GameAccounts(AccountId id);

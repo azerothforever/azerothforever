@@ -57,6 +57,19 @@ int main()
             {3, Address, 71619, "Duplicate", 1, 1, 1, 1, 137, 2}}); }
         catch (std::invalid_argument const&) { invalid = true; }
         Check(invalid, "duplicate realm address accepted");
+        for (auto bad : std::vector<ModernRealmInfo>{
+            {2, Address, 71619, "Wrong pair", 1, 1, 1, 1, 136, 2},
+            {2, Address, 71619, "Wrong category", 1, 54, 1, 1, 137, 2},
+            {2, Address, 71619, "Wrong rules", 1, 1, 15, 1, 137, 2}})
+        {
+            bool rejected = false;
+            try { ModernRealmCatalog invalidCatalog({std::move(bad)}); }
+            catch (std::invalid_argument const&) { rejected = true; }
+            Check(rejected, "unverified cfg IDs accepted");
+        }
+        ModernRealmCatalog duplicateContent({{2, Address, 71619, "Second real district", 1, 1, 1, 1, 136, 14}});
+        Check(duplicateContent.SubRegions(2).size() == 1, "verified second content/district pair rejected");
+
 
         ModernGameUtilities service(catalog);
         std::array accounts{AuthorizedGameAccount{501,2}};

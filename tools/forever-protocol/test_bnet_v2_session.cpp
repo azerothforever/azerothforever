@@ -269,7 +269,7 @@ void VerifyDiscovery(Stream& client, std::uint64_t game, bool catalogExpected)
 
 // Explicit isolated process fixture: fixed loopback address and only synthetic account credentials.
 void VerifyExternal(char const* certificate, unsigned bnetPort, unsigned httpsPort,
-    std::uint64_t account, std::uint64_t game)
+    std::uint64_t account, std::uint64_t game, bool catalogExpected)
 {
     tw::Check(bnetPort && bnetPort <= 65535 && httpsPort && httpsPort <= 65535 && bnetPort != httpsPort &&
         account && game, "invalid external loopback fixture");
@@ -293,7 +293,7 @@ void VerifyExternal(char const* certificate, unsigned bnetPort, unsigned httpsPo
     auto ticket = IssueTicket(web, buffer, origin, "synthetic", "SyntheticFixtureOnly-DoNotUse", "SyntheticWoW");
     Verify(bnet, 21, ticket);
     (void)ExpectLogonComplete(bnet, 21, ciid, account, game);
-    VerifyDiscovery(bnet, game, false);
+    VerifyDiscovery(bnet, game, catalogExpected);
     Verify(bnet, 22, ticket);
     ExpectStatus(bnet, 22, 3);
     tw::Check(HttpSend(web, buffer, th::GameAccounts(ticket)).result() == http::status::unauthorized,
@@ -311,13 +311,16 @@ void VerifyExternal(char const* certificate, unsigned bnetPort, unsigned httpsPo
 
 int main(int argc, char** argv)
 {
-    if (argc != 3 && !(argc == 7 && std::string_view(argv[1]) == "--external"))
+    if (argc != 3 && !(argc == 8 && std::string_view(argv[1]) == "--external"))
         return 2;
     try
     {
-        if (argc == 7)
+        if (argc == 8)
         {
-            VerifyExternal(argv[2], std::stoul(argv[3]), std::stoul(argv[4]), std::stoull(argv[5]), std::stoull(argv[6]));
+            std::string_view mode(argv[7]);
+            tw::Check(mode == "empty" || mode == "offline", "invalid realm test mode");
+            VerifyExternal(argv[2], std::stoul(argv[3]), std::stoul(argv[4]), std::stoull(argv[5]), std::stoull(argv[6]),
+                mode == "offline");
             return 0;
         }
         Server server(argv[1], argv[2]);
