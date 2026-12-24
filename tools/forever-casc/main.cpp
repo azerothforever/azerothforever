@@ -1439,6 +1439,7 @@ int main(int argc, char** argv)
 
     std::filesystem::path output;
     std::filesystem::path liquidOutput;
+    std::filesystem::path modernOutput;
     std::filesystem::path modelOutput;
     std::filesystem::path placementOutput;
     std::filesystem::path tileOutput;
@@ -1459,6 +1460,8 @@ int main(int argc, char** argv)
             output = argv[9];
         else if (std::string_view(argv[8]) == "--liquid-output")
             liquidOutput = argv[9];
+        else if (std::string_view(argv[8]) == "--modern-terrain-output")
+            modernOutput = argv[9];
         else if (std::string_view(argv[8]) == "--m2-output")
         {
             collisionProbe = true;
@@ -1489,7 +1492,7 @@ int main(int argc, char** argv)
 #endif
         else
         {
-            std::cerr << "Expected --map-output, --liquid-output, --m2-output, --placement-output, --m2-tile-output, "
+            std::cerr << "Expected --map-output, --liquid-output, --modern-terrain-output, --m2-output, --placement-output, "
                 "--wmo-output or --wmo-liquid-output.\n";
             return 2;
         }
@@ -1681,6 +1684,18 @@ int main(int argc, char** argv)
             std::vector<std::uint8_t> wdt = ReadTerrainFile(storage.get(),
                 static_cast<std::uint32_t>(entry.WdtFileDataId));
             WdtTile tile = ReadWdtTile(wdt, tileX, tileY);
+            if (!modernOutput.empty())
+            {
+                bool const first = selectedMap == 1 && tileX == 30 && tileY == 12 &&
+                    entry.WdtFileDataId == 782779 && tile.RootAdt == 784305;
+                bool const second = selectedMap == 1 && tileX == 39 && tileY == 33 &&
+                    entry.WdtFileDataId == 782779 && tile.RootAdt == 786440;
+                auto base = std::filesystem::canonical("build-forever-casc/verification");
+                auto name = first ? "modern-1-30-12.mterrain" : "modern-1-39-33.mterrain";
+                if ((!first && !second) || std::filesystem::absolute(modernOutput).lexically_normal() != base / name ||
+                    std::filesystem::exists(std::filesystem::symlink_status(modernOutput)))
+                    throw std::runtime_error("modern terrain output requires an exact new verification file");
+            }
             std::cout << "mapId=" << entry.MapId << " directory=" << entry.Directory << " wdtFileDataId="
                 << entry.WdtFileDataId << " wdtVersion=" << tile.Version << " presentTiles=" << tile.PresentTiles
                 << " tilesWithRootId=" << tile.TilesWithRootId << " tileX=" << tileX << " tileY=" << tileY
@@ -1735,9 +1750,10 @@ int main(int argc, char** argv)
                         << " effective_vertex_format=" << effectiveFormat << '\n';
                 }
                 auto grid = output.empty() ? nullptr : std::make_unique<TerrainGrid>();
+                auto modern = modernOutput.empty() ? nullptr : std::make_unique<ModernTerrainGrid>();
                 std::vector<LiquidLayer> layers;
                 AdtTerrain liquid = ReadAdtTerrain(adt, point, resolutions, grid.get(),
-                    liquidOutput.empty() ? nullptr : &layers);
+                    liquidOutput.empty() ? nullptr : &layers, modern.get());
                 std::cout << "liquid_vertices_validated=true layers=" << liquid.LiquidVertexLayers
                     << " heightSamples=" << liquid.LiquidHeightSamples << " depthBytes=" << liquid.LiquidDepthBytes
                     << " wetSquares=" << liquid.WetSquares << " minVertexHeight=" << liquid.MinLiquidVertex
@@ -1751,6 +1767,28 @@ int main(int argc, char** argv)
                     std::cout << "liquid_artifact=" << liquidOutput.string() << " bytes=" << bytes.size()
                         << " format_version=1 experimental=true\n";
                 }
+                if (modern)
+                {
+                    auto tx = static_cast<std::uint16_t>(tileX), ty = static_cast<std::uint16_t>(tileY);
+                    auto id = static_cast<std::uint32_t>(entry.WdtFileDataId);
+                    auto bytes = SerializeModernTerrain(*modern, TargetBuild, selectedMap, tx, ty, id, tile.RootAdt);
+                    auto back = std::make_unique<ModernTerrainGrid>(
+                        ReadModernTerrain(bytes, TargetBuild, selectedMap, tx, ty, id, tile.RootAdt));
+                    if (SerializeModernTerrain(*back, TargetBuild, selectedMap, tx, ty, id, tile.RootAdt) != bytes)
+                        throw std::runtime_error("modern terrain roundtrip differs");
+                    if (point && liquid.Sample)
+                    {
+                        TerrainSample sample = SampleModernTerrain(*back, *point);
+                        if (sample.Height != liquid.Sample->Height || sample.AreaId != liquid.Sample->AreaId ||
+                            sample.Hole != liquid.Sample->Hole)
+                            throw std::runtime_error("modern terrain source sample differs");
+                    }
+                    if (std::filesystem::space(modernOutput.parent_path()).available < (1ULL << 30) + bytes.size())
+                        throw std::runtime_error("modern terrain output would violate disk reserve");
+                    WriteVerificationArtifact(modernOutput, bytes, ".mterrain");
+                    std::cout << "modern_terrain_artifact=" << modernOutput.string() << " bytes=" << bytes.size()
+                        << " cells=256 heights=37120 layers=" << back->Layers.size() << " experimental=true\n";
+                }
                 if (grid)
                 {
                     auto bytes = SerializeLegacyMap(*grid, TargetBuild);
@@ -1759,8 +1797,8 @@ int main(int argc, char** argv)
                         << " format_version=9 experimental=true\n";
                 }
             }
-            else if (!liquidOutput.empty())
-                throw std::runtime_error("no verified MH2O layers for liquid sidecar");
+            else if (!liquidOutput.empty() || !modernOutput.empty())
+                throw std::runtime_error("no verified MH2O layers for liquid or modern terrain artifact");
             else if (!output.empty())
             {
                 auto grid = std::make_unique<TerrainGrid>();

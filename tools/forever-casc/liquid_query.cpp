@@ -32,9 +32,15 @@ void Array(std::array<T, 4> const& values)
 
 int main(int argc, char** argv)
 {
+    bool const modern = argc == 12 && std::string_view(argv[1]) == "--modern";
+    if (modern)
+    {
+        ++argv;
+        --argc;
+    }
     if (argc != 11)
     {
-        std::cerr << "Usage: forever_liquid_query file build map tileX tileY WDT root cell column row\n";
+        std::cerr << "Usage: forever_liquid_query [--modern] file build map tileX tileY WDT root cell column row\n";
         return 2;
     }
     try
@@ -50,12 +56,34 @@ int main(int argc, char** argv)
             in.peek() != std::char_traits<char>::eof())
             throw std::runtime_error("unable to read exact sidecar bytes");
 
-        auto layers = ReadLiquidLayers(bytes, Parse<std::uint32_t>(argv[2]), Parse<std::uint32_t>(argv[3]),
-            Parse<std::uint16_t>(argv[4]), Parse<std::uint16_t>(argv[5]), Parse<std::uint32_t>(argv[6]),
-            Parse<std::uint32_t>(argv[7]));
-        auto samples = QueryLiquidLayers(layers, Parse<std::uint16_t>(argv[8]),
-            Parse<double>(argv[9]), Parse<double>(argv[10]));
-        std::cout << std::setprecision(17) << '[';
+        auto build = Parse<std::uint32_t>(argv[2]), map = Parse<std::uint32_t>(argv[3]);
+        auto tx = Parse<std::uint16_t>(argv[4]), ty = Parse<std::uint16_t>(argv[5]);
+        auto wdt = Parse<std::uint32_t>(argv[6]), root = Parse<std::uint32_t>(argv[7]);
+        auto cell = Parse<std::uint16_t>(argv[8]);
+        double column = Parse<double>(argv[9]), row = Parse<double>(argv[10]);
+        std::vector<LiquidSquareSample> samples;
+        std::cout << std::setprecision(17);
+        if (modern)
+        {
+            auto grid = ReadModernTerrain(bytes, build, map, tx, ty, wdt, root);
+            samples = QueryLiquidLayers(grid.Layers, cell, column, row);
+            TerrainSamplePoint point{ static_cast<float>((cell / 16) * 8 + row),
+                static_cast<float>((cell % 16) * 8 + column) };
+            if (static_cast<unsigned>(point.Row) / 8 != cell / 16 ||
+                static_cast<unsigned>(point.Column) / 8 != cell % 16 ||
+                static_cast<unsigned>(point.Row) % 8 != static_cast<unsigned>(row) ||
+                static_cast<unsigned>(point.Column) % 8 != static_cast<unsigned>(column))
+                throw std::runtime_error("modern terrain query crosses a float32 cell boundary");
+            auto terrain = SampleModernTerrain(grid, point);
+            std::cout << "{\"terrain\":{\"height\":" << terrain.Height << ",\"area\":" << terrain.AreaId
+                << ",\"hole\":" << terrain.Hole << "},\"layers\":";
+        }
+        else
+        {
+            auto layers = ReadLiquidLayers(bytes, build, map, tx, ty, wdt, root);
+            samples = QueryLiquidLayers(layers, cell, column, row);
+        }
+        std::cout << '[';
         bool first = true;
         for (auto const& sample : samples)
         {
@@ -71,7 +99,7 @@ int main(int argc, char** argv)
             Array(sample.Depth);
             std::cout << ",\"candidate_height\":" << sample.CandidateHeight << '}';
         }
-        std::cout << "]\n";
+        std::cout << (modern ? "]}\n" : "]\n");
     }
     catch (std::exception const& e)
     {

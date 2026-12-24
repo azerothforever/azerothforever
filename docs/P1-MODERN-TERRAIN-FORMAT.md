@@ -19,3 +19,31 @@ P1-D1/D2 确认 Map1(30,12) 和 Map1(39,33) 真实源数据包含多层 MH2O；�
 ## D3a 实施与合成验证
 
 实现独立 ModernTerrainGrid/Cell 源采集、MTR2 v1 serializer/reader、与原 ADT 共享四三角形插值采样；对 256×145 真实顺序高度、32 位 area、两种洞位、MFBO、完整 MLQ2 payload 做结构和身份检查。合成 ADT 使用高分辨率单格洞、低分辨率 2×2 洞、70000 area、36 bytes MFBO 和原多层液体，精确 roundtrip 与源候选点比较通过；错误 identity/版本、洞位、NaN、截断、尾部、内嵌液层身份及旧 MAPS 拒绝均验证。普通 CASC Release、native G3D Release 编译成功，CASC C++ 2/2，既有 Python49/49，C++ style 全通过。尚未真实图块导出；下一 D3b 增加固定身份 CLI 与真实源独立验证。
+
+## D3b 真实多层图块导出与读回
+
+固定 CLI `--modern-terrain-output` 仅允许以下两个 exact identity 的新 ignored 文件。实际 DB2 仍有加密部分导致 partial metadata/退出3，不将它视作完整 DB2；仅以明确 artifact、严格 roundtrip 与独立数据验证确认本阶段结果。
+
+| Map/tile | MTR2 bytes | SHA256 | cells/heights | MLQ2 | hole cells |
+|---|---:|---|---|---|---|
+| 1(30,12) | 159623 | 25fe91c2903ed4538378874a2b8f6992f05d8d33ed9c49701fa1cc94b9a63190 | 256/37120 | 7007 B / 15 layers | 0 |
+| 1(39,33) | 205658 | 47ae9079417f8ae5c7857112e5bfd641a4e1765df5db80ad7f8077523f8843cd | 256/37120 | 53042 B / 114 layers | 2 high-res |
+
+两个 MTR2 的嵌入 MLQ2 payload 与已验证 sidecar SHA256/每字节完全一致，原文件不变；实际 MFBO 均为空。真实查询采用 C++ `forever_liquid_query --modern` 和 Python 独立 MTR2 parser / fractional geometry 对比原 ADT。
+
+| Tile/cell | source area / height / hole | MTR2 native height | liquid types |
+|---|---|---:|---|
+| 1(30,12)/167 真实开局 | 188 /1326.41/false | 1326.406860 | 空 |
+| 1(30,12)/52 overlap | 188 /1309.71/false | 1309.706299 | 1319,1319 |
+| 1(39,33)/47 真实开局 | 363 /38.7179/false | 38.717941 | 空 |
+| 1(39,33)/5 wet | 815 /18.1303/false | 18.130293 | 1240 |
+| 1(39,33)/104 wet | 814 /0.653302/false | 0.653302 | 1250 |
+| 1(39,33)/29 high-res hole | 363 /49.9423/true | 49.942329 | 空 |
+
+以下复验读取本地容器：
+
+```powershell
+python -B tools/forever-casc/verify_modern_terrain.py
+```
+
+普通 CASC Release 与 native G3D Release 编译通过，CASC2/2、Python51/51、style 通过；实际 wrong root、NaN、cell256、局部8、旧液层模式误读、覆盖已有输出、错误图块以及原 legacy MAPS 两图块严格拒绝。所有 MTR2/MLQ2 均本地 ignored，不生成旧 MAPS。此阶段确立两条候选的现代地形+液层证据，尚无其完整 VMAP/MMAP；依旧 5/8 具完整局部几何，不能宣称入场授权。
