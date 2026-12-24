@@ -542,7 +542,9 @@ void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t m
         tile.Obj0Adt == 784901 && tile.Obj1Adt == 784902;
     bool const third = map == 0 && x == 31 && y == 43 && wdt == 775971 && tile.RootAdt == 777802 &&
         tile.Obj0Adt == 777803 && tile.Obj1Adt == 777804;
-    if (!second && !third)
+    bool const fourth = map == 1 && x == 39 && y == 33 && wdt == 782779 && tile.RootAdt == 786440 &&
+        tile.Obj0Adt == 786441 && tile.Obj1Adt == 786442;
+    if (!second && !third && !fourth)
         throw std::runtime_error("only exact closure-verified dry tiles are permitted");
 
     auto base = std::filesystem::canonical("build-forever-casc/verification");
@@ -573,9 +575,22 @@ void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t m
             {{0, 72}}, 0, 72, 30},
         {158740, 113862, 434, 392, {113863, 113864, 113865, 113866, 113867, 113868}, {{0, 392}}, 0, 392, 268}
     }};
-    std::span<ExpectedParent const> expected = third ?
-        std::span<ExpectedParent const>(thirdParents) : std::span<ExpectedParent const>(secondParents);
-    std::size_t const expectedDirectSource = third ? 742 : 330;
+    std::array<ExpectedParent, 11> const fourthParents{{
+        {175999, 110985, 38, 26, {110986, 110987, 110988, 110989, 110990, 110991, 110992}, {{0, 26}}, 0, 26, 22},
+        {254174, 107917, 3, 3, {107918, 107919}, {{0, 3}}, 0, 3, 3},
+        {255168, 111526, 0, 0, {111527, 111528, 111529, 111530, 111531, 111532}, {{0, 0}}, 0, 0, 0},
+        {274287, 112816, 18, 18, {112817, 112818, 112819}, {{0, 0}, {0, 18}}, 1, 18, 15},
+        {350509, 113100, 114, 114, {113101, 113102}, {{0, 0}, {0, 41}, {41, 38}, {79, 35}}, 1, 41, 31},
+        {451823, 107922, 37, 37, {107923}, {{0, 0}, {0, 37}}, 1, 37, 37},
+        {451824, 107915, 0, 0, {107916}, {{0, 0}}, 0, 0, 0},
+        {451825, 107915, 0, 0, {107916}, {{0, 0}}, 0, 0, 0},
+        {451835, 107915, 0, 0, {107916}, {{0, 0}}, 0, 0, 0},
+        {71542185, 113200, 4, 4, {113201}, {{0, 4}}, 0, 4, 0},
+        {71542195, 108183, 0, 0, {108184}, {{0, 0}}, 0, 0, 0}
+    }};
+    std::span<ExpectedParent const> expected = fourth ? std::span<ExpectedParent const>(fourthParents) :
+        third ? std::span<ExpectedParent const>(thirdParents) : std::span<ExpectedParent const>(secondParents);
+    std::size_t const expectedDirectSource = fourth ? 574 : third ? 742 : 330;
     CollisionPlanBudget budget;
     auto inventory = ReadTileObjectInventory(storage, tile, &budget);
     if (inventory.M2Source != expectedDirectSource || inventory.M2.size() != expectedDirectSource ||
@@ -603,9 +618,12 @@ void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t m
 
     for (auto const& wmo : inventory.Wmo)
     {
-        if (!reserved.insert(wmo.UniqueId).second || !wmoModels.insert(wmo.FileDataId).second)
+        if (!reserved.insert(wmo.UniqueId).second ||
+            (!wmoModels.insert(wmo.FileDataId).second && !(fourth && wmo.FileDataId == 107915)))
             throw std::runtime_error("unexpected duplicate dry WMO identity");
     }
+    if (fourth && wmoModels.size() != 9)
+        throw std::runtime_error("fourth tile WMO model count differs");
     std::map<std::uint32_t, bool> models;
     auto collidable = [&](std::uint32_t id)
     {
@@ -646,7 +664,7 @@ void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t m
         first = false;
         ++direct;
     }
-    if (direct != (third ? 685 : 282) || models.size() != (third ? 122 : 96))
+    if (direct != (fourth ? 425 : third ? 685 : 282) || models.size() != (fourth ? 159 : third ? 122 : 96))
         throw std::runtime_error("dry tile direct collision counts differ");
 
     registry << "],\"embedded\":[";
@@ -659,6 +677,19 @@ void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t m
         if (parent.UniqueId != e.Parent || parent.FileDataId != e.Root || parent.DoodadSet != e.Set ||
             parent.Flags != 12 || parent.Scale != 1024)
             throw std::runtime_error("dry tile parent evidence differs");
+
+        std::string name = RawModelName(e.Root);
+        if (artifacts.contains(name))
+        {
+            // Only this exact empty embedded root may reuse a previously verified model.
+            if (!fourth || e.Root != 107915 || e.Declared || e.Actual || e.Selected || e.Collision || e.Set ||
+                e.Parent == 451824)
+                throw std::runtime_error("unexpected repeated dry WMO model");
+            placement(SerializeSingleWmoPlacement(parent, map, x, y, name));
+            std::cout << "dry_export_parent=" << parent.UniqueId << " root=" << e.Root
+                << " declared=0 actual=0 selected=0 collision=0 reused_model=true\n";
+            continue;
+        }
 
         auto raw = ReadCollisionSource(storage, e.Root, &budget);
         auto root = ReadWmoRoot(raw);
@@ -732,15 +763,16 @@ void ExportDryCollisionTile(HANDLE storage, WdtTile const& tile, std::uint32_t m
             throw std::runtime_error("dry tile embedded collision counts differ");
 
         embedded += countCollision;
-        stage(RawModelName(e.Root), SerializeRawWmo(root, groups, true, false));
-        placement(SerializeSingleWmoPlacement(parent, map, x, y, RawModelName(e.Root)));
+        stage(name, SerializeRawWmo(root, groups, true, false));
+        placement(SerializeSingleWmoPlacement(parent, map, x, y, name));
         std::cout << "dry_export_parent=" << parent.UniqueId << " root=" << e.Root
             << " declared=" << e.Declared << " actual=" << e.Actual << " selected=" << selected.size()
             << " collision=" << countCollision << '\n';
     }
     registry << "]}\n";
-    if (embedded != (third ? 298 : 28) || budget.Selected != (third ? 464 : 62) ||
-        models.size() != (third ? 183 : 126) || budget.Groups != (third ? 19 : 7))
+    if (embedded != (fourth ? 108 : third ? 298 : 28) || budget.Selected != (fourth ? 129 : third ? 464 : 62) ||
+        models.size() != (fourth ? 201 : third ? 183 : 126) || budget.Groups != (fourth ? 24 : third ? 19 : 7) ||
+        (fourth && budget.Bytes != 4325962))
         throw std::runtime_error("dry tile complete coverage differs");
 
     // Every source and serialized artifact has been checked before the first write.

@@ -18,6 +18,14 @@ PARENTS = {173791: (113164, 2, 3053, 13), 173792: (113174, 1, 324, 0),
            173794: (113167, 1, 416, 0), 173955: (113172, 1, 480, 0),
            340064: (113169, 2, 1739, 15)}
 THIRD_PARENTS = {48527: (110345, 13, 18031, 30), 158740: (113862, 6, 13358, 268)}
+FOURTH_TILE = (1, 39, 33)
+FOURTH_PARENTS = {
+    175999: (110985, 7, 9636, 22), 254174: (107917, 2, 1350, 3),
+    255168: (111526, 6, 6219, 0), 274287: (112816, 3, 3912, 15),
+    350509: (113100, 2, 2039, 31), 451823: (107922, 1, 228, 37),
+    451824: (107915, 1, 28, 0), 451825: (107915, 1, 28, 0), 451835: (107915, 1, 28, 0),
+    71542185: (113200, 1, 1302, 0), 71542195: (108183, 1, 382, 0),
+}
 CAP = 64 * 1024 * 1024
 
 
@@ -26,6 +34,8 @@ def tile_spec(tile):
         return PARENTS, 335, 282, 28, 2
     if tile == THIRD_TILE:
         return THIRD_PARENTS, 744, 685, 298, 1
+    if tile == FOURTH_TILE:
+        return FOURTH_PARENTS, 585, 425, 108, 1
     raise ValueError("unverified dry tile")
 
 
@@ -59,6 +69,10 @@ def validate_registry(registry, tile=TILE):
         embedded[key] = row["id"], row["model"]
     if len(direct) != direct_count or len(embedded) != embedded_count:
         raise ValueError("registry instance count mismatch")
+    if collections.Counter(parent for parent, _ in embedded) != {
+        parent: fields[3] for parent, fields in parents.items() if fields[3]
+    }:
+        raise ValueError("embedded parent collision counts differ")
     if {k: v[0] for k, v in embedded.items()} != allocate_ids(set(reserved), embedded):
         raise ValueError("non-deterministic local embedded IDs")
     return direct, embedded
@@ -88,7 +102,7 @@ def verify(raw, client, tile=TILE):
     if actual != expected:
         raise ValueError("raw placement registry/model identity mismatch")
     manifest = BASE / "map-inventory-71619-v1.tsv"
-    source = manifest_tiles(manifest.read_bytes())[tile]
+    source = manifest_tiles(manifest.read_bytes(), (tile,))[tile]
     objects = parse_objects(probe(client, source, "--object-inventory"), source)
     output = probe(client, source, "--collision-plan")
     plan = parse_plan(output, objects)
@@ -108,6 +122,27 @@ def verify(raw, client, tile=TILE):
                 or parent_rows != {48527: (110345, 0, 72, 30, 12, 1024, 0),
                                    158740: (113862, 0, 392, 268, 12, 1024, 0)}):
             raise ValueError("third tile root, group or parent evidence differs")
+    if tile == FOURTH_TILE:
+        if (tuple(source[k] for k in ("wdt_id", "root_adt", "obj0_adt", "obj1_adt"))
+                != (782779, 786440, 786441, 786442)):
+            raise ValueError("fourth tile source identity differs")
+        roots = {r["root"]: (r["declared"], r["actual"], r["retained_coverage"]) for r in proof["roots"]}
+        groups = rows(output, "collision_plan_group", GROUP_KEYS)
+        parent_rows = {p["collision_plan_parent"]: (p["root"], p["set"], p["selected"], p["collision"],
+                       p["parent_flags"], p["scale"], p["child_flags"]) for p in plan["parents_detail"]}
+        if (roots != {110985: (38,26,26), 107917: (3,3,3), 111526: (0,0,0), 112816: (18,18,18),
+                      113100: (114,114,114), 107922: (37,37,37), 107915: (0,0,0),
+                      113200: (4,4,4), 108183: (0,0,0)}
+                or set(groups) != (set(range(110986,110993)) | {107918,107919} | set(range(111527,111533))
+                                  | {112817,112818,112819,113101,113102,107923,107916,113201,108184})
+                or parent_rows != {175999: (110985,0,26,22,12,1024,0), 254174: (107917,0,3,3,12,1024,0),
+                                   255168: (111526,0,0,0,12,1024,0), 274287: (112816,1,18,15,12,1024,0),
+                                   350509: (113100,1,41,31,12,1024,0), 451823: (107922,1,37,37,12,1024,0),
+                                   451824: (107915,0,0,0,12,1024,0), 451825: (107915,0,0,0,12,1024,0),
+                                   451835: (107915,0,0,0,12,1024,0), 71542185: (113200,0,4,0,12,1024,0),
+                                   71542195: (108183,0,0,0,12,1024,0)}
+                or plan["bytes"] != 4325962):
+            raise ValueError("fourth tile root, group or parent evidence differs")
     selected = {}
     for line in output.splitlines():
         if line.startswith("collision_closure_parent="):
@@ -115,10 +150,6 @@ def verify(raw, client, tile=TILE):
             selected[int(row["collision_closure_parent"])] = indices(row["indices"], 2048)
     if any(index not in selected[parent] for parent, index in embedded):
         raise ValueError("unselected embedded placement")
-    if collections.Counter(parent for parent, _ in embedded) != {
-        parent: fields[3] for parent, fields in parents.items() if fields[3]
-    }:
-        raise ValueError("embedded parent collision counts differ")
     model_rows = rows(output, "collision_plan_model", MODEL_KEYS)
     direct_counts = collections.Counter(direct.values())
     embedded_counts = collections.Counter(model for _, model in embedded.values())
@@ -135,6 +166,10 @@ def verify(raw, client, tile=TILE):
         if flags == 4 and (len(groups), triangles) != expected_wmo[int(name[4:12], 16)]:
             raise ValueError("WMO raw geometry accounting mismatch")
         tris += triangles
+    if tile == FOURTH_TILE:
+        shared = [placements[uid] for uid in (451824,451825,451835)]
+        if len({entry[1] for entry in shared}) != 1:
+            raise ValueError("shared WMO placements not preserved")
     return {"tile": list(tile), "instances": len(placements), "direct": len(direct), "embedded": len(embedded),
             "wmo": len(parents), "models": len(types), "triangles_unique_models": tris, "bytes": total,
             "dir_bin_sha256": hashlib.sha256((raw / "dir_bin").read_bytes()).hexdigest(),
@@ -146,9 +181,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("raw", type=Path)
     parser.add_argument("--client", type=Path, default=Path("C:/wow/World of Warcraft"))
-    parser.add_argument("--third-tile", action="store_true")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--third-tile", action="store_true")
+    group.add_argument("--fourth-tile", action="store_true")
     args = parser.parse_args()
-    tile = THIRD_TILE if args.third_tile else TILE
+    tile = FOURTH_TILE if args.fourth_tile else THIRD_TILE if args.third_tile else TILE
     print(json.dumps(verify(args.raw.absolute(), args.client, tile), sort_keys=True))
 
 

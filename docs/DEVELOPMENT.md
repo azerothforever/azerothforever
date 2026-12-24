@@ -360,3 +360,5 @@ Validate the authenticated account and response layout.
 - [x] P1-D3a：独立 MTR2 现代地形组合格式核心采集/严格序列化/读回/采样，合成保留256 cell/37120高度、完整洞位、32位area、MFBO、MLQ2全部液层，旧 MAPS 限制不变；普通/native Release、CASC2/2 Python49/49 style通过，待真实导出。
 
 - [x] P1-D3b：真实 1(30,12) MTR2 159623 bytes（15液层）、1(39,33) 205658 bytes（114液层、2高分辨率洞cell），各256/37120 cell/heights；MLQ2 原字节完全保留，6真实 C++/Python/source 查询含双层 overlap、不同 type、真实 hole 匹配。普通/native Release，CASC2/2 Python51/51 style通过，原旧 MAPS 严格拒绝。尚缺两图块 VMAP/MMAP。
+
+- [x] P1-D4a：真实 Map1(39,33) raw 544 实例/162 模型/32825 三角形、611793 bytes，root107915共享3独立实例、root110985缺12不补造，原 plan blocker不变，独立源读回/原第二第三/MTR2 hash 不变；CASC2/2 Python52/52，待 native VMAP（不降级 MAPS）。

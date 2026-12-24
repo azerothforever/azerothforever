@@ -30,3 +30,14 @@ Map1(39,33) 已有 MTR2 保留全部 114 液层与 2 个高分辨率洞位。静
 ## 验收
 
 544 真实碰撞 placement、唯一 WMO 9 模型（共享模型3实例）；准确 tri/bytes/hash 以实测记录。原12缺失 MODD 不补造、不解除原 plan 拒绝，不代表现代客户端入场成功。
+
+## P1-D4a 真实导出结果
+
+第四固定图块 544 实例（425 direct+11 WMO+108 embedded），162 个 unique collision model（153 M2+9 WMO），32825 unique model triangles，611793 bytes，source4325962 bytes。root107915 的 451825/451835 复用已严格验证的 451824 原模型；三个 placement 全部保留，24 group/9 root 仅核算一次。root110985 实际 26/声明38，缺12不补造；原只读 collision plan blocked1 未修改。
+
+| 文件 | SHA256 |
+|---|---|
+| dir_bin | e72c25f201c417054cb1a7965ad5532112091c8ec279d68f3d3943b7e96e37ed |
+| registry.json | 5f4cf62a2543cabdd14d771e9184722797759a5fd4ab9a8744c194d9df187069 |
+
+独立 Python verifier `--fourth-tile` 真实 source/closure/registry/model/dir_bin 全部核对，旧第二和第三图块继续验证原 hash 不变，MTR2 hash 不变。普通/native G3D Release、CASC2/2、Python52/52；原 DB2 partial metadata/退出3 仍保留，仅以明确导出成功且独立读回确认。新文件均忽略，不提交。下一步第四 native VMAP 与 MTR2 精确局部查询，不生成降级 MAPS/MMAP。
