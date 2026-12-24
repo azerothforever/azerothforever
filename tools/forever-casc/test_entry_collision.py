@@ -25,6 +25,14 @@ class EntryCollisionTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             probe_result(self.base, self.point, (1, 32, 37))
 
+    def test_third_tile_identity(self):
+        third = self.base.replace("tile_x=32", "tile_x=31").replace("tile_y=48", "tile_y=43")
+        self.assertTrue(probe_result(third, self.point, (0, 31, 43))["nav_near_candidate"])
+        with self.assertRaises(ValueError):
+            probe_result(third, self.point)
+        with self.assertRaises(ValueError):
+            probe_result(self.base, self.point, (0, 31, 43))
+
     def test_rejected_result(self):
         for bad in ("", self.base + "\n" + self.base, self.base + " area=9",
                     self.base.replace("tile_x=32", "tile_x=31"),

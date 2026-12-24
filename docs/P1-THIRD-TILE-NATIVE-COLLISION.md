@@ -15,3 +15,29 @@ P1-C7 第三图块 Map0(31,43) raw 985 instances、129 models、36601 triangles�
 ## 验收
 
 第三图块 native tree/tile 模型完全匹配 raw，MMAP 单 tile 正常生成并原生加载，确切 source 候选点报告，保持旧模式与身份边界。原始文件未改变，生成产物不提交。
+
+## P1-C8 实测结果
+
+第三 native VMAP 131 files（129 模型+tree/tile）、1580955 bytes，985 实例与全部原 raw transforms、model geometry、tree references 独立核对成功。MMAP generator 仅发现一个 map / tile，生成成功；源 raw/MAPS 不变。
+
+| 文件 | bytes | SHA256 |
+|---|---:|---|
+| 000.vmtree | 20321 | 7b020c28d3669f1edc71cfaea66cea9fb289b89cca74c87b6307f8dde5fdb90b |
+| 000_31_43.vmtile | 84722 | 9c2162b476be9f19e0cdb2b27bf2630fe2a14604d2f4378ab0ed41fa09967c41 |
+| 000.mmap | 28 | 821ce386e91b6a2e4111337f77ec1e70c585caf3f6cf5a869cbc2d30ece799b4 |
+| 0004331.mmtile | 923476 | 5cd672fe8bdf92f840458d28083a89b96777bb0f02b258df5acd47d2ebfa2397 |
+
+真实候选 source 附 3 条记录，对应 2 个不同 XYZ（其中 race3 与 race7 使用同一坐标、不同 orientation / class pairs）：
+
+| 坐标（legacy XYZ） | area / native terrain | static ray / vertical LoS | ground nearest / distance |
+|---|---|---|---|
+| -6240.319824,331.032989,382.757996 | 132 / 382.75824 | no hit / clear | -6240.31982,331.03299,383.24649 / 0.488494873 |
+| -6240,331,383 | 132 / 382.783234 | no hit / clear | -6240,331,383.252716 / 0.252716064 |
+
+完整三模式 source/native report：8 条候选记录中 5 条具有同等局部几何证据，另外 3 条仍 unavailable；不代表入场权限。原完整 pilot 4469 instances，5442 polygons / 5078 ground / 2 polygon path 回归通过。越界、NaN 和错误图块资产拒绝。Release 编译成功、CASC2/2、Python44/44、入口1/1、style 全部通过。
+
+复验：
+
+```powershell
+python -B tools/forever-casc/verify_entry_collision.py --second-tile --third-tile
+```

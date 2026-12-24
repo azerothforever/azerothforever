@@ -350,3 +350,5 @@ Validate the authenticated account and response layout.
 - [x] P1-C6：Map0(31,43) 真实碰撞预检 3,575,710 bytes、685/742 直接碰撞、298/464 选中嵌入、19 dry groups、183 读取模型。两 root 引用闭合；113862 声明434/实际392，42 不补造，原 plan 仍阻塞1父项；CASC2/2 Python42/42，未导出。
 
 - [x] P1-C7：Map0(31,43) 有界真实 raw 985 实例（685 direct/2 WMO/298 embedded）129 模型、36601 唯一三角形、701249 bytes；独立验证原 42 缺失不重建，第二图块 hash 不变，错误/覆盖/普通模式拒绝；CASC2/2 Python43/43。下一步第三原生 VMAP/MMAP。
+
+- [x] P1-C8：Map0(31,43) 原生 VMAP 985 实例/129 模型，MMAP 单 tile，3 条 race3/race7 真实候选（2 XYZ）地面投影距离0.488495/0.252716，静态无命中、竖直 LoS clear；8 候选5具完整局部几何证据，CASC2/2 Python44/44 入口1/1 原 pilot 回归。未授权入场。

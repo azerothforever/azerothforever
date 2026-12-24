@@ -223,12 +223,14 @@ void CheckMmap(std::string const& mapPath, std::string const& dataPath)
         << " end_world=" << nearestEnd[2] << ',' << nearestEnd[0] << ',' << nearestEnd[1] << '\n';
 }
 
-void CheckEntryPoint(char** argv, bool second)
+void CheckEntryPoint(char** argv, std::string_view mode)
 {
+    bool const second = mode == "--entry-point-1-32-37";
+    bool const third = mode == "--entry-point-0-31-43";
     uint32 const map = second ? 1 : 0;
-    uint32 const tileX = 32;
-    uint32 const tileY = second ? 37 : 48;
-    uint32 const expectedInstances = second ? 315 : 4469;
+    uint32 const tileX = third ? 31 : 32;
+    uint32 const tileY = third ? 43 : second ? 37 : 48;
+    uint32 const expectedInstances = third ? 985 : second ? 315 : 4469;
     auto parse = [](std::string const& text)
     {
         std::size_t consumed = 0;
@@ -242,7 +244,7 @@ void CheckEntryPoint(char** argv, bool second)
 
     auto root = std::filesystem::canonical(argv[2]);
     GridTerrainData terrain;
-    auto mapFile = root / (second ? "maps/0013732.map" : "maps/0004832.map");
+    auto mapFile = root / (third ? "maps/0004331.map" : second ? "maps/0013732.map" : "maps/0004832.map");
     Require(terrain.Load(mapFile.string()) == TerrainMapDataReadResult::Success,
         "entry MAPS load failed");
     float height = terrain.getHeight(x, y);
@@ -305,13 +307,15 @@ void CheckEntryPoint(char** argv, bool second)
 
 int main(int argc, char** argv)
 {
-    bool secondEntry = argc == 6 && std::string(argv[1]) == "--entry-point-1-32-37";
-    bool entryPoint = secondEntry || (argc == 6 && std::string(argv[1]) == "--entry-point");
+    std::string_view mode = argc > 1 ? argv[1] : "";
+    bool entryPoint = argc == 6 && (mode == "--entry-point" || mode == "--entry-point-1-32-37" ||
+        mode == "--entry-point-0-31-43");
     if (!entryPoint && argc != 3 && argc != 4 && !(argc == 8 && std::string(argv[1]) == "--map-only"))
     {
         std::cerr << "Usage: forever_runtime_probe <verified-map> <verified-vmaps-dir> [mmap-data-dir]\n"
             "       forever_runtime_probe --entry-point <verified-pilot-data-dir> x y z\n"
-            "       forever_runtime_probe --entry-point-1-32-37 <verified-second-data-dir> x y z\n";
+            "       forever_runtime_probe --entry-point-1-32-37 <verified-second-data-dir> x y z\n"
+            "       forever_runtime_probe --entry-point-0-31-43 <verified-third-data-dir> x y z\n";
         return 2;
     }
     try
@@ -319,7 +323,7 @@ int main(int argc, char** argv)
         std::cout << std::setprecision(9);
         if (entryPoint)
         {
-            CheckEntryPoint(argv, secondEntry);
+            CheckEntryPoint(argv, mode);
             return 0;
         }
         if (argc == 8)
