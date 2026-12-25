@@ -101,3 +101,5 @@
 - [P5-C2e 地下候选移动](P5-LOCAL-MOVEMENT-UNDERGROUND.md)：唯一经过验证的地下 WMO 支撑约束。
 
 - [P6-A 技能数据目录](P6-SPELL-CATALOG.md)：实际 71619 法术名称 ID/效果关系与未知边界。
+
+- [P6-B 物品目录](P6-ITEM-CATALOG.md)：实际现代物品、效果与关系验证，后续变长 ItemSparse。

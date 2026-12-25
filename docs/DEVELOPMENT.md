@@ -462,4 +462,7 @@ Validate the authenticated account and response layout.
 - [x] P6-A3：只读旧出生技能与动作栏快照，按可验证现代起始职业/种族与技能目录核验候选交集。
   40组合/676技能全部命中；168动作栏法术中148名称与效果可读、20未知；8启动施法可读，2种族原始位未命中。
   Python113/113；不授予技能或施法，详见 P6-SPELL-CATALOG.md。
-- [ ] P6-B1：实际现代 Item/ItemSparse/ItemEffect/ItemXItemEffect 目录布局、可读关联及装备候选。
+- [x] P6-B1：实际现代 Item/ItemSparse/ItemEffect/ItemXItemEffect 目录布局、可读关联及装备候选。
+  Item31986、ItemClass17、ItemEffect12672、ItemXItemEffect12664，12633链接两侧可读；CategoryRaw 全部超参考宽度，保留原值。
+  普通/native CTest各2/2、Python115/115；详见 P6-ITEM-CATALOG.md。
+- [ ] P6-B2：实际 ItemSparse sparse WDC5 变长记录/offset-map、ID/copy、加密尾部只读验证。

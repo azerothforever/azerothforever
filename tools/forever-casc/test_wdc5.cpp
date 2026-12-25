@@ -727,6 +727,107 @@ int main()
         Put(abilityData, 220, 1 << 4);
         rejectSpell(abilityData, ability, 1266278);
 
+        Wdc5Table item{};
+        item.TableHash = 0x50238EC2;
+        item.LayoutHash = 0x9A2A4834;
+        item.RecordCount = 1;
+        item.FieldCount = 16;
+        item.RecordSize = 9;
+        item.RecordIds = {5};
+        item.CopyCount = 1;
+        item.RecordCopies = {{6, 5}};
+        item.Sections = {{204, 1, 0, 4, 0, 1, false}};
+        item.Columns.resize(16);
+        item.Columns[0] = {0, 0, 0, 2, {2, 0, 0}};
+        item.Columns[1] = {0, 0, 0, 2, {3, 0, 0}};
+        item.Columns[3] = {0, 0, 0, 2, {0xFFFFFFFF, 0, 0}};
+        item.Columns[7] = {0, 0, 0, 2, {7, 0, 0}};
+        Bytes itemData(225);
+        if (DescribeCatalog(itemData, item, 841626) !=
+            "itemID=5 source=5 class=2 subclass=3 inventory=-1 icon=7\n"
+            "itemID=6 source=5 class=2 subclass=3 inventory=-1 icon=7\n")
+            throw std::runtime_error("Item copy fixture differs");
+
+        auto badItem = item;
+        badItem.RecordCopies = {{6, 7}};
+        rejectSpell(itemData, badItem, 841626);
+        badItem = item;
+        badItem.Columns[1].Parameters[0] = 256;
+        rejectSpell(itemData, badItem, 841626);
+
+        Wdc5Table itemClass{};
+        itemClass.TableHash = 0xB977271E;
+        itemClass.LayoutHash = 0x35680EB8;
+        itemClass.RecordCount = 1;
+        itemClass.FieldCount = 4;
+        itemClass.RecordSize = 8;
+        itemClass.RecordIds = {3};
+        itemClass.Sections = {{204, 1, 0, 4, 0, 0, false}};
+        itemClass.Columns.resize(4);
+        itemClass.Columns[1] = {0, 0, 0, 2, {0xFFFFFFFF, 0, 0}};
+        Bytes itemClassData(216);
+        if (DescribeCatalog(itemClassData, itemClass, 1140189) != "itemClassID=3 class=-1\n")
+            throw std::runtime_error("ItemClass ID fixture differs");
+
+        Wdc5Table itemEffect{};
+        itemEffect.TableHash = 0x4002A5B1;
+        itemEffect.LayoutHash = 0x4CA77678;
+        itemEffect.RecordCount = 1;
+        itemEffect.FieldCount = 9;
+        itemEffect.RecordSize = 7;
+        itemEffect.RecordIds = {8};
+        itemEffect.CopyCount = 1;
+        itemEffect.RecordCopies = {{9, 8}};
+        itemEffect.Sections = {{204, 1, 0, 4, 0, 1, false}};
+        itemEffect.Columns.resize(9, {0, 0, 0, 2, {}});
+        itemEffect.Columns[1].Parameters[0] = 2;
+        itemEffect.Columns[2].Parameters[0] = 0xFFFFFFFF;
+        itemEffect.Columns[3].Parameters[0] = 0xFFFFFFFF;
+        itemEffect.Columns[6].Parameters[0] = 7;
+        Bytes itemEffectData(223);
+        if (DescribeCatalog(itemEffectData, itemEffect, 969941) !=
+            "itemEffectID=8 source=8 slotRaw=0 triggerRaw=2 chargesRaw=4294967295 cooldown=-1 categoryCooldown=0 "
+            "categoryRaw=0 spell=7 specRaw=0 condition=0\n"
+            "itemEffectID=9 source=8 slotRaw=0 triggerRaw=2 chargesRaw=4294967295 cooldown=-1 categoryCooldown=0 "
+            "categoryRaw=0 spell=7 specRaw=0 condition=0\n")
+            throw std::runtime_error("ItemEffect copy fixture differs");
+
+        auto rawItemEffect = itemEffect;
+        rawItemEffect.Columns[5].Parameters[0] = 65536;
+        if (DescribeCatalog(itemEffectData, rawItemEffect, 969941).find("categoryRaw=65536") == std::string::npos)
+            throw std::runtime_error("ItemEffect out-of-width raw value truncated");
+
+        auto badItemEffect = itemEffect;
+        badItemEffect.LayoutHash++;
+        rejectSpell(itemEffectData, badItemEffect, 969941);
+
+        Wdc5Table itemLink{};
+        itemLink.TableHash = 0x00CB674F;
+        itemLink.LayoutHash = 0x96F083AD;
+        itemLink.RecordCount = 1;
+        itemLink.FieldCount = 1;
+        itemLink.RecordSize = 3;
+        itemLink.RecordIds = {7};
+        itemLink.Sections = {{204, 1, 0, 4, 20, 0, false}};
+        itemLink.Columns = {{0, 0, 0, 2, {8, 0, 0}}};
+        Bytes itemLinkData(231);
+        Put(itemLinkData, 184, 1);
+        Put(itemLinkData, 211, 1);
+        Put(itemLinkData, 215, 5);
+        Put(itemLinkData, 219, 5);
+        Put(itemLinkData, 223, 5);
+        if (DescribeCatalog(itemLinkData, itemLink, 3177687) != "itemEffectLinkID=7 item=5 effect=8\n")
+            throw std::runtime_error("ItemXItemEffect parent relationship fixture differs");
+
+        Put(itemLinkData, 227, 1);
+        rejectSpell(itemLinkData, itemLink, 3177687);
+        Put(itemLinkData, 227, 0);
+        Put(itemLinkData, 219, 6);
+        rejectSpell(itemLinkData, itemLink, 3177687);
+        auto badLink = itemLink;
+        badLink.Sections[0].RelationBytes = 19;
+        rejectSpell(itemLinkData, badLink, 3177687);
+
         bool rejected = false;
         Put(inlineData, 156, 0);
         try

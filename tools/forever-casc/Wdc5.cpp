@@ -740,6 +740,107 @@ void DescribeSkillLineAbility(Bytes data, Wdc5Table const& table, std::ostringst
     }
 }
 
+std::int32_t SignedCatalogByte(std::uint32_t value);
+
+template<class Describe>
+void DescribeCatalogCopies(Bytes data, Wdc5Table const& table, Wdc5Section const& section,
+    std::ostringstream& out, char const* label, Describe describe)
+{
+    std::unordered_map<std::uint32_t, std::string> values;
+    values.reserve(table.RecordIds.size());
+    for (std::uint32_t index = 0; index < section.RecordCount; ++index)
+    {
+        auto row = SectionRecord(data, table, section, index);
+        auto [value, inserted] = values.emplace(row.SourceId, describe(row));
+        Require(row.SourceId && inserted, "invalid item catalog record");
+        out << label << '=' << row.SourceId << " source=" << row.SourceId << value->second << '\n';
+    }
+
+    for (auto const& [id, source] : table.RecordCopies)
+    {
+        auto value = values.find(source);
+        Require(id && value != values.end(), "item catalog copy source unavailable");
+        out << label << '=' << id << " source=" << source << value->second << '\n';
+    }
+}
+
+void DescribeItem(Bytes data, Wdc5Table const& table, std::ostringstream& out)
+{
+    (void)ReadableCatalogIds(table, 0x50238EC2, 0x9A2A4834, 16, 65536);
+    auto const& section = SingleReadableSection(table);
+    Require(table.RecordSize == 9 && section.IdBytes == std::uint64_t(section.RecordCount) * 4 &&
+        !section.RelationBytes, "unverified Item record layout");
+    DescribeCatalogCopies(data, table, section, out, "itemID", [&](RecordView const& row)
+    {
+        auto scalar = [&](std::size_t field, std::size_t width = 4)
+        {
+            return ReadScalar32(data, row.Record, table, field, row.SourceId, width);
+        };
+        auto subclass = scalar(1, 1);
+        Require(subclass <= 255, "Item subclass outside uint8");
+        std::ostringstream fields;
+        fields << " class=" << std::bit_cast<std::int32_t>(scalar(0)) << " subclass=" << subclass
+            << " inventory=" << SignedCatalogByte(scalar(3, 1))
+            << " icon=" << std::bit_cast<std::int32_t>(scalar(7));
+        return fields.str();
+    });
+}
+
+void DescribeItemClass(Bytes data, Wdc5Table const& table, std::ostringstream& out)
+{
+    (void)CompleteCatalogIds(table, 0xB977271E, 0x35680EB8, 4, 256);
+    auto const& section = SingleReadableSection(table);
+    Require(table.RecordSize == 8 && section.IdBytes == std::uint64_t(section.RecordCount) * 4 &&
+        !section.RelationBytes && !table.CopyCount, "unverified ItemClass record layout");
+    for (std::uint32_t index = 0; index < section.RecordCount; ++index)
+    {
+        auto row = SectionRecord(data, table, section, index);
+        auto cls = SignedCatalogByte(ReadScalar32(data, row.Record, table, 1, row.SourceId, 1));
+        Require(row.SourceId, "invalid ItemClass record ID");
+        out << "itemClassID=" << row.SourceId << " class=" << cls << '\n';
+    }
+}
+
+void DescribeItemEffect(Bytes data, Wdc5Table const& table, std::ostringstream& out)
+{
+    (void)ReadableCatalogIds(table, 0x4002A5B1, 0x4CA77678, 9, 32768);
+    auto const& section = SingleReadableSection(table);
+    Require(table.RecordSize == 7 && section.IdBytes == std::uint64_t(section.RecordCount) * 4 &&
+        !section.RelationBytes, "unverified ItemEffect record layout");
+    DescribeCatalogCopies(data, table, section, out, "itemEffectID", [&](RecordView const& row)
+    {
+        auto scalar = [&](std::size_t field, std::size_t width = 4)
+        {
+            return ReadScalar32(data, row.Record, table, field, row.SourceId, width);
+        };
+        // Keep the exact narrow-field storage values. ItemEffect category has observed values beyond uint16.
+        std::ostringstream fields;
+        fields << " slotRaw=" << scalar(0, 1) << " triggerRaw=" << scalar(1, 1)
+            << " chargesRaw=" << scalar(2, 2)
+            << " cooldown=" << std::bit_cast<std::int32_t>(scalar(3))
+            << " categoryCooldown=" << std::bit_cast<std::int32_t>(scalar(4)) << " categoryRaw=" << scalar(5, 2)
+            << " spell=" << std::bit_cast<std::int32_t>(scalar(6)) << " specRaw=" << scalar(7, 2)
+            << " condition=" << std::bit_cast<std::int32_t>(scalar(8));
+        return fields.str();
+    });
+}
+
+void DescribeItemEffectLinks(Bytes data, Wdc5Table const& table, std::ostringstream& out)
+{
+    (void)ReadableCatalogIds(table, 0x00CB674F, 0x96F083AD, 1, 32768);
+    auto const& section = SingleReadableSection(table);
+    Require(table.RecordSize == 3 && section.IdBytes == std::uint64_t(section.RecordCount) * 4 &&
+        !table.CopyCount, "unverified ItemXItemEffect record layout");
+    auto parents = ReadSectionParents(data, table, section);
+    for (std::uint32_t index = 0; index < section.RecordCount; ++index)
+    {
+        auto row = SectionRecord(data, table, section, index);
+        auto effect = std::bit_cast<std::int32_t>(ReadScalar32(data, row.Record, table, 0, row.SourceId));
+        Require(row.SourceId && parents[index], "invalid ItemXItemEffect record identity");
+        out << "itemEffectLinkID=" << row.SourceId << " item=" << parents[index] << " effect=" << effect << '\n';
+    }
+}
+
 std::string NameHex(std::string const& name)
 {
     Require(name.size() <= 512, "catalog name outside bound");
@@ -814,6 +915,14 @@ std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fi
         DescribeSkillLine(data, table, out);
     else if (fileDataId == 1266278)
         DescribeSkillLineAbility(data, table, out);
+    else if (fileDataId == 841626)
+        DescribeItem(data, table, out);
+    else if (fileDataId == 1140189)
+        DescribeItemClass(data, table, out);
+    else if (fileDataId == 969941)
+        DescribeItemEffect(data, table, out);
+    else if (fileDataId == 3177687)
+        DescribeItemEffectLinks(data, table, out);
     else if (fileDataId == 841620)
     {
         auto ids = CompleteCatalogIds(table, 0x13C403A5, 0x44BD453C, 14, 2048);
