@@ -10,9 +10,11 @@ import subprocess
 from run_map_batch import BASE, NATIVE, ROOT
 from verify_dry_collision_tile import vertical_mesh_hits
 from verify_entity_surface_evidence import classify, independent_samples, samples, MODERN_HASHES
+from verify_entity_candidate_adapter import display, entity_row, evaluate
+from verify_display_asset_headers import load_catalogs, load_headers
 from verify_entity_terrain_evidence import load_grid, verify_samples, world_ray
 from verify_entry_collision import files
-from verify_local_spawn_candidates import collect_candidates, load, spawns
+from verify_local_spawn_candidates import collect_candidates, load, spawns, templates
 from verify_object_inventory import tokens
 from verify_sixth_wmo_bounds import internal, local_point, KEY
 from verify_start_candidates import float32, root_index, tile_for, verified_artifacts
@@ -145,7 +147,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client", type=Path, default=Path("C:/wow/World of Warcraft"))
     parser.add_argument("--terrain", action="store_true", help="also verify independent terrain rays")
+    parser.add_argument("--candidate-state", action="store_true", help="compare actual local evidence with C++ state")
     args = parser.parse_args()
+    if args.candidate_state and not args.terrain:
+        parser.error("--candidate-state requires --terrain")
     manifest = BASE / "map-inventory-71619-v1.tsv"
     if manifest.resolve() != manifest or not 0 < manifest.stat().st_size <= 2 * 1024**2:
         raise ValueError("unsafe source inventory")
@@ -153,7 +158,7 @@ def main():
     roots = root_index(content)
     paths = verified_artifacts(BATCHES, content)
     snapshots = {key: files(BASE / folder / "vmaps", count) for key, (folder, _, count) in TILES.items()}
-    points = run(args.client, "verify_world_local_geometry.py")["points"]
+    points = run(args.client, "verify_world_local_geometry.py", *(("--fixture",) if args.candidate_state else ()))["points"]
     if (len(points) != 8 or {tuple(p["tile"]) for p in points} != TILES.keys()
             or any(p["classification"] != "candidate_local_geometry_match" for p in points)):
         raise ValueError("incomplete verified entry geometry")
@@ -161,6 +166,13 @@ def main():
                                            spawns("gameobject", load("gameobject")))
     if len(unique) != 513:
         raise ValueError("unexpected candidate snapshot")
+    display_by_entity = {}
+    if args.candidate_state:
+        catalogs = load_catalogs(args.client)
+        headers = load_headers(args.client, catalogs)
+        npc, go = templates(load("creature_template_model"), load("gameobject_template"))
+        display_by_entity = {(kind, row[0]): display(kind, row, npc, go, catalogs, headers)
+                             for kind, row in unique.values()}
     grouped = defaultdict(list)
     for kind, row in unique.values():
         _, _, mid, zone, _, _, _, coords = row
@@ -188,6 +200,7 @@ def main():
             terrain[key] = square, path, digest, count
     fields, group = sixth_group()
     reports, overall, per_entity = [], Counter(), defaultdict(set)
+    assessed, candidate_displays = Counter(), Counter()
     for point, candidates in zip(points, matches):
         key = tuple(point["tile"])
         identity = (*key, roots[key]["wdt_id"], roots[key]["root_adt"])
@@ -195,6 +208,7 @@ def main():
         xyz = {row[-1][:3] for _, row in candidates}
         native = query_static(identity, start, xyz)
         count, by_kind, raw = Counter(), defaultdict(Counter), defaultdict(Counter)
+        entity_rows = []
         for kind, row in candidates:
             evidence = native[row[-1][:3]]
             surface = surfaces[kind, row[0]]
@@ -202,12 +216,18 @@ def main():
             if args.terrain:
                 terrain_status = world_ray(terrain[key][0], identity, start[:3], row[-1][:3])
                 statuses += (terrain_status, statuses[-1] + "/" + terrain_status)
+            if args.candidate_state:
+                reference = display_by_entity[kind, row[0]]
+                entity_rows.append(entity_row(kind, row, evidence["start_los"], terrain_status, reference))
+                candidate_displays[reference[-1]] += 1
             count.update(statuses)
             by_kind[kind].update(statuses)
             per_entity[kind, row[0]].add(evidence["start_los"])
             if key == KEY:
                 for category, result in group_projection(row[-1][:3], evidence, fields, group).items():
                     raw[category][result] += 1
+        if args.candidate_state:
+            assessed.update(evaluate(point, identity, entity_rows))
         overall.update(count)
         reports.append(dict(tile=key, orientation=start[3], entities=len(candidates), unique_xyz=len(xyz),
                             counts=dict(count), kinds={k: dict(v) for k, v in by_kind.items()},
@@ -218,7 +238,12 @@ def main():
         raise ValueError("terrain artifacts changed")
     unique_los = Counter("mixed" if len(results) == 2 else "clear_only" if True in results else "blocked_only"
                          for results in per_entity.values())
-    print(json.dumps(dict(unique_entities=len(unique), point_entity_pairs=sum(len(c) for c in matches),
+    if args.candidate_state and (sum(assessed.values()) != 675 or assessed["obstructed"] != 55
+            or assessed["below"] != 1 or assessed["unavailable"] != 1
+            or assessed["candidate_match"] + assessed["display_unresolved"] != 618):
+        raise ValueError("candidate state aggregate differs from D4c")
+    print(json.dumps(dict(candidate_state=dict(assessed), display_pairs=dict(candidate_displays),
+                          unique_entities=len(unique), point_entity_pairs=sum(len(c) for c in matches),
                           unique_los=dict(unique_los), pair_counts=dict(overall), points=reports,
                           native_static_only=not args.terrain, terrain_sample_points=sum(v[3] for v in terrain.values()), not_spawn_or_visibility_authorization=True), sort_keys=True))
 

@@ -3,13 +3,17 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "ModernWorldCandidateState.h"
+#include "WorldEntryFixture.h"
 #include <array>
 #include <bit>
 #include <cstdint>
 #include <initializer_list>
 #include <iostream>
 #include <limits>
+#include <sstream>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <vector>
 
 using namespace Forever::World;
@@ -194,6 +198,72 @@ void EntityTests()
     Check(state.Observe(Identity, Location, Movement(0, 0)) == MovementObservation::StationaryObservation,
         "entity assessments do not mutate movement");
 }
+std::string ReadLine(std::istream& input)
+{
+    std::array<char, 512> buffer{};
+    if (!input.getline(buffer.data(), buffer.size()) || input.eof())
+        throw std::runtime_error("missing or oversized entity line");
+
+    return std::string(buffer.data(), static_cast<std::size_t>(input.gcount() - 1));
+}
+
+char const* EntityName(LocalEntityAssessment result)
+{
+    switch (result)
+    {
+        case LocalEntityAssessment::EvidenceUnavailable: return "unavailable";
+        case LocalEntityAssessment::LocalObstruction: return "obstructed";
+        case LocalEntityAssessment::BelowTerrainNeedsSupport: return "below";
+        case LocalEntityAssessment::DisplayUnresolved: return "display_unresolved";
+        case LocalEntityAssessment::CandidateLocalEvidenceMatch: return "candidate_match";
+    }
+    throw std::runtime_error("unknown entity result");
+}
+
+void EntityFixture(int argc, char** argv, std::istream& input)
+{
+    Check(argc == 24 || argc == 34, "wrong entity fixture origin fields");
+    auto origin = Test::ParseLocation(argv, Identity, Guid);
+    auto geometry = Test::ParseLocal(argc, argv, origin);
+    ModernWorldCandidateState state(Identity);
+    Check(state.Initialize(Request, origin, geometry, 17).has_value(), "invalid fixture origin");
+    Check(state.SelectMover(Identity, origin, Mover), "invalid fixture mover");
+    auto const& t = geometry.Terrain;
+    LocalEntityTile tile{t.Build, t.Map, t.TileX, t.TileY, t.Wdt, t.Root};
+    auto count = Test::Parse<std::uint32_t>(ReadLine(input));
+    Check(count <= 512, "entity fixture count exceeded");
+    std::vector<LocalEntityCandidate> candidates;
+    candidates.reserve(count);
+    for (std::uint32_t i = 0; i < count; ++i)
+    {
+        std::istringstream row(ReadLine(input));
+        std::array<std::string, 12> fields;
+        for (auto& field : fields)
+            Check(bool(row >> field), "truncated entity field");
+
+        std::string extra;
+        Check(!(row >> extra), "unexpected entity field");
+        auto kind = Test::Parse<std::uint32_t>(fields[0]);
+        auto stat = Test::Parse<std::uint32_t>(fields[7]);
+        auto ground = Test::Parse<std::uint32_t>(fields[8]);
+        auto header = Test::Parse<std::uint32_t>(fields[11]);
+        Check(kind <= 1 && stat <= 2 && ground <= 3 && header <= 4, "entity fixture enum out of range");
+        LocalEntitySnapshot entity{static_cast<LocalEntityKind>(kind), Test::Parse<std::uint32_t>(fields[1]),
+            Test::Parse<std::int32_t>(fields[2]), {Test::Parse<float>(fields[3]), Test::Parse<float>(fields[4]),
+                Test::Parse<float>(fields[5]), Test::Parse<float>(fields[6])}};
+        LocalEntityEvidence evidence{origin, tile, entity, static_cast<StaticRayStatus>(stat),
+            static_cast<GroundRayStatus>(ground), Test::Parse<std::uint32_t>(fields[9]),
+            Test::Parse<std::uint32_t>(fields[10]), static_cast<DisplayHeaderStatus>(header)};
+        candidates.push_back({entity, evidence});
+    }
+
+    Check(input.peek() == std::char_traits<char>::eof(), "extra entity fixture input");
+    auto results = state.AssessEntities(Identity, origin, {origin, tile, candidates});
+    Check(results && results->size() == count, "entity batch rejected");
+    std::cout << "entity_assessments=" << count << '\n';
+    for (auto result : *results)
+        std::cout << EntityName(result) << '\n';
+}
 void Tests()
 {
     using R = MovementObservation;
@@ -287,12 +357,20 @@ void Tests()
 }
 }
 
-int main()
+int main(int argc, char** argv)
 {
     try
     {
-        Tests();
-        EntityTests();
+        if (argc == 1)
+        {
+            Tests();
+            EntityTests();
+        }
+        else
+        {
+            Check(std::string_view(argv[1]) == "--entities", "unexpected argument");
+            EntityFixture(argc, argv, std::cin);
+        }
     }
     catch (std::exception const& error)
     {

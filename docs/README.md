@@ -81,3 +81,5 @@
 - [P5-D4c 实体地形射线证据](P5-ENTITY-TERRAIN-EVIDENCE.md)：675 组静态/地形交叉统计，24 组明确穿越。
 
 - [P5-D5 实体候选 scope](P5-ENTITY-CANDIDATE-SCOPE.md)：完整起点、实体、图块与显示及射线证据绑定。
+
+- [P5-D5b 实际实体证据适配器](P5-ENTITY-CANDIDATE-ADAPTER.md)：675 组真实局部验证与 C++ 逐条一致。

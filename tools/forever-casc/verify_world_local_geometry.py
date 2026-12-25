@@ -31,7 +31,7 @@ def xyz(point):
     return tuple(map(float32, point["legacy_xyz"]))
 
 
-def compare_point(point, native, underground=False):
+def compare_point(point, native, underground=False, fixture=False):
     tile = key(point)
     pos = xyz(point)
     if tuple(map(float32, native["xyz"])) != pos:
@@ -70,14 +70,18 @@ def compare_point(point, native, underground=False):
     result = subprocess.run([str(EXE), *map(str, args)], check=True, capture_output=True, text=True, timeout=20)
     if result.stdout.strip() != "candidate_local_geometry_match":
         raise ValueError(f"local candidate rejected: {tile} {pos} {result.stdout.strip()}")
-    return dict(tile=tile, xyz=pos, orientation=point["legacy_orientation"],
+    report = dict(tile=tile, xyz=pos, orientation=point["legacy_orientation"],
                 support="underground_wmo" if underground else "terrain", distance=distance,
-                local_path_verified="path_polygons" in native, classification=result.stdout.strip())
+                  local_path_verified="path_polygons" in native, classification=result.stdout.strip())
+    if fixture:
+        report["fixture"] = args[1:]
+    return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client", type=Path, default=Path("C:/wow/World of Warcraft"))
+    parser.add_argument("--fixture", action="store_true", help="include offline test geometry arguments")
     args = parser.parse_args()
     points = run(args.client, "verify_start_candidates.py",
                  *(v for batch in BATCHES for v in ("--batch-name", batch)))["points"]
@@ -100,12 +104,12 @@ def main():
                 raise ValueError("native point count differs")
             native_by_point = {(tuple(map(float32, n["xyz"])), n["orientation"]): n for n in candidates}
             for p in matches:
-                rows.append(compare_point(p, native_by_point[(xyz(p), p["legacy_orientation"])]))
+                rows.append(compare_point(p, native_by_point[(xyz(p), p["legacy_orientation"])], fixture=args.fixture))
         else:
             if len(candidates) != 1:
                 raise ValueError("unexpected modern geometry count")
             for p in matches:
-                rows.append(compare_point(p, candidates[0], candidates[0] is underground))
+                rows.append(compare_point(p, candidates[0], candidates[0] is underground, fixture=args.fixture))
     if len(rows) != len(points) or len(reports) != 6:
         raise ValueError("incomplete local geometry coverage")
     print(json.dumps(dict(points=rows, counts=dict(collections.Counter(r["support"] for r in rows)),

@@ -412,4 +412,7 @@ Validate the authenticated account and response layout.
   逐条实体绑定，512 条、60m、重复/非有限/错误身份拒绝；地形、静态、地下、文件头缺证据分支。
   实际 D4c 聚合分类交叉复核 55 受阻、1 地下、1 未知、618 地表上方且静态无阻挡（display 未逐条验证）。
   非 DB 协议 CTest25/25、Python93/93、style 通过，详见 P5-ENTITY-CANDIDATE-SCOPE.md。
-- [ ] P5-D5b：严格有界离线适配器，将实际逐条证据与 C++ 契约关联，不赋予真实客户端可见性或生成权限。
+- [x] P5-D5b：实际 675 组逐条 Python/C++ 候选分类相同，55 局部受阻、1 地下、1 不确定、
+  559 显示待确认、59 单一 MD21 文件头及局部无遮挡证据。535 显示 ID 目录未解析、45 模型不唯一、
+  95 组单一 MD21；非 DB 协议26/26、Python95/95、style通过。详见 P5-ENTITY-CANDIDATE-ADAPTER.md。
+  尚未验证真实跨版本显示语义、客户端可见性或实体生成。
