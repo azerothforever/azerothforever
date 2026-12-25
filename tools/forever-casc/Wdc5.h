@@ -65,6 +65,22 @@ Wdc5Table ReadWdc5(std::span<std::uint8_t const> data);
 // are accounted for, but never treated as records that have been read.
 Wdc5Table ReadWdc5Prefix(std::span<std::uint8_t const> data, std::size_t fileSize);
 
+struct Wdc5SparseRecord
+{
+    std::uint32_t Id, SourceId, Offset;
+    std::uint16_t Length;
+};
+
+struct Wdc5ItemSparseCatalog
+{
+    std::uint32_t TableHash, LayoutHash, DeclaredRecords, UnavailableRecords, EncryptedSections;
+    std::uint32_t ReadableCopies, UnavailableCopies, DataStart, CatalogOffset, ExternalIdMismatches;
+    std::vector<Wdc5SparseRecord> Records;
+};
+
+// Only the verified 71619 ItemSparse layout; variable records are not interpreted.
+Wdc5ItemSparseCatalog ReadItemSparsePrefix(std::span<std::uint8_t const> data, std::size_t fileSize);
+
 struct Wdc5MapReference
 {
     std::uint32_t MapId;

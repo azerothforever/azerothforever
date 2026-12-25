@@ -828,6 +828,96 @@ int main()
         badLink.Sections[0].RelationBytes = 19;
         rejectSpell(itemLinkData, badLink, 3177687);
 
+        // Two variable rows, one copy and an explicitly unavailable encrypted tail.
+        Bytes sparse(2240, 0);
+        Put(sparse, 0, 0x35434457);
+        Put(sparse, 4, 5);
+        Put(sparse, 136, 3);
+        Put(sparse, 140, 68);
+        Put(sparse, 144, 308);
+        Put(sparse, 152, 0x919BE54E);
+        Put(sparse, 156, 0x6FCC3191);
+        Put(sparse, 160, 1);
+        Put(sparse, 164, 10);
+        Put(sparse, 172, 5);
+        Put(sparse, 176, 68);
+        Put(sparse, 180, 307);
+        Put(sparse, 188, 68 * 24);
+        Put(sparse, 200, 2);
+        Put(sparse, 212, 2196);
+        Put(sparse, 216, 2);
+        Put(sparse, 224, 2204);
+        Put(sparse, 228, 8);
+        Put(sparse, 236, 2);
+        Put(sparse, 240, 1);
+        Put(sparse, 244, 1);
+        Put(sparse, 252, 2240);
+        Put(sparse, 256, 1);
+        Put(sparse, 264, 2243);
+        Put(sparse, 268, 4);
+        Put(sparse, 276, 1);
+        Put(sparse, 2188, 1);
+        Put(sparse, 2192, 9);
+        Put(sparse, 2204, 2);
+        Put(sparse, 2208, 3);
+        Put(sparse, 2212, 8);
+        Put(sparse, 2216, 2);
+        Put(sparse, 2220, 2196);
+        sparse[2224] = 3;
+        Put(sparse, 2226, 2199);
+        sparse[2230] = 5;
+        Put(sparse, 2232, 2);
+        Put(sparse, 2236, 3);
+        auto sparseRows = ReadItemSparsePrefix(sparse, 2257);
+        if (sparseRows.Records.size() != 3 || sparseRows.ReadableCopies != 1 ||
+            sparseRows.UnavailableRecords != 1 || sparseRows.ExternalIdMismatches != 0 ||
+            sparseRows.Records[2].Id != 8 || sparseRows.Records[2].SourceId != 2 ||
+            sparseRows.Records[2].Offset != 2196 || sparseRows.Records[2].Length != 3)
+            throw std::runtime_error("ItemSparse variable directory fixture differs");
+
+        auto rejectSparse = [&](Bytes const& bytes, std::size_t logicalSize = 2257)
+        {
+            try { (void)ReadItemSparsePrefix(bytes, logicalSize); }
+            catch (std::runtime_error const&) { return; }
+            throw std::runtime_error("invalid ItemSparse catalog accepted");
+        };
+        auto badSparse = sparse;
+        Put(badSparse, 156, 1);
+        rejectSparse(badSparse);
+        badSparse = sparse;
+        Put(badSparse, 2208, 2);
+        rejectSparse(badSparse);
+        badSparse = sparse;
+        Put(badSparse, 2216, 9);
+        rejectSparse(badSparse);
+        badSparse = sparse;
+        Put(badSparse, 2226, 2198);
+        rejectSparse(badSparse);
+        badSparse = sparse;
+        badSparse[2224] = 0;
+        rejectSparse(badSparse);
+        badSparse = sparse;
+        Put(badSparse, 252, 2239);
+        rejectSparse(badSparse);
+        badSparse = sparse;
+        Put(badSparse, 2188, 2);
+        rejectSparse(badSparse);
+        badSparse = sparse;
+        badSparse.pop_back();
+        rejectSparse(badSparse);
+        rejectSparse(sparse, 2256);
+        badSparse = sparse;
+        Put(badSparse, 2236, 4);
+        rejectSparse(badSparse);
+        badSparse = sparse;
+        Put(badSparse, 152, 1);
+        rejectSparse(badSparse);
+        bool genericSparseRejected = false;
+        try { (void)ReadWdc5Prefix(sparse, 2257); }
+        catch (std::runtime_error const&) { genericSparseRejected = true; }
+        if (!genericSparseRejected)
+            throw std::runtime_error("generic non-sparse reader accepted ItemSparse");
+
         bool rejected = false;
         Put(inlineData, 156, 0);
         try

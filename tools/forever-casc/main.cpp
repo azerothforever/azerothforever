@@ -1906,6 +1906,27 @@ int main(int argc, char** argv)
 
     try
     {
+        if (fileDataId == 1572924)
+        {
+            auto catalog = ReadItemSparsePrefix(data, static_cast<std::size_t>(size));
+            std::cout << "build=" << product.BuildNumber << " fileDataId=" << fileDataId << " bytes=" << size
+                << " format=WDC5\n";
+            std::cout << "tableHash=0x" << std::uppercase << std::hex << catalog.TableHash
+                << " layoutHash=0x" << catalog.LayoutHash << std::dec << '\n';
+            std::cout << "records_declared=" << catalog.DeclaredRecords
+                << " readable_records=" << catalog.Records.size() - catalog.ReadableCopies
+                << " unavailable_records=" << catalog.UnavailableRecords
+                << " encrypted_sections=" << catalog.EncryptedSections << " copies=" << catalog.ReadableCopies
+                << " unavailable_copies=" << catalog.UnavailableCopies << '\n';
+            std::cout << "sparse_catalog data_start=" << catalog.DataStart << " catalog_offset=" << catalog.CatalogOffset
+                << " prefix_bytes=" << data.size() << " external_id_mismatches=" << catalog.ExternalIdMismatches << '\n';
+            for (auto const& row : catalog.Records)
+                std::cout << "itemSparseID=" << row.Id << " source=" << row.SourceId
+                    << " offset=" << row.Offset << " length=" << row.Length << '\n';
+
+            return 3;
+        }
+
         Wdc5Table table = partial ? ReadWdc5Prefix(data, static_cast<std::size_t>(size)) : ReadWdc5(data);
         std::cout << "build=" << product.BuildNumber << " fileDataId=" << fileDataId << " bytes=" << size
             << " format=WDC5\n";

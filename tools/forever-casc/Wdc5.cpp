@@ -290,6 +290,134 @@ Wdc5Table ReadWdc5Prefix(Bytes data, std::size_t fileSize)
     return ReadWdc5Impl(data, fileSize, true);
 }
 
+Wdc5ItemSparseCatalog ReadItemSparsePrefix(Bytes data, std::size_t fileSize)
+{
+    Require(data.size() < fileSize && fileSize <= 16 * 1024 * 1024, "invalid ItemSparse prefix or size");
+    auto header = Slice(data, 0, HeaderSize);
+    Require(U32(header, 0) == 0x35434457 && U32(header, 4) == 5 &&
+        U32(header, 140) == 68 && U32(header, 144) == 308 && U32(header, 148) == 0 &&
+        U32(header, 152) == 0x919BE54E && U32(header, 156) == 0x6FCC3191 && U32(header, 172) == 5 &&
+        U32(header, 176) == 68 && U32(header, 180) == 307 && U32(header, 184) == 0 &&
+        U32(header, 188) == 68 * ColumnSize && U32(header, 192) == 0 && U32(header, 196) == 0,
+        "unverified ItemSparse header layout");
+
+    Wdc5ItemSparseCatalog catalog{};
+    catalog.TableHash = U32(header, 152);
+    catalog.LayoutHash = U32(header, 156);
+    catalog.DeclaredRecords = U32(header, 136);
+    auto minId = U32(header, 160), maxId = U32(header, 164), sectionCount = U32(header, 200);
+    Require(catalog.DeclaredRecords > 0 && catalog.DeclaredRecords <= 65536 &&
+        minId <= maxId && sectionCount >= 2 && sectionCount <= 64, "invalid ItemSparse catalog bounds");
+
+    std::size_t pos = HeaderSize;
+    auto sections = Take(data, pos, std::uint64_t(sectionCount) * SectionSize);
+    Take(data, pos, 68 * 4);
+    auto columns = Take(data, pos, 68 * ColumnSize);
+    for (std::size_t i = 0; i < columns.size(); i += ColumnSize)
+        Require(U32(columns, i + 4) == 0 && U32(columns, i + 8) == 0, "unexpected ItemSparse compression");
+
+    // The unencrypted metadata lists unavailable record IDs; only skip their bounded size, never use them.
+    for (std::size_t i = 0; i < sections.size(); i += SectionSize)
+    {
+        if (!Read(sections, i, 8))
+            continue;
+
+        auto count = U32(data, pos);
+        pos += 4;
+        Require(count <= std::uint64_t(U32(sections, i + 12)) + U32(sections, i + 36),
+            "ItemSparse encrypted ID metadata exceeds declaration");
+        Take(data, pos, std::uint64_t(count) * 4);
+    }
+
+    std::uint32_t readableCount = 0;
+    std::uint64_t totalRecords = 0;
+    for (std::size_t i = 0; i < sections.size(); i += SectionSize)
+    {
+        bool encrypted = Read(sections, i, 8) != 0;
+        auto offset = U32(sections, i + 8), count = U32(sections, i + 12);
+        auto directory = U32(sections, i + 20), idBytes = U32(sections, i + 24);
+        auto copies = U32(sections, i + 36);
+        Require(encrypted == (i != 0) && count && count <= catalog.DeclaredRecords &&
+            U32(sections, i + 16) == 0 && idBytes == std::uint64_t(count) * 4 &&
+            U32(sections, i + 28) == 0 && U32(sections, i + 32) == count &&
+            copies <= 65536 && offset == pos && offset < directory && directory <= fileSize,
+            "invalid ItemSparse section metadata");
+        std::uint64_t end = std::uint64_t(directory) + std::uint64_t(count) * 10 +
+            std::uint64_t(copies) * 8 + idBytes;
+        Require(end <= fileSize, "ItemSparse section outside logical file");
+        totalRecords += count;
+        pos = static_cast<std::size_t>(end);
+
+        if (encrypted)
+        {
+            Require(offset >= data.size(), "ItemSparse encrypted section in readable prefix");
+            catalog.UnavailableRecords += count;
+            catalog.UnavailableCopies += copies;
+            ++catalog.EncryptedSections;
+            continue;
+        }
+
+        Require(end == data.size(), "ItemSparse readable catalog boundary differs");
+        catalog.ReadableCopies = copies;
+        catalog.DataStart = offset;
+        catalog.CatalogOffset = directory;
+        readableCount = count;
+    }
+
+    Require(totalRecords == catalog.DeclaredRecords && pos == fileSize && readableCount &&
+        std::uint64_t(readableCount) + catalog.ReadableCopies <= 65536, "ItemSparse coverage differs");
+
+    pos = catalog.CatalogOffset;
+    auto ids = Take(data, pos, std::uint64_t(readableCount) * 4);
+    auto copies = Take(data, pos, std::uint64_t(catalog.ReadableCopies) * 8);
+    auto entries = Take(data, pos, std::uint64_t(readableCount) * 6);
+    auto externalIds = Take(data, pos, std::uint64_t(readableCount) * 4);
+    Require(pos == data.size(), "unexpected ItemSparse catalog tail");
+
+    std::unordered_map<std::uint32_t, std::size_t> sources;
+    catalog.Records.reserve(readableCount + catalog.ReadableCopies);
+    for (std::uint32_t i = 0; i < readableCount; ++i)
+    {
+        auto id = U32(ids, std::size_t(i) * 4);
+        auto offset = U32(entries, std::size_t(i) * 6);
+        auto length = U16(entries, std::size_t(i) * 6 + 4);
+        Require(id && id >= minId && id <= maxId && sources.emplace(id, catalog.Records.size()).second,
+            "invalid or duplicate ItemSparse catalog ID");
+        Require(length && length <= 8192 && offset >= catalog.DataStart &&
+            std::uint64_t(offset) + length <= catalog.CatalogOffset, "ItemSparse record outside data range");
+        if (U32(externalIds, std::size_t(i) * 4) != id)
+            ++catalog.ExternalIdMismatches;
+
+        catalog.Records.push_back({id, id, offset, length});
+    }
+
+    Require(catalog.ExternalIdMismatches == 0, "ItemSparse external ID table differs");
+
+    auto ordered = catalog.Records;
+    std::sort(ordered.begin(), ordered.end(),
+        [](Wdc5SparseRecord const& a, Wdc5SparseRecord const& b) { return a.Offset < b.Offset; });
+    std::uint64_t recordEnd = catalog.DataStart;
+    for (auto const& row : ordered)
+    {
+        Require(row.Offset == recordEnd, "ItemSparse records overlap or have gaps");
+        recordEnd += row.Length;
+    }
+
+    Require(recordEnd == catalog.CatalogOffset, "ItemSparse record coverage differs");
+    std::unordered_set<std::uint32_t> copyIds;
+    for (std::size_t i = 0; i < copies.size(); i += 8)
+    {
+        auto id = U32(copies, i), source = U32(copies, i + 4);
+        auto found = sources.find(source);
+        Require(id && id >= minId && id <= maxId && !sources.contains(id) && copyIds.insert(id).second &&
+            found != sources.end(), "invalid duplicate or unavailable ItemSparse copy");
+        auto row = catalog.Records[found->second];
+        catalog.Records.push_back({id, source, row.Offset, row.Length});
+    }
+
+    return catalog;
+}
+
 namespace
 {
 std::uint32_t ReadBits(Bytes record, std::uint64_t offset, std::uint32_t width)

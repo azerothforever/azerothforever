@@ -465,4 +465,7 @@ Validate the authenticated account and response layout.
 - [x] P6-B1：实际现代 Item/ItemSparse/ItemEffect/ItemXItemEffect 目录布局、可读关联及装备候选。
   Item31986、ItemClass17、ItemEffect12672、ItemXItemEffect12664，12633链接两侧可读；CategoryRaw 全部超参考宽度，保留原值。
   普通/native CTest各2/2、Python115/115；详见 P6-ITEM-CATALOG.md。
-- [ ] P6-B2：实际 ItemSparse sparse WDC5 变长记录/offset-map、ID/copy、加密尾部只读验证。
+- [x] P6-B2a：实际 ItemSparse sparse WDC5 变长记录/offset-map、ID/copy、加密尾部只读验证。
+  19327原始变长记录/54 copy，19381全部命中 Item；312..544 bytes、无间隙重叠，外部ID零差异，90加密未知。
+  普通/native各2/2、Python116/116；详见 P6-ITEM-CATALOG.md。
+- [ ] P6-B2b：实际 ItemSparse 变长字符串、数值字段宽度与最低必要物品字段证据。

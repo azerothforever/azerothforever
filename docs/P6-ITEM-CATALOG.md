@@ -55,3 +55,28 @@ ItemXItemEffect 12664 可读完整关系，其 item/effect 组合全部唯一，
 ItemSparse 实际 WDC5 layout 6FCC3191，19417 声明、首段19327/54 copy，17 sections，
 recordSize308、fields68、flags5、packedOffset307、pallet/common0，首段 offset3212，下段 offset6840198。
 现有非 sparse 读取器拒绝；下一 B2 验证变长 offset map 与 ID/copy 边界，不能按 308 固定字节或猜测字符串位置。
+
+## P6-B2a 变长 ItemSparse 目录设计
+
+参考同一固定版本 DB2FileLoader.h/.cpp 的 sparse catalog 格式（只参考事实，不复制实现）：
+40-byte section header 中 CatalogDataOffset/CatalogDataCount，目录依次为 uint32 ID 列、
+8-byte copy 对、6-byte (uint32 absolute offset,uint16 record length)、独立外部 ID 表。
+不改变非 sparse ReadWdc5 的拒绝策略；仅 FDID1572924 走专用只读 ItemSparse 目录读取器。
+严格校验 WDC5 v5、实际 layout、字段/flags/recordSize、零 string/pallet/common/parent、
+单可读首段及加密尾部的声明范围，绝不读取加密内容；检查首段目录及每条变长记录的完整边界、
+唯一非零 ID、copy 真实源、无记录重叠/越界。独立 ID 列与 catalog ID 逐项对照，异常不修补、不推断。
+输出 ID/source/offset/length 而非游戏字符串或实际字段值；Python 独立核对范围、记录覆盖、copy 绑定及
+非 sparse Item ID 交集，标记仅一侧可读的 ID。测试截断、错误布局、重复 ID、copy 无源、重叠和加密边界。
+完成后再独立验证变长字符串及物品数值字段，不以 header recordSize 作为每条长度。
+
+## P6-B2a 实测结果（2026-12-25）
+
+ItemSparse tableHash 919BE54E/layout6FCC3191，首段数据起点 3212，目录起点 6569188，
+可读 prefix 6840198 bytes，独立外部 ID 与 catalog 逐行完全一致（0 差异）。
+19327 个物理记录覆盖 6565976 bytes，长度 312..544 bytes（56 种），无重叠/间隙。
+54 copy 全部来自可读物理行；19381 个可读 ID 全部命中非 sparse Item 目录，12605 Item ID 未命中可读
+ItemSparse（不推断缺失或不存在），16 加密段 90 原始记录未知，无声明未读 copy。
+严格拒绝错误布局、外部 ID 差异、重复 ID、copy 无源、截断、记录重叠和加密边界。
+普通/native Release、WDC5/terrain CTest 各 2/2、Python116/116、C++ style/diff 通过。
+聚合 item-sparse-catalog-71619.json 位于 ignored verification。未解释变长字段，不授权物品。
+B2b 下一步核验真实变长字符串终止、字段宽度和必要的物品等级/质量/掩码/背包用途原值。
