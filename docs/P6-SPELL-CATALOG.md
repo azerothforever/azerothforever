@@ -49,3 +49,27 @@ SpellEffect 1784884 bytes，43186 可读原始记录，1353 加密未读，读�
 Win64 普通 Release/CASC CTest 2/2、Python108/108 通过；后续 A2 核对 SkillLine 和 SkillLineAbility，
 不直接重用 3.3.5a 法术定义。
 native Release/WDC5/terrain CTest 2/2、C++ style/Git diff 通过。
+
+## P6-A2 技能线关系设计
+
+实际 71619 的 SkillLine inline ID 位宽 13，SkillLineAbility inline ID 位宽 17；均为 signed immediate。
+只添加这两个 table/layout/field/index/width 的严格白名单，拒绝任意其它 inline 布局。
+SkillLine 输出 ID、父技能线和 SpellBookSpellID 原值；验证可读父引用。
+SkillLineAbility 的关系记录必须覆盖每个可读行，独立与 inline SkillLine 字段一致；保留 Spell、ClassMask、
+AcquireMethod、MinSkillLineRank 及两个 RaceMask 原值（仅实际验证的列压缩方式，未证实不靠猜测补齐）。
+用 Python 独立核对 ID/关系/范围/重复和 SpellName、SpellEffect、SkillLine 目录交集。
+正数引用未命中可读目录保持未解析，掩码不解释为角色权限、不推断训练获得或初始职业技能。
+不导出本地字符串、生成技能 SQL 或修改游戏状态。
+
+## P6-A2 实测结果（2026-12-25）
+
+SkillLine 12508 bytes，154/154 完整可读，inline ID 6..3016。140 父 ID 为零、14 可读父引用，
+154 个 SpellBookSpellID 原值均为零。SkillLineAbility 348022 bytes，7846/7855 可读，
+9 加密尾部（每段 1 行），inline ID 69..60362，7846 个关系索引完整且与 inline SkillLine 一致。
+7846/7846 引用可读 SkillLine；6719 引用同时有可读非空名称和效果父记录，1127 未命中可读法术目录。
+技能线/法术组合 7820 组、26 重复行（保留，不合并）；AcquireMethod 原始 0/1/2/3 各 6985/63/403/395，
+MinSkillLineRank 1..150。ClassMask 原值 42 种，5043 为零；RaceMask 双槽 WDC5 compression4
+offset132/size5/packed offset68/width5/array2，27 种原值组合，7652 双零、29 双全1。
+不解释零或全1为权限、不猜 1127 缺失引用。实际聚合 skill-catalog-71619.json 位于 ignored verification。
+普通/native Release 与 WDC5/terrain CTest 各 2/2、Python110/110、C++ style/diff 通过。
+下一步 P6-A3 对照不可变旧启动技能和法术快照，寻找有正面证据的现代候选。

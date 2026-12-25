@@ -85,10 +85,10 @@ def relationships(names, effects):
                 not_spell_cast_authorization=True)
 
 
-def load(client, identity):
+def load(client, identity, expected_exit=3):
     result = subprocess.run([str(PROBE), str(client), str(identity[0])], cwd=ROOT,
                             capture_output=True, text=True, errors="strict", timeout=120)
-    if result.returncode != 3 or len(result.stdout) > MAX_OUTPUT:
+    if result.returncode != expected_exit or len(result.stdout) > MAX_OUTPUT:
         raise ValueError(f"spell probe {identity[0]} failed: {result.stderr[:250]}")
     return result.stdout
 

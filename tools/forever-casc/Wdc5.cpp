@@ -92,7 +92,9 @@ static Wdc5Table ReadWdc5Impl(Bytes data, std::size_t fileSize, bool allowEncryp
         table.TableHash == 0x2FB7905B && table.LayoutHash == 0xDCC2A86E && table.FieldCount == 13 && indexField == 1 ? 15 :
         table.TableHash == 0x681D0F3D && table.LayoutHash == 0x9559C358 && table.FieldCount == 11 && indexField == 1 ? 18 :
         table.TableHash == 0xBFDAF9F1 && table.LayoutHash == 0x7275F5F6 && table.FieldCount == 28 && indexField == 0 ? 19 :
-        table.TableHash == 0x13C403A5 && table.LayoutHash == 0x44BD453C && table.FieldCount == 14 && indexField == 3 ? 21 : 0;
+        table.TableHash == 0x13C403A5 && table.LayoutHash == 0x44BD453C && table.FieldCount == 14 && indexField == 3 ? 21 :
+        table.TableHash == 0xB53DC9D6 && table.LayoutHash == 0x6763217C && table.FieldCount == 15 && indexField == 5 ? 13 :
+        table.TableHash == 0xFF4446F6 && table.LayoutHash == 0x224F7EA0 && table.FieldCount == 18 && indexField == 2 ? 17 : 0;
     bool const inlineId = inlineClassId || verifiedIdBits;
 
     Require((table.Flags & 1) == 0, "sparse WDC5 records are not supported");
@@ -687,6 +689,57 @@ void DescribeSpellEffect(Bytes data, Wdc5Table const& table, std::ostringstream&
     }
 }
 
+void DescribeSkillLine(Bytes data, Wdc5Table const& table, std::ostringstream& out)
+{
+    (void)CompleteCatalogIds(table, 0xB53DC9D6, 0x6763217C, 15, 2048);
+    auto const& section = SingleReadableSection(table);
+    Require(table.RecordSize == 28 && !section.IdBytes && !section.RelationBytes && !table.CopyCount,
+        "unverified SkillLine record layout");
+    for (std::uint32_t index = 0; index < section.RecordCount; ++index)
+    {
+        auto row = SectionRecord(data, table, section, index);
+        auto scalar = [&](std::size_t field)
+        {
+            return ReadScalar32(data, row.Record, table, field, row.SourceId);
+        };
+        Require(row.SourceId && scalar(5) == row.SourceId, "SkillLine inline ID differs");
+        out << "skillLineID=" << row.SourceId << " parent=" << scalar(9)
+            << " spellBook=" << std::bit_cast<std::int32_t>(scalar(12)) << '\n';
+    }
+}
+
+void DescribeSkillLineAbility(Bytes data, Wdc5Table const& table, std::ostringstream& out)
+{
+    (void)ReadableCatalogIds(table, 0xFF4446F6, 0x224F7EA0, 18, 16384);
+    auto const& section = SingleReadableSection(table);
+    Require(table.RecordSize == 20 && !section.IdBytes && !table.CopyCount && table.PackedOffset == 8,
+        "unverified SkillLineAbility record layout");
+    auto parents = ReadSectionParents(data, table, section);
+    auto const& race = table.Columns[17];
+    Require(race.Compression == 4 && race.BitOffset == 132 && race.BitSize == 5 &&
+        race.Parameters[0] == 68 && race.Parameters[1] == 5 && race.Parameters[2] == 2,
+        "unverified SkillLineAbility race mask layout");
+    out << "abilityRaceColumn compression=" << race.Compression << " offset=" << race.BitOffset
+        << " size=" << race.BitSize << " packedOffset=" << race.Parameters[0]
+        << " width=" << race.Parameters[1] << " array=" << race.Parameters[2] << '\n';
+    for (std::uint32_t index = 0; index < section.RecordCount; ++index)
+    {
+        auto row = SectionRecord(data, table, section, index);
+        auto scalar = [&](std::size_t field, std::size_t width = 4)
+        {
+            return ReadScalar32(data, row.Record, table, field, row.SourceId, width);
+        };
+        Require(row.SourceId && scalar(2) == row.SourceId && scalar(3, 2) == parents[index] &&
+            parents[index] && parents[index] <= 65535, "SkillLineAbility inline identity or parent differs");
+        out << "skillAbilityID=" << row.SourceId << " skill=" << parents[index]
+            << " spell=" << std::bit_cast<std::int32_t>(scalar(4))
+            << " classMask=" << scalar(6) << " acquire=" << std::bit_cast<std::int32_t>(scalar(8))
+            << " rank=" << SignedCatalogShort(scalar(5, 2));
+        auto mask = ReadPalletArray32<2>(data, row.Record, table, 17);
+        out << " race0=" << mask[0] << " race1=" << mask[1] << '\n';
+    }
+}
+
 std::string NameHex(std::string const& name)
 {
     Require(name.size() <= 512, "catalog name outside bound");
@@ -757,6 +810,10 @@ std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fi
         DescribeSpellName(data, table, out);
     else if (fileDataId == 1140088)
         DescribeSpellEffect(data, table, out);
+    else if (fileDataId == 1240935)
+        DescribeSkillLine(data, table, out);
+    else if (fileDataId == 1266278)
+        DescribeSkillLineAbility(data, table, out);
     else if (fileDataId == 841620)
     {
         auto ids = CompleteCatalogIds(table, 0x13C403A5, 0x44BD453C, 14, 2048);

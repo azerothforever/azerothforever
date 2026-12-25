@@ -625,6 +625,108 @@ int main()
         Put(effectData, 234, 2);
         rejectSpell(effectData, effects, 1140088);
 
+        auto skillInline = [](std::uint32_t hash, std::uint32_t layout, std::uint32_t fields,
+            std::uint32_t index, std::uint32_t bits)
+        {
+            auto offset = 244 + fields * 28;
+            Bytes bytes(offset + 4, 0);
+            Put(bytes, 0, 0x35434457);
+            Put(bytes, 4, 5);
+            Put(bytes, 136, 1);
+            Put(bytes, 140, fields);
+            Put(bytes, 144, 4);
+            Put(bytes, 152, hash);
+            Put(bytes, 156, layout);
+            Put(bytes, 160, 7);
+            Put(bytes, 164, 7);
+            Put(bytes, 172, index << 16);
+            Put(bytes, 176, fields);
+            Put(bytes, 188, fields * 24);
+            Put(bytes, 200, 1);
+            Put(bytes, 212, offset);
+            Put(bytes, 216, 1);
+            auto column = 244 + fields * 4 + index * 24;
+            Put(bytes, column, bits << 16);
+            Put(bytes, column + 8, 5);
+            Put(bytes, column + 16, bits);
+            Put(bytes, offset, 7);
+            return bytes;
+        };
+        auto skillIndex = skillInline(0xB53DC9D6, 0x6763217C, 15, 5, 13);
+        auto abilityIndex = skillInline(0xFF4446F6, 0x224F7EA0, 18, 2, 17);
+        if (ReadWdc5(skillIndex).RecordIds != std::vector<std::uint32_t>{7} ||
+            ReadWdc5(abilityIndex).RecordIds != std::vector<std::uint32_t>{7})
+            throw std::runtime_error("skill inline ID fixture mismatch");
+
+        auto rejectSkillInline = [](Bytes const& bytes)
+        {
+            try { (void)ReadWdc5(bytes); }
+            catch (std::runtime_error const&) { return; }
+            throw std::runtime_error("unverified skill inline ID accepted");
+        };
+        Put(skillIndex, 244 + 15 * 4 + 5 * 24 + 16, 12);
+        rejectSkillInline(skillIndex);
+        Put(abilityIndex, 156, 0);
+        rejectSkillInline(abilityIndex);
+
+        Wdc5Table skill{};
+        skill.TableHash = 0xB53DC9D6;
+        skill.LayoutHash = 0x6763217C;
+        skill.RecordCount = 1;
+        skill.FieldCount = 15;
+        skill.RecordSize = 28;
+        skill.PackedOffset = 20;
+        skill.RecordIds = {6};
+        skill.Sections = {{204, 1, 0, 0, 0, 0, false}};
+        skill.Columns.resize(15);
+        skill.Columns[5] = {160, 13, 0, 5, {0, 13, 0}};
+        skill.Columns[9] = {0, 0, 0, 2, {3, 0, 0}};
+        skill.Columns[12] = {0, 0, 0, 2, {7, 0, 0}};
+        Bytes skillData(232);
+        Put(skillData, 224, 6);
+        if (DescribeCatalog(skillData, skill, 1240935) != "skillLineID=6 parent=3 spellBook=7\n")
+            throw std::runtime_error("SkillLine fixture mismatch");
+
+        Wdc5Table ability{};
+        ability.TableHash = 0xFF4446F6;
+        ability.LayoutHash = 0x224F7EA0;
+        ability.RecordCount = 1;
+        ability.FieldCount = 18;
+        ability.RecordSize = 20;
+        ability.PackedOffset = 8;
+        ability.RecordIds = {42};
+        ability.Sections = {{204, 1, 0, 0, 20, 0, false}};
+        ability.Columns.resize(18);
+        ability.Columns[2] = {64, 17, 0, 5, {0, 17, 0}};
+        ability.Columns[3] = {81, 13, 0, 5, {17, 13, 0}};
+        ability.Columns[4] = {0, 0, 0, 2, {7, 0, 0}};
+        ability.Columns[5] = {0, 0, 0, 2, {1, 0, 0}};
+        ability.Columns[6] = {0, 0, 0, 2, {128, 0, 0}};
+        ability.Columns[8] = {0, 0, 0, 2, {2, 0, 0}};
+        ability.Columns[17] = {132, 5, 8, 4, {68, 5, 2}, 244};
+        Bytes abilityData(252);
+        Put(abilityData, 184, 1);
+        Put(abilityData, 212, 42 | (6 << 17));
+        Put(abilityData, 224, 1);
+        Put(abilityData, 228, 6);
+        Put(abilityData, 232, 6);
+        Put(abilityData, 236, 6);
+        Put(abilityData, 244, 0xFFFFFFFF);
+        Put(abilityData, 248, 123);
+        if (DescribeCatalog(abilityData, ability, 1266278) !=
+            "abilityRaceColumn compression=4 offset=132 size=5 packedOffset=68 width=5 array=2\n"
+            "skillAbilityID=42 skill=6 spell=7 classMask=128 acquire=2 rank=1 race0=4294967295 race1=123\n")
+            throw std::runtime_error("SkillLineAbility relationship and mask fixture mismatch");
+
+        auto badAbility = ability;
+        badAbility.Columns[17].Parameters[2] = 3;
+        rejectSpell(abilityData, badAbility, 1266278);
+        Put(abilityData, 212, 42 | (7 << 17));
+        rejectSpell(abilityData, ability, 1266278);
+        Put(abilityData, 212, 42 | (6 << 17));
+        Put(abilityData, 220, 1 << 4);
+        rejectSpell(abilityData, ability, 1266278);
+
         bool rejected = false;
         Put(inlineData, 156, 0);
         try
