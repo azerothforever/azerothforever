@@ -81,6 +81,9 @@ struct Wdc5ItemSparseCatalog
 // Only the verified 71619 ItemSparse layout; variable records are not interpreted.
 Wdc5ItemSparseCatalog ReadItemSparsePrefix(std::span<std::uint8_t const> data, std::size_t fileSize);
 
+// Verify variable field boundaries and report necessary numeric fields only, without strings.
+std::string DescribeItemSparseFields(std::span<std::uint8_t const> data, Wdc5ItemSparseCatalog const& catalog);
+
 struct Wdc5MapReference
 {
     std::uint32_t MapId;

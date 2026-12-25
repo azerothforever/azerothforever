@@ -80,3 +80,31 @@ ItemSparse（不推断缺失或不存在），16 加密段 90 原始记录未知
 普通/native Release、WDC5/terrain CTest 各 2/2、Python116/116、C++ style/diff 通过。
 聚合 item-sparse-catalog-71619.json 位于 ignored verification。未解释变长字段，不授权物品。
 B2b 下一步核验真实变长字符串终止、字段宽度和必要的物品等级/质量/掩码/背包用途原值。
+
+## P6-B2b 变长物品必要字段设计
+
+基于 B2a 已核验目录与参考 719197e 的 ItemSparseMeta/Entry 事实，实际验证 68 个 sparse field metadata。
+每个记录按五个 NUL 终止的变长字符串、后续已确认宽度及固定数组元素排列推进。
+参考 5 个字符串之后的数值字段 5..34 为 32-bit、35..51 为 16-bit、52..67 为 8-bit；
+数组 14/15/16 各10、21为2、27为5、42为2、55为3。只在实际 metadata 与 record 边界匹配才解释。
+按实际记录大小校验 NUL、数值范围及尾部 pad（如实测存在）；不把 header 308 当行长度，
+不越过记录、不输出名称或字符串正文。输出五个字符串的长度及必要数值：
+Stackable/MaxCount、StartQuestID、RequiredAbility、AllowableRace 两槽原值、RequiredSkillRank/Skill、
+ItemLevel、AllowableClass 原值、Bonding/ContainerSlots、RequiredLevel/InventoryType/OverallQualityID。
+copy 必须复用已验证 source 字段，独立 Python 核对区间、逐行长度和 copy 原值，及 Item 的 InventoryType 一致性。
+字段宽度/ID 引用若不一致，保留未知与差异，绝不截断、不直接授权装备、任务、物品或购买。
+后续 B3 使用实际 P4 起始装备关系核验目录交集，不导出游戏资源。
+
+## P6-B2b 实测结果（2026-12-25）
+
+实际 68 字段 metadata 与参考数值宽度一致，五个 NUL 字符串后固定 302 bytes 数值区。
+19327 原始行尾部零填充 0/1/2/3 bytes，各 3869/6342/4077/5039 行；
+54 copy 复用已验证源，19381 条可读 ID 的 Display 字符串均非空（仅长度检查，不输出文本）。
+19381/19381 与 Item 的 InventoryType 原值完全一致，物品等级 1..100、要求等级 0..100、Stackable 1..2500。
+质量原值 0..7 分别 1564/9181/4008/2892/1680/38/14/4；Bonding0..5 分别 7030/8095/1295/47/2906/8。
+156 行正 ContainerSlots、554 正 StartQuestID、2107 正 RequiredSkill、241 正 RequiredAbility，均未推断为授权。
+83 种 ClassMask 原值（32767 为768、65535 为15810），8 种 RaceMask 原值（双全1 为19274）。
+严格验证全行边界、copy、类型及库存类型关系；实际 ignored aggregate item-sparse-fields-71619.json。
+每个数值仍为已验证原值，不是最终物品模板，未验证热修订、职业/种族规则及技能要求。
+普通 Release CTest 2/2、Python117/117；下一步 B3 连接实际起始装备关系及技能前提。
+native Release/WDC5/terrain CTest 2/2、C++ style/Git diff 通过。

@@ -468,4 +468,7 @@ Validate the authenticated account and response layout.
 - [x] P6-B2a：实际 ItemSparse sparse WDC5 变长记录/offset-map、ID/copy、加密尾部只读验证。
   19327原始变长记录/54 copy，19381全部命中 Item；312..544 bytes、无间隙重叠，外部ID零差异，90加密未知。
   普通/native各2/2、Python116/116；详见 P6-ITEM-CATALOG.md。
-- [ ] P6-B2b：实际 ItemSparse 变长字符串、数值字段宽度与最低必要物品字段证据。
+- [x] P6-B2b：实际 ItemSparse 变长字符串、数值字段宽度与最低必要物品字段证据。
+  19381变长字段全验证，5字符串+302数值+0..3零pad；InventoryType 19381/19381与Item一致，等级1..100。
+  Python117/117，详见 P6-ITEM-CATALOG.md；原值不授权装备。
+- [ ] P6-B3：实际 CharacterLoadout/Item 846条与可读物品字段、效果、技能及职业/种族原值关系核验。

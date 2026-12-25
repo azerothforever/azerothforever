@@ -1924,6 +1924,7 @@ int main(int argc, char** argv)
                 std::cout << "itemSparseID=" << row.Id << " source=" << row.SourceId
                     << " offset=" << row.Offset << " length=" << row.Length << '\n';
 
+            std::cout << DescribeItemSparseFields(data, catalog);
             return 3;
         }
 

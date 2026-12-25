@@ -918,6 +918,63 @@ int main()
         if (!genericSparseRejected)
             throw std::runtime_error("generic non-sparse reader accepted ItemSparse");
 
+        Wdc5ItemSparseCatalog sparseFields{};
+        sparseFields.TableHash = 0x919BE54E;
+        sparseFields.LayoutHash = 0x6FCC3191;
+        sparseFields.DataStart = 2500;
+        sparseFields.CatalogOffset = 2808;
+        sparseFields.Records = {{7, 7, 2500, 308}, {8, 7, 2500, 308}};
+        Bytes fieldData(2808, 0);
+        Put(fieldData, 200, 2);
+        for (unsigned i = 35; i < 68; ++i)
+            Put(fieldData, 284 + i * 4, i < 52 ? 16 : 24);
+
+        fieldData[2500] = 'A';
+        constexpr std::size_t numeric = 2506;
+        Put(fieldData, numeric + 24, 10);
+        Put(fieldData, numeric + 156, 0xFFFFFFFF);
+        Put(fieldData, numeric + 160, 20);
+        Put(fieldData, numeric + 168, 7);
+        Put(fieldData, numeric + 172, 0xFFFFFFFF);
+        fieldData[numeric + 276] = 5;
+        fieldData[numeric + 278] = 6;
+        fieldData[numeric + 280] = 25;
+        fieldData[numeric + 282] = 0xFF;
+        fieldData[numeric + 283] = 0xFF;
+        fieldData[numeric + 293] = 1;
+        fieldData[numeric + 295] = 16;
+        fieldData[numeric + 298] = 0xFF;
+        fieldData[numeric + 299] = 8;
+        fieldData[numeric + 300] = 2;
+        auto facts = DescribeItemSparseFields(fieldData, sparseFields);
+        std::string expectedFacts = " source=7 strings=1,0,0,0,0 padding=0 stack=-1 maxCount=20 startQuest=10 "
+            "requiredAbility=7 race0=4294967295 race1=0 skillRank=5 skill=6 itemLevel=25 classMask=65535 "
+            "bonding=1 slots=16 requiredLevel=-1 inventory=8 quality=2\n";
+        if (facts != "item_sparse_fields string_fields=5 numeric_bytes=302\nitemSparseFieldsID=7" + expectedFacts +
+                "itemSparseFieldsID=8" + expectedFacts)
+            throw std::runtime_error("ItemSparse variable fields fixture differs");
+
+        auto rejectSparseFields = [&](Bytes const& bytes, Wdc5ItemSparseCatalog const& catalog)
+        {
+            try { (void)DescribeItemSparseFields(bytes, catalog); }
+            catch (std::runtime_error const&) { return; }
+            throw std::runtime_error("invalid ItemSparse field layout accepted");
+        };
+        auto invalidFieldData = fieldData;
+        Put(invalidFieldData, 284 + 50 * 4, 24);
+        rejectSparseFields(invalidFieldData, sparseFields);
+        invalidFieldData = fieldData;
+        for (std::size_t i = 2500; i < 2506; ++i)
+            invalidFieldData[i] = 'B';
+
+        rejectSparseFields(invalidFieldData, sparseFields);
+        auto invalidFieldCatalog = sparseFields;
+        invalidFieldCatalog.Records[0].Length = 306;
+        rejectSparseFields(fieldData, invalidFieldCatalog);
+        invalidFieldCatalog = sparseFields;
+        invalidFieldCatalog.Records[1].SourceId = 10;
+        rejectSparseFields(fieldData, invalidFieldCatalog);
+
         bool rejected = false;
         Put(inlineData, 156, 0);
         try

@@ -418,6 +418,96 @@ Wdc5ItemSparseCatalog ReadItemSparsePrefix(Bytes data, std::size_t fileSize)
     return catalog;
 }
 
+std::string DescribeItemSparseFields(Bytes data, Wdc5ItemSparseCatalog const& catalog)
+{
+    Require(catalog.TableHash == 0x919BE54E && catalog.LayoutHash == 0x6FCC3191 &&
+        !catalog.Records.empty() && catalog.Records.size() <= 65536, "unverified ItemSparse fields catalog");
+    auto sectionCount = U32(data, 200);
+    Require(sectionCount >= 2 && sectionCount <= 64, "invalid ItemSparse field metadata section count");
+    auto fields = Slice(data, HeaderSize + sectionCount * SectionSize, 68 * 4);
+    std::array<std::size_t, 68> offsets{};
+    std::size_t numericBytes = 0;
+    for (std::size_t i = 0; i < offsets.size(); ++i)
+    {
+        auto unused = std::bit_cast<std::int16_t>(U16(fields, i * 4));
+        if (i < 5)
+        {
+            Require(unused == 0 || unused == 24, "unverified ItemSparse string width metadata");
+            continue;
+        }
+
+        unsigned expected = i < 35 ? 4 : i < 52 ? 2 : 1;
+        if (unused != 32 - int(expected) * 8)
+            throw std::runtime_error("ItemSparse field width differs: field=" + std::to_string(i) +
+                " unusedBits=" + std::to_string(unused));
+
+        std::size_t slots = i == 14 || i == 15 || i == 16 ? 10 : i == 21 || i == 42 ? 2 :
+            i == 27 ? 5 : i == 55 ? 3 : 1;
+        offsets[i] = numericBytes;
+        numericBytes += expected * slots;
+    }
+
+    Require(numericBytes == 302, "unverified ItemSparse numeric width");
+    std::ostringstream out;
+    out << "item_sparse_fields string_fields=5 numeric_bytes=" << numericBytes << '\n';
+    std::unordered_map<std::uint32_t, std::string> sources;
+    for (auto const& entry : catalog.Records)
+    {
+        if (entry.Id != entry.SourceId)
+        {
+            auto source = sources.find(entry.SourceId);
+            Require(source != sources.end(), "ItemSparse field copy source unavailable");
+            out << "itemSparseFieldsID=" << entry.Id << " source=" << entry.SourceId << source->second << '\n';
+            continue;
+        }
+
+        Require(entry.Offset >= catalog.DataStart && std::uint64_t(entry.Offset) + entry.Length <= catalog.CatalogOffset &&
+            entry.Length >= numericBytes + 5, "ItemSparse field record outside data range");
+        auto record = Slice(data, entry.Offset, entry.Length);
+        auto stringArea = record.first(record.size() - numericBytes);
+        std::size_t cursor = 0;
+        std::array<std::size_t, 5> lengths{};
+        for (auto& length : lengths)
+        {
+            auto first = stringArea.begin() + cursor;
+            auto terminator = std::find(first, stringArea.end(), 0);
+            Require(terminator != stringArea.end(), "unterminated ItemSparse string");
+            length = static_cast<std::size_t>(terminator - first);
+            cursor += length + 1;
+        }
+
+        auto padding = record.size() - cursor - numericBytes;
+        if (padding > 3 || !std::all_of(record.end() - padding, record.end(),
+                [](std::uint8_t value) { return value == 0; }))
+            throw std::runtime_error("ItemSparse field tail differs: id=" + std::to_string(entry.Id) +
+                " bytes=" + std::to_string(record.size()) + " stringBytes=" + std::to_string(cursor) +
+                " padding=" + std::to_string(padding));
+
+        auto numeric = Slice(record, cursor, numericBytes);
+        auto u32 = [&](std::size_t index) { return U32(numeric, offsets[index]); };
+        auto i32 = [&](std::size_t index) { return std::bit_cast<std::int32_t>(u32(index)); };
+        auto u16 = [&](std::size_t index) { return U16(numeric, offsets[index]); };
+        auto u8 = [&](std::size_t index) { return unsigned(numeric[offsets[index]]); };
+        auto i8 = [&](std::size_t index)
+        {
+            return int(std::bit_cast<std::int8_t>(numeric[offsets[index]]));
+        };
+        std::ostringstream values;
+        values << " strings=" << lengths[0] << ',' << lengths[1] << ',' << lengths[2] << ',' << lengths[3]
+            << ',' << lengths[4] << " padding=" << padding << " stack=" << i32(17) << " maxCount=" << i32(18)
+            << " startQuest=" << i32(11) << " requiredAbility=" << u32(20)
+            << " race0=" << u32(21) << " race1=" << U32(numeric, offsets[21] + 4)
+            << " skillRank=" << u16(48) << " skill=" << u16(49) << " itemLevel=" << u16(50)
+            << " classMask=" << u16(51) << " bonding=" << u8(59) << " slots=" << u8(61)
+            << " requiredLevel=" << i8(64) << " inventory=" << i8(65) << " quality=" << i8(66);
+        auto [source, inserted] = sources.emplace(entry.Id, values.str());
+        Require(entry.Id && inserted, "duplicate ItemSparse field source");
+        out << "itemSparseFieldsID=" << entry.Id << " source=" << entry.SourceId << source->second << '\n';
+    }
+
+    return out.str();
+}
+
 namespace
 {
 std::uint32_t ReadBits(Bytes record, std::uint64_t offset, std::uint32_t width)
