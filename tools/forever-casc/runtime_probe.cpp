@@ -397,6 +397,177 @@ void CheckMmap(std::string const& mapPath, std::string const& dataPath)
         << " end_world=" << nearestEnd[2] << ',' << nearestEnd[0] << ',' << nearestEnd[1] << '\n';
 }
 
+void CheckLocalMovePath(char** argv)
+{
+    auto integer = [](std::string_view text)
+    {
+        uint32 value{};
+        auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+        Require(error == std::errc{} && end == text.data() + text.size(), "invalid local path identity");
+        return value;
+    };
+    auto real = [](std::string_view text)
+    {
+        float value{};
+        auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+        Require(error == std::errc{} && end == text.data() + text.size() && std::isfinite(value),
+            "invalid local path coordinate");
+        return value;
+    };
+    uint32 map = integer(argv[2]), tx = integer(argv[3]), ty = integer(argv[4]);
+    uint32 wdt = integer(argv[5]), root = integer(argv[6]);
+    std::array<float, 3> start{real(argv[7]), real(argv[8]), real(argv[9])};
+    std::array<float, 3> end{real(argv[10]), real(argv[11]), real(argv[12])};
+    auto within = [&](std::array<float, 3> const& p)
+    {
+        return std::all_of(p.begin(), p.end(), [](float f) { return std::isfinite(f); }) &&
+            std::abs(p[2]) <= 20000.0f && std::floor(32.0 - double(p[1]) / 533.33333) == tx &&
+            std::floor(32.0 - double(p[0]) / 533.33333) == ty;
+    };
+    double horizontal = std::hypot(double(start[0]) - end[0], double(start[1]) - end[1]);
+    Require(within(start) && within(end) && horizontal > 0 && horizontal <= 5 &&
+        std::abs(double(start[2]) - end[2]) <= 2, "local path outside bounded tile");
+    struct Tile
+    {
+        uint32 Map, X, Y, Wdt, Root, Polygons;
+        char const* Directory;
+        char const* Mmap;
+        char const* Mmtile;
+    };
+    constexpr Tile tiles[] = {
+        {0, 32, 48, 775971, 778027, 5442, "mmap-tile-0-32-48", "000.mmap", "0004832.mmtile"},
+        {1, 39, 33, 782779, 786440, 5990, "start-collision-1-39-33-modern-mmap", "001.mmap", "0013339.mmtile"},
+        {1, 30, 12, 782779, 784305, 5671, "start-collision-1-30-12-modern-mmap", "001.mmap", "0011230.mmtile"}};
+    auto tile = std::find_if(std::begin(tiles), std::end(tiles), [&](Tile const& t)
+        { return map == t.Map && tx == t.X && ty == t.Y && wdt == t.Wdt && root == t.Root; });
+    Require(tile != std::end(tiles), "unsupported local path tile identity");
+    namespace fs = std::filesystem;
+    auto directory = fs::canonical("build-forever-casc/verification") / tile->Directory;
+    auto safeFile = [](fs::path const& path, std::uintmax_t max)
+    {
+        return fs::is_regular_file(path) && !fs::is_symlink(fs::symlink_status(path)) &&
+            fs::canonical(path) == path && fs::file_size(path) > 0 && fs::file_size(path) <= max;
+    };
+    Require(fs::canonical(directory) == directory && fs::canonical(directory / "mmaps") == directory / "mmaps" &&
+        safeFile(directory / "mmaps" / tile->Mmap, 128) &&
+        safeFile(directory / "mmaps" / tile->Mmtile, 64 * 1024 * 1024) &&
+        safeFile(directory / "mmap-probe.conf", 128), "unsafe local navigation artifact");
+    std::size_t countFiles = 0;
+    for (auto const& file : fs::directory_iterator(directory / "mmaps"))
+    {
+        Require(file.path().filename() == tile->Mmap || file.path().filename() == tile->Mmtile,
+            "unexpected local navigation file");
+        ++countFiles;
+    }
+    Require(countFiles == 2, "local navigation inventory differs");
+    std::ifstream config(directory / "mmap-probe.conf");
+    std::string line, dirLine, tail;
+    Require(bool(std::getline(config, line)) && line == "[worldserver]" &&
+        bool(std::getline(config, dirLine)) && dirLine == "DataDir = \".\"" &&
+        !std::getline(config, tail), "unexpected local navigation config");
+
+    fs::current_path(directory);
+    sConfigMgr->Configure("mmap-probe.conf", {});
+    Require(sConfigMgr->LoadAppConfigs(), "local navigation configuration unavailable");
+    auto mesh = MMAP::MMapMgr::LoadNavMesh(map);
+    Require(mesh && MMAP::MMapMgr::LoadTile(mesh.get(), map, ty, tx), "local navigation tile unavailable");
+    auto query = MMAP::MMapMgr::CreateNavMeshQuery(mesh.get());
+    Require(query != nullptr, "local navigation query unavailable");
+    unsigned loadedTiles = 0, polygons = 0;
+    dtNavMesh const& loaded = *mesh;
+    for (int i = 0; i < loaded.getMaxTiles(); ++i)
+    {
+        auto const* mt = loaded.getTile(i);
+        if (mt && mt->header)
+        {
+            ++loadedTiles;
+            polygons += mt->header->polyCount;
+        }
+    }
+    Require(loadedTiles == 1 && polygons == tile->Polygons, "local navigation polygon count differs");
+    std::cout << "local_move_path=true build=71619 map=" << map << " tile_x=" << tx << " tile_y=" << ty
+        << " wdt=" << wdt << " root=" << root << " polygons=" << polygons
+        << " start=" << start[0] << ',' << start[1] << ',' << start[2]
+        << " end=" << end[0] << ',' << end[1] << ',' << end[2];
+
+    auto fail = [](char const* reason) { std::cout << " status=" << reason << '\n'; };
+    float a[]{start[1], start[2], start[0]}, b[]{end[1], end[2], end[0]};
+    float extents[]{3.f, 5.f, 3.f}, na[3]{}, nb[3]{};
+    dtQueryFilter filter;
+    filter.setIncludeFlags(NAV_GROUND);
+    filter.setExcludeFlags(NAV_WATER);
+    dtPolyRef ar{}, br{};
+    auto sa = query->findNearestPoly(a, extents, &filter, &ar, na);
+    auto sb = query->findNearestPoly(b, extents, &filter, &br, nb);
+    auto world = [](float const* q) { return std::array<float, 3>{q[2], q[0], q[1]}; };
+    float da = dtVdist(a, na), db = dtVdist(b, nb);
+    if (!dtStatusSucceed(sa) || !dtStatusSucceed(sb) || !ar || !br || !within(world(na)) ||
+        !within(world(nb)) || !std::isfinite(da) || !std::isfinite(db) || da > 2.f || db > 2.f)
+    {
+        fail("projection_unavailable");
+        return;
+    }
+
+    std::array<dtPolyRef, 256> path{};
+    int count = 0;
+    auto status = query->findPath(ar, br, na, nb, &filter, path.data(), &count, static_cast<int>(path.size()));
+    if (!dtStatusSucceed(status) || dtStatusDetail(status, DT_PARTIAL_RESULT | DT_BUFFER_TOO_SMALL | DT_OUT_OF_NODES) ||
+        count <= 0 || count > static_cast<int>(path.size()) || path[0] != ar || path[count - 1] != br)
+    {
+        fail("path_unavailable");
+        return;
+    }
+    for (int i = 0; i < count; ++i)
+    {
+        dtMeshTile const* mt{};
+        dtPoly const* poly{};
+        if (dtStatusFailed(mesh->getTileAndPolyByRef(path[i], &mt, &poly)) || !mt || !poly ||
+            poly->getType() != DT_POLYTYPE_GROUND || !(poly->flags & NAV_GROUND) || (poly->flags & NAV_WATER))
+        {
+            fail("nonground_path");
+            return;
+        }
+    }
+    std::array<float, 256 * 3> straight{};
+    std::array<unsigned char, 256> flags{};
+    int points = 0;
+    status = query->findStraightPath(na, nb, path.data(), count, straight.data(), flags.data(), nullptr,
+        &points, static_cast<int>(flags.size()));
+    if (!dtStatusSucceed(status) || dtStatusDetail(status, DT_BUFFER_TOO_SMALL) ||
+        points < 2 || points > static_cast<int>(flags.size()) || !(flags[0] & DT_STRAIGHTPATH_START) ||
+        !(flags[points-1] & DT_STRAIGHTPATH_END) || dtVdist(straight.data(), na) >= .01f ||
+        dtVdist(straight.data() + (points-1)*3, nb) >= .01f)
+    {
+        fail("straight_path_unavailable");
+        return;
+    }
+    double length = 0;
+    for (int i = 0; i < points; ++i)
+    {
+        auto pos = world(straight.data() + i*3);
+        if ((flags[i] & DT_STRAIGHTPATH_OFFMESH_CONNECTION) || !within(pos))
+        {
+            fail("nonground_straight_path");
+            return;
+        }
+        if (i)
+        {
+            auto prior = world(straight.data() + (i-1)*3);
+            length += std::hypot(double(pos[0]) - prior[0], double(pos[1]) - prior[1], double(pos[2]) - prior[2]);
+        }
+    }
+    if (!std::isfinite(length) || length <= 0 || length > 10)
+    {
+        fail("path_length_outside_bound");
+        return;
+    }
+    std::cout << " status=complete start_projection=" << na[2] << ',' << na[0] << ',' << na[1]
+        << " end_projection=" << nb[2] << ',' << nb[0] << ',' << nb[1]
+        << " start_distance=" << da << " end_distance=" << db << " path_polygons=" << count
+        << " path_points=" << points << " length=" << length << '\n';
+    for (int i = 0; i < points; ++i)
+        std::cout << "path_xyz=" << straight[i*3+2] << ',' << straight[i*3] << ',' << straight[i*3+1] << '\n';
+}
 void CheckFifthWmoLiquids(VMAP::ModelInstance* models, uint32 count)
 {
     auto instance = std::find_if(models, models + count, [](auto const& m) { return m.ID == 138950; });
@@ -908,10 +1079,12 @@ int main(int argc, char** argv)
         mode == "--modern-nav-entry-point-1-39-33" || mode == "--modern-nav-entry-point-1-30-12");
     bool surfaceSamples = argc == 7 && mode == "--surface-samples";
     bool staticSamples = argc == 11 && mode == "--static-samples";
-    if (!entryPoint && !undergroundEntry && !surfaceSamples && !staticSamples && argc != 3 && argc != 4 &&
+    bool localMovePath = argc == 13 && mode == "--local-move-path";
+    if (!entryPoint && !undergroundEntry && !surfaceSamples && !staticSamples && !localMovePath && argc != 3 && argc != 4 &&
         !(argc == 8 && std::string(argv[1]) == "--map-only"))
     {
         std::cerr << "Usage: forever_runtime_probe <verified-map> <verified-vmaps-dir> [mmap-data-dir]\n"
+            "       forever_runtime_probe --local-move-path map tileX tileY wdt root sx sy sz ex ey ez\n"
             "       forever_runtime_probe --surface-samples map tileX tileY wdt root < XY rows\n"
             "       forever_runtime_probe --static-samples map tileX tileY wdt root startX startY startZ orientation < XYZ rows\n"
             "       forever_runtime_probe --entry-point <verified-pilot-data-dir> x y z\n"
@@ -928,6 +1101,11 @@ int main(int argc, char** argv)
     try
     {
         std::cout << std::setprecision(9);
+        if (localMovePath)
+        {
+            CheckLocalMovePath(argv);
+            return 0;
+        }
         if (staticSamples)
         {
             CheckStaticSamples(argv);

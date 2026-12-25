@@ -436,4 +436,8 @@ Validate the authenticated account and response layout.
   地形/静态视线、完整 Detour 路径证据绑定；同tile实验水平<=5m/垂直<=2m，证据一次性消费、
   旧实体 scope 失效；合成推进/回程及拒绝回归，非DB协议26/26、Python102/102、style通过。
   详见 P5-LOCAL-MOVEMENT-EVIDENCE.md，不表示真实客户端运动权限。
-- [ ] P5-C2b：实测局部导航与地形/静态证据输入 C++ 移动候选试验状态。
+- [x] P5-C2b：三个已验证地表图块真实 5m 水平导航，9 处起终/中点三方地表一致，
+  静态 clear/连续地形 above，Detour 3/3 完整 ground path（1 polygon/2点），独立长度5.001633、
+  5.000707、5.006743m；5 非法 native 请求拒绝；CASC2/2、native1/1、协议26/26、
+  Python104/104、style通过。详见 P5-LOCAL-NAVIGATION-PATH.md。
+- [ ] P5-C2c：实际独立路径证据与合成移动观察输入 C++ 实验状态推进，非真实客户端运动授权。
