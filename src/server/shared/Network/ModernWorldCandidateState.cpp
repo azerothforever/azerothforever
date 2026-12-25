@@ -103,8 +103,22 @@ bool TerrainMatches(WorldEntryTerrainEvidence const& value, LocalEntityTile cons
         value.X == p.X && value.Y == p.Y && !value.Source.Hole && !value.Native.Hole &&
         value.Source.Area <= 65535 && value.Native.Area == value.Source.Area &&
         std::isfinite(value.Source.Height) && std::isfinite(value.Native.Height) && value.Native.Height != -100000.0f &&
-        std::abs(double(value.Source.Height) - value.Native.Height) < .05 &&
-        std::abs(double(p.Z) - value.Source.Height) <= 1.0;
+        std::abs(double(value.Source.Height) - value.Native.Height) < .05;
+}
+
+bool WmoMatches(WorldEntryWmoSupport const& source, WorldEntryWmoSupport const& native,
+    WorldEntryTerrainEvidence const& terrain, WorldPosition const& p)
+{
+    return source.Parent == 85944 && source.Root == 712 && source.Group == 1490 &&
+        source.Parent == native.Parent && source.Root == native.Root && source.Group == native.Group &&
+        std::isfinite(source.Floor) && std::isfinite(source.Ceiling) &&
+        std::isfinite(native.Floor) && std::isfinite(native.Ceiling) &&
+        std::abs(double(source.Floor) - native.Floor) <= .01 &&
+        std::abs(double(source.Ceiling) - native.Ceiling) <= .01 &&
+        std::abs(double(p.Z) - source.Floor) <= 1.0 && std::abs(double(p.Z) - native.Floor) <= 1.0 &&
+        double(source.Ceiling) - source.Floor > 2.0 && double(native.Ceiling) - native.Floor > 2.0 &&
+        double(source.Ceiling) - p.Z > 2.0 && double(native.Ceiling) - p.Z > 2.0 &&
+        source.Ceiling < terrain.Source.Height && native.Ceiling < terrain.Native.Height;
 }
 
 bool ProjectionMatches(WorldEntryGroundProjection const& nav, LocalEntityTile const& tile,
@@ -162,12 +176,37 @@ LocalMovementAssessment ModernWorldCandidateState::ApplyLocalMovement(WorldIdent
     if (e.Static == StaticRayStatus::Blocked || e.Ground == GroundRayStatus::Crossing)
         return Result::LocalObstruction;
 
-    if (e.Static != StaticRayStatus::Clear || e.Ground != GroundRayStatus::Above || !e.CompletePath)
+    if (e.Static != StaticRayStatus::Clear || e.Ground == GroundRayStatus::Unknown || !e.CompletePath ||
+        (e.Ground == GroundRayStatus::Below && !e.Wmo))
         return Result::EvidenceUnavailable;
 
-    if (!TerrainMatches(e.FromTerrain, e.Tile, from) || !TerrainMatches(e.ToTerrain, e.Tile, to) ||
-        !ProjectionMatches(e.FromProjection, e.Tile, from, e.FromTerrain.Native.Height) ||
-        !ProjectionMatches(e.ToProjection, e.Tile, to, e.ToTerrain.Native.Height))
+    if (!TerrainMatches(e.FromTerrain, e.Tile, from) || !TerrainMatches(e.ToTerrain, e.Tile, to))
+        return Result::EvidenceMismatch;
+
+    float fromSupport = e.FromTerrain.Native.Height;
+    float toSupport = e.ToTerrain.Native.Height;
+    if (e.Ground == GroundRayStatus::Below)
+    {
+        auto const& wmo = *e.Wmo;
+        // Bound the underground experiment to the independently measured start and target only.
+        if (_hasAdvanced || e.Tile != LocalEntityTile{71619, 0, 28, 28, 775971, 777127} ||
+            from != current.Position || from.X != 1676.7099609375f || from.Y != 1678.31005859375f ||
+            from.Z != 121.66999816894531f || to.X != from.X - 4.0f || to.Y != from.Y + 3.0f ||
+            !wmo.FromVerticalLos || !wmo.ToVerticalLos ||
+            !WmoMatches(wmo.FromSource, wmo.FromNative, e.FromTerrain, from) ||
+            !WmoMatches(wmo.ToSource, wmo.ToNative, e.ToTerrain, to) ||
+            e.FromProjection.Z >= wmo.FromNative.Ceiling || e.ToProjection.Z >= wmo.ToNative.Ceiling)
+            return Result::EvidenceMismatch;
+
+        fromSupport = wmo.FromNative.Floor;
+        toSupport = wmo.ToNative.Floor;
+    }
+    else if (e.Wmo || std::abs(double(from.Z) - e.FromTerrain.Source.Height) > 1.0 ||
+        std::abs(double(to.Z) - e.ToTerrain.Source.Height) > 1.0)
+        return Result::EvidenceMismatch;
+
+    if (!ProjectionMatches(e.FromProjection, e.Tile, from, fromSupport) ||
+        !ProjectionMatches(e.ToProjection, e.Tile, to, toSupport))
         return Result::EvidenceMismatch;
 
     auto const& a = e.FromProjection;

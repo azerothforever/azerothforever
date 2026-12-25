@@ -446,4 +446,6 @@ Validate the authenticated account and response layout.
 - [x] P5-C2d：扩展1/32/37（2444 polys）与0/31/43（4504 polys）两地表MMAP，覆盖五图块7出生点记录；
   7/7实际5m路径与C++实验位置推进，21/21变异证据拒绝、7/7重放拒绝及旧scope失效。
   普通CASC2/2、native1/1、协议27/27、Python106/106、style通过。详见 P5-LOCAL-MOVEMENT-SURFACE-COVERAGE.md。
-- [ ] P5-C2e：第八地下候选的原始/原生 WMO 支撑与局部导航证据独立绑定，不将地下误判地表阻塞。
+- [x] P5-C2e：第八地下候选的原始/原生 WMO 支撑与局部导航证据独立绑定，不将地下误判地表阻塞。
+  合成地下支撑及错误证据拒绝通过，非DB协议27/27、Python106/106；详见 P5-LOCAL-MOVEMENT-UNDERGROUND.md。
+- [ ] P5-C2f：地下实际原始/native 支撑、连续地形射线、完整 Detour 路径证据接入 C++ 实验状态。

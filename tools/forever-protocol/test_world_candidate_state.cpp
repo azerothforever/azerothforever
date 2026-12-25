@@ -316,6 +316,95 @@ void MovementEvidenceTests()
     Check(state.LocalPosition(Identity, Location) == Location.Position, "local return to saved coordinates");
     Check(!state.AssessEntities(Identity, Location, empty), "return cannot revive old entity evidence");
 }
+void UndergroundMovementEvidenceTests()
+{
+    using R = LocalMovementAssessment;
+    using O = MovementObservation;
+    constexpr LocalEntityTile tile{71619, 0, 28, 28, 775971, 777127};
+    constexpr ModernCharacterLocation origin{Identity, Guid, 0,
+        {1676.7099609375f, 1678.31005859375f, 121.66999816894531f, 0.5f}, 7};
+    auto target = origin.Position;
+    target.X -= 4;
+    target.Y += 3;
+    target.Z = 120.719f;
+    constexpr WorldEntryWmoSupport start{85944, 712, 1490, 121.67f, 128.306f};
+    constexpr WorldEntryWmoSupport end{85944, 712, 1490, 120.719f, 132.039f};
+    auto terrain = [&](WorldPosition const& pos)
+    {
+        return WorldEntryTerrainEvidence{tile.Build, tile.Map, tile.TileX, tile.TileY, tile.Wdt, tile.Root,
+            pos.X, pos.Y, {140, 154, false}, {140, 154, false}};
+    };
+    auto entry = WorldEntryLocalGeometry{origin, terrain(origin.Position), true, true, start, start,
+        WorldEntryGroundProjection{origin.Position.X, origin.Position.Y, start.Floor, 0, true}};
+    LocalMovementEvidence good{origin, tile, origin.Position, target, 1, 1,
+        terrain(origin.Position), terrain(target),
+        {origin.Position.X, origin.Position.Y, origin.Position.Z, 0, true},
+        {target.X, target.Y, target.Z, 0, true}, StaticRayStatus::Clear, GroundRayStatus::Below,
+        true, 3, 2, 5.1f, LocalMovementWmoEvidence{start, start, end, end, true, true}};
+    ModernWorldCandidateState state(Identity);
+    Check(state.Initialize(Request, origin, entry, 17).has_value(), "underground initialize");
+    Check(state.SelectMover(Identity, origin, Mover), "underground mover");
+    Check(state.Observe(Identity, origin, Movement(1, 1, target)) == O::PositionNeedsEvidence, "underground observation");
+    auto apply = [&](LocalMovementEvidence const& e) { return state.ApplyLocalMovement(Identity, origin, e); };
+    auto bad = good;
+    bad.Wmo.reset();
+    Check(apply(bad) == R::EvidenceUnavailable, "underground missing WMO");
+    bad = good; bad.Ground = GroundRayStatus::Above;
+    Check(apply(bad) == R::EvidenceMismatch, "underground support in above branch");
+    bad = good; bad.Ground = GroundRayStatus::Unknown;
+    Check(apply(bad) == R::EvidenceUnavailable, "underground unknown terrain ray");
+    bad = good; bad.Ground = GroundRayStatus::Crossing;
+    Check(apply(bad) == R::LocalObstruction, "underground crossed terrain");
+    bad = good; bad.Static = StaticRayStatus::Blocked;
+    Check(apply(bad) == R::LocalObstruction, "underground static obstruction");
+    bad = good; bad.Wmo->FromNative.Group++;
+    Check(apply(bad) == R::EvidenceMismatch, "underground wrong origin group");
+    bad = good; bad.Wmo->ToSource.Parent++;
+    Check(apply(bad) == R::EvidenceMismatch, "underground wrong target parent");
+    bad = good; bad.Wmo->ToNative.Root++;
+    Check(apply(bad) == R::EvidenceMismatch, "underground wrong target root");
+    bad = good; bad.Wmo->FromSource.Floor += .02f;
+    Check(apply(bad) == R::EvidenceMismatch, "underground floor discrepancy");
+    bad = good; bad.Wmo->ToNative.Ceiling += .02f;
+    Check(apply(bad) == R::EvidenceMismatch, "underground ceiling discrepancy");
+    bad = good; bad.Wmo->ToNative.Floor = std::numeric_limits<float>::quiet_NaN();
+    Check(apply(bad) == R::EvidenceMismatch, "underground nonfinite floor");
+    bad = good; bad.Wmo->ToNative.Floor = bad.Wmo->ToSource.Floor = target.Z - 2;
+    Check(apply(bad) == R::EvidenceMismatch, "underground unsupported floor");
+    bad = good; bad.Wmo->ToNative.Ceiling = bad.Wmo->ToSource.Ceiling = target.Z + 1;
+    Check(apply(bad) == R::EvidenceMismatch, "underground headroom");
+    bad = good; bad.Wmo->ToNative.Ceiling = bad.Wmo->ToSource.Ceiling = 141;
+    Check(apply(bad) == R::EvidenceMismatch, "underground ceiling above surface");
+    bad = good; bad.Wmo->FromVerticalLos = false;
+    Check(apply(bad) == R::EvidenceMismatch, "underground origin vertical obstruction");
+    bad = good; bad.Wmo->ToVerticalLos = false;
+    Check(apply(bad) == R::EvidenceMismatch, "underground target vertical obstruction");
+    bad = good; bad.ToProjection.Z += 1.75f; bad.ToProjection.Distance = 1.75f;
+    Check(apply(bad) == R::EvidenceMismatch, "underground projection away from support");
+    bad = good; bad.ToTerrain.Source.Hole = true;
+    Check(apply(bad) == R::EvidenceMismatch, "underground terrain hole");
+    auto other = target;
+    other.X += 1;
+    Check(state.Observe(Identity, origin, Movement(2, 2, other)) == O::PositionNeedsEvidence,
+        "underground other target");
+    bad = good; bad.Time = bad.MoveIndex = 2; bad.To = other;
+    bad.ToTerrain.X = bad.ToProjection.X = other.X;
+    Check(apply(bad) == R::EvidenceMismatch, "underground unverified target");
+    Check(state.LocalPosition(Identity, origin) == origin.Position, "underground rejections preserve position");
+    Check(state.Observe(Identity, origin, Movement(3, 3, target)) == O::PositionNeedsEvidence,
+        "underground fresh observation");
+    good.Time = good.MoveIndex = 3;
+    Check(apply(good) == R::CandidatePositionAdvanced, "underground valid support");
+    Check(state.LocalPosition(Identity, origin) == target, "underground candidate advanced");
+    Check(apply(good) == R::NoPendingObservation, "underground replay");
+    Check(!state.AssessEntities(Identity, origin, {origin, tile, {}}), "underground old entities expired");
+    Check(state.Observe(Identity, origin, Movement(4, 4, origin.Position)) == O::PositionNeedsEvidence,
+        "underground return observation");
+    bad = good; bad.From = target; bad.To = origin.Position; bad.Time = bad.MoveIndex = 4;
+    Check(apply(bad) == R::EvidenceMismatch, "underground return not verified");
+    Check(state.LocalPosition(Identity, origin) == target, "underground saved scope preserved");
+}
+
 std::string ReadLine(std::istream& input)
 {
     std::array<char, 512> buffer{};
@@ -551,6 +640,7 @@ int main(int argc, char** argv)
             Tests();
             EntityTests();
             MovementEvidenceTests();
+            UndergroundMovementEvidenceTests();
         }
         else
         {

@@ -97,6 +97,12 @@ enum class LocalMovementAssessment
 };
 
 // Independently verified offline data only, never a packet or a gameplay permission.
+struct LocalMovementWmoEvidence
+{
+    WorldEntryWmoSupport FromSource, FromNative, ToSource, ToNative;
+    bool FromVerticalLos, ToVerticalLos;
+};
+
 struct LocalMovementEvidence
 {
     ModernCharacterLocation SavedLocation;
@@ -110,6 +116,7 @@ struct LocalMovementEvidence
     bool CompletePath;
     std::uint16_t PathPolygons, PathPoints;
     float PathLength;
+    std::optional<LocalMovementWmoEvidence> Wmo = std::nullopt;
 };
 // Offline candidate state only. The caller supplies independently verified identity and saved snapshots.
 // No result authorizes login or movement. Only a separate offline position can advance; the saved location never changes.
