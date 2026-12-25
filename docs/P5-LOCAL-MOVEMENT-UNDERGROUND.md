@@ -30,3 +30,27 @@ Win64 Release world state/entry/movement 编译成功，非 DB 协议 CTest 27/2
 差异、非有限、离地、净高不足、超越地表、垂直 LOS、投影不匹配、地形洞、未验证目标等拒绝。
 拒绝保持实验位置、成功绑定当前序列、重放拒绝、旧实体 scope 失效、未证实回程拒绝。
 C2f 仍需真实源/native 路径与端点证据输入测试，当前不是正式地下移动兼容。
+
+## C2f 实际证据适配设计
+
+- 扩充 native 完整路径探针的固定地下图块清单 0/28/28（4938 ground polygons），限定已验证 -4,+3m 路径。
+  独立校验 MMAP/VMAP/MTR2 哈希与真实客户端只读源；目标 Z 由原始 WMO 三角面投影给出。
+- 两端 source/native 地表高度/area/hole、原始 WMO 三角面 floor/ceiling 和 native WMO 结果必须匹配，
+  垂直 LOS 来自专用地下验证探针，眼高 +1.5m 静态射线必须 clear，连续分片地形必须 Below。
+- 保留原 32 字段移动 fixture；仅在独立地下模式追加 22 字段第二行，两端原始/native 父/根/组、floor/ceiling
+  和垂直 LOS。严格行宽/字段数/EOF；缺失、错误 WMO、错误射线或路径均拒绝。
+- 通过才推进离线候选位置，聚合仅报告计数和证据状态；不写资产、角色或网络 handler。
+  若实测遮挡、洞或路径不可用，不构造通过结果，记录真实原因。
+
+## C2f 71619 实际验证（2026-12-25）
+
+地下 Map0/28/28 的实际 WMO 双端支撑与 source/native 地表和独立连续地形一致，
+3 个地形代表点一致，地形射线 Below、静态 LOS clear。
+实际 Detour 路径 3 polygons / 2 straight points，水平 5m，投影路径长度 5.065991m；
+起/终点投影距离 0.024338/0.160461m，全部在限定范围。
+原始和 native WMO floor/ceiling 匹配，C++ 实验位置推进 1/1，6/6 变异证据拒绝，
+重放拒绝、冻结保存 scope 及旧实体范围失效 1/1。
+合计六张图块八个出生记录 8/8 具有实测局部 5m 路径及离线 C++ 候选推进验证。
+非 DB 协议 27/27、Python106/106、普通 CASC2/2、native terrain1/1、C++ style/diff 通过。
+本地聚合：ignored build-forever-casc/verification/underground-local-movement-71619.json。
+不代表跨图、动态碰撞、持久化移动或正式 71619 客户端可玩；进入 P6 基础技能数据适配。

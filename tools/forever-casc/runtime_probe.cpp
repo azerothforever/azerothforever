@@ -439,10 +439,15 @@ void CheckLocalMovePath(char** argv)
         {1, 32, 37, 782779, 784900, 2444, "start-collision-1-32-37-native", "001.mmap", "0013732.mmtile"},
         {0, 31, 43, 775971, 777802, 4504, "start-collision-0-31-43-native", "000.mmap", "0004331.mmtile"},
         {1, 39, 33, 782779, 786440, 5990, "start-collision-1-39-33-modern-mmap", "001.mmap", "0013339.mmtile"},
-        {1, 30, 12, 782779, 784305, 5671, "start-collision-1-30-12-modern-mmap", "001.mmap", "0011230.mmtile"}};
+        {1, 30, 12, 782779, 784305, 5671, "start-collision-1-30-12-modern-mmap", "001.mmap", "0011230.mmtile"},
+        {0, 28, 28, 775971, 777127, 4938, "start-collision-0-28-28-modern-mmap", "000.mmap", "0002828.mmtile"}};
     auto tile = std::find_if(std::begin(tiles), std::end(tiles), [&](Tile const& t)
         { return map == t.Map && tx == t.X && ty == t.Y && wdt == t.Wdt && root == t.Root; });
     Require(tile != std::end(tiles), "unsupported local path tile identity");
+    if (map == 0 && tx == 28 && ty == 28)
+        Require(start == std::array<float, 3>{1676.7099609375f, 1678.31005859375f, 121.66999816894531f} &&
+            end[0] == start[0] - 4.0f && end[1] == start[1] + 3.0f &&
+            std::abs(end[2] - 120.718853f) < .01f, "unsupported underground local path");
     namespace fs = std::filesystem;
     auto directory = fs::canonical("build-forever-casc/verification") / tile->Directory;
     auto safeFile = [](fs::path const& path, std::uintmax_t max)

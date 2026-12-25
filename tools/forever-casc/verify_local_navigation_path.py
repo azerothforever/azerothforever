@@ -50,7 +50,7 @@ def parse_path(output, identity, start, end):
     header = tokens(lines[0]) if lines else {}
     mid, tx, ty, wdt, root = identity
     fixed = dict(local_move_path="true", build="71619", map=str(mid), tile_x=str(tx), tile_y=str(ty),
-                 wdt=str(wdt), root=str(root), polygons=str(NAV[identity[:3]][0]))
+                 wdt=str(wdt), root=str(root), polygons=str(4938 if identity[:3] == UNDERGROUND else NAV[identity[:3]][0]))
     if any(header.pop(key, None) != value for key, value in fixed.items()):
         raise ValueError("local path identity differs")
     if vector(header.pop("start", "")) != start or vector(header.pop("end", "")) != end:

@@ -448,4 +448,6 @@ Validate the authenticated account and response layout.
   普通CASC2/2、native1/1、协议27/27、Python106/106、style通过。详见 P5-LOCAL-MOVEMENT-SURFACE-COVERAGE.md。
 - [x] P5-C2e：第八地下候选的原始/原生 WMO 支撑与局部导航证据独立绑定，不将地下误判地表阻塞。
   合成地下支撑及错误证据拒绝通过，非DB协议27/27、Python106/106；详见 P5-LOCAL-MOVEMENT-UNDERGROUND.md。
-- [ ] P5-C2f：地下实际原始/native 支撑、连续地形射线、完整 Detour 路径证据接入 C++ 实验状态。
+- [x] P5-C2f：地下实际原始/native 支撑、连续地形射线、完整 Detour 路径证据接入 C++ 实验状态。
+  实测地下1/1推进、6/6变异拒绝；3 polygons/2 points、5.065991m，地形Below、静态clear；合计8/8局部路径。
+  非DB协议27/27、Python106/106、CASC2/2/native1/1。下一阶段进入P6实际技能数据适配。

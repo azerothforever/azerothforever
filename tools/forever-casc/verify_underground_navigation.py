@@ -83,7 +83,9 @@ def parse_navigation(output,source_projection,target_hits,polygons,surface):
         raise ValueError("underground path counts differ")
     return dict(result,nav_status="verified_local",mmap_tiles=1,polygons=polygons,ground=polygons,water=0,
                 source_surface=surface,native_surface=float(surf["underground_mtr2_surface"]),target_floor=target_floor,target_ceiling=target_ceiling,
-                target_xy=TARGET,start_world=start,target_world=end,start_distance=sd,target_distance=ed,
+                target_xy=TARGET,target_raw_floor=min(z for _,z in target_hits),
+                target_raw_ceiling=max(z for _,z in target_hits),target_vertical_los=True,
+                start_world=start,target_world=end,start_distance=sd,target_distance=ed,
                 path_polygons=pp,path_points=pn)
 
 

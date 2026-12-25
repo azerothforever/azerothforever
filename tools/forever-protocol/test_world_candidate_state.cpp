@@ -427,10 +427,10 @@ char const* EntityName(LocalEntityAssessment result)
     throw std::runtime_error("unknown entity result");
 }
 
-void MoveFixture(int argc, char** argv, std::istream& input)
+void MoveFixture(int argc, char** argv, std::istream& input, bool underground)
 {
     using R = LocalMovementAssessment;
-    Check(argc == 24 || argc == 34, "wrong movement fixture origin fields");
+    Check(argc == (underground ? 34 : 24), "wrong movement fixture origin fields");
     auto origin = Test::ParseLocation(argv, Identity, Guid);
     auto geometry = Test::ParseLocal(argc, argv, origin);
     auto const& t = geometry.Terrain;
@@ -441,7 +441,7 @@ void MoveFixture(int argc, char** argv, std::istream& input)
         Check(bool(row >> field), "truncated movement fixture");
 
     std::string extra;
-    Check(!(row >> extra) && input.peek() == std::char_traits<char>::eof(), "unexpected movement fixture fields");
+    Check(!(row >> extra), "unexpected movement fixture fields");
     auto real = [&](std::size_t i) { return Test::Parse<float>(fields.at(i)); };
     auto integer = [&](std::size_t i) { return Test::Parse<std::uint32_t>(fields.at(i)); };
     auto flag = [&](std::size_t i) { return Test::Hole(fields.at(i)); };
@@ -461,7 +461,25 @@ void MoveFixture(int argc, char** argv, std::istream& input)
         terrain(4, origin.Position), terrain(10, target), projection(16), projection(21),
         static_cast<StaticRayStatus>(stat), static_cast<GroundRayStatus>(ground), flag(28),
         static_cast<std::uint16_t>(polys), static_cast<std::uint16_t>(points), real(31)};
+    if (underground)
+    {
+        std::istringstream supportRow(ReadLine(input));
+        std::array<std::string, 22> support;
+        for (auto& field : support)
+            Check(bool(supportRow >> field), "truncated underground WMO fixture");
 
+        Check(!(supportRow >> extra), "unexpected underground WMO fields");
+        auto wmo = [&](std::size_t i)
+        {
+            return WorldEntryWmoSupport{Test::Parse<std::uint32_t>(support[i]),
+                Test::Parse<std::uint32_t>(support[i+1]), Test::Parse<std::uint32_t>(support[i+2]),
+                Test::Parse<float>(support[i+3]), Test::Parse<float>(support[i+4])};
+        };
+        evidence.Wmo = LocalMovementWmoEvidence{wmo(0), wmo(5), wmo(10), wmo(15),
+            Test::Hole(support[20]), Test::Hole(support[21])};
+    }
+
+    Check(input.peek() == std::char_traits<char>::eof(), "unexpected movement fixture trailing input");
     ModernWorldCandidateState state(Identity);
     Check(state.Initialize(Request, origin, geometry, 17).has_value(), "invalid movement fixture origin");
     Check(state.SelectMover(Identity, origin, Mover), "invalid movement fixture mover");
@@ -480,6 +498,21 @@ void MoveFixture(int argc, char** argv, std::istream& input)
     bad = evidence;
     bad.PathLength = 0;
     Check(apply(bad) == R::EvidenceMismatch, "movement fixture invalid path accepted");
+    unsigned rejections = 3;
+    if (underground)
+    {
+        bad = evidence;
+        bad.Wmo.reset();
+        Check(apply(bad) == R::EvidenceUnavailable, "movement fixture missing underground support accepted");
+        bad = evidence;
+        bad.Wmo->ToNative.Group++;
+        Check(apply(bad) == R::EvidenceMismatch, "movement fixture wrong underground group accepted");
+        bad = evidence;
+        bad.Wmo->FromSource.Floor += .05f;
+        Check(apply(bad) == R::EvidenceMismatch, "movement fixture wrong underground floor accepted");
+        rejections += 3;
+    }
+
     Check(state.LocalPosition(Identity, origin) == origin.Position, "movement fixture rejection mutated position");
 
     Check(apply(evidence) == R::CandidatePositionAdvanced, "movement fixture genuine geometry rejected");
@@ -491,7 +524,7 @@ void MoveFixture(int argc, char** argv, std::istream& input)
     Check(apply(evidence) == R::NoPendingObservation, "movement fixture replay accepted");
     Check(state.Observe(Identity, origin, Movement(2, 2, target)) == MovementObservation::StationaryObservation,
         "movement fixture new position not stationary");
-    std::cout << "move_fixture=true advanced=1 rejections=3 replay_rejected=1 "
+    std::cout << "move_fixture=true advanced=1 rejections=" << rejections << " replay_rejected=1 "
         "saved_scope_unchanged=1 old_entities_invalidated=1 stationary=1\n";
 }
 void EntityFixture(int argc, char** argv, std::istream& input)
@@ -645,8 +678,8 @@ int main(int argc, char** argv)
         else
         {
             std::string_view mode(argv[1]);
-            if (mode == "--move-fixture")
-                MoveFixture(argc, argv, std::cin);
+            if (mode == "--move-fixture" || mode == "--underground-move-fixture")
+                MoveFixture(argc, argv, std::cin, mode == "--underground-move-fixture");
             else
             {
                 Check(mode == "--entities", "unexpected argument");
