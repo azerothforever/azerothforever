@@ -459,4 +459,7 @@ Validate the authenticated account and response layout.
 - [x] P6-A2：SkillLine/SkillLineAbility inline ID、父关系、职业/种族掩码原值及法术目录交集。
   SkillLine154/154；Ability7846/7855，7846父引用一致；6719法术名称/效果均可读，1127未命中；双槽掩码原值保留。
   普通/native CTest各2/2、Python110/110；详见 P6-SPELL-CATALOG.md。
-- [ ] P6-A3：只读旧出生技能与动作栏快照，按可验证现代起始职业/种族与技能目录核验候选交集。
+- [x] P6-A3：只读旧出生技能与动作栏快照，按可验证现代起始职业/种族与技能目录核验候选交集。
+  40组合/676技能全部命中；168动作栏法术中148名称与效果可读、20未知；8启动施法可读，2种族原始位未命中。
+  Python113/113；不授予技能或施法，详见 P6-SPELL-CATALOG.md。
+- [ ] P6-B1：实际现代 Item/ItemSparse/ItemEffect/ItemXItemEffect 目录布局、可读关联及装备候选。

@@ -73,3 +73,32 @@ offset132/size5/packed offset68/width5/array2，27 种原值组合，7652 双零
 不解释零或全1为权限、不猜 1127 缺失引用。实际聚合 skill-catalog-71619.json 位于 ignored verification。
 普通/native Release 与 WDC5/terrain CTest 各 2/2、Python110/110、C++ style/diff 通过。
 下一步 P6-A3 对照不可变旧启动技能和法术快照，寻找有正面证据的现代候选。
+
+## P6-A3 出生技能与动作栏证据设计
+
+读取不可变 base 快照 playercreateinfo、playercreateinfo_skills、playercreateinfo_action、
+playercreateinfo_cast_spell、playercreateinfo_spell_custom（允许明确空表）。
+固定 schema 与唯一完整 INSERT，校验行字段数、范围、主键重复、注释边界及空表；
+不运行 SQL、不连接生产数据库。按旧 ObjectMgr::ForEachRaceClass 的 1-based mask 口径扩展旧行，
+仅限已实测现代 CharBaseInfo 与旧 playercreateinfo 的交集，保留不匹配组合。
+旧动作栏类型 0x00 为 spell（Player.h ACTION_BUTTON_SPELL），非 spell 单独计数。
+按组合对比 SkillLine、SpellName/SpellEffect 与 SkillLineAbility；区分 ID 未命中、空名称、缺失效果、
+有/无可读能力关系及其技能线是否在旧启动候选中。对能力 ClassMask 与现代 ChrRaces raceBit
+只报告原始 bit 交集，零、全1、无位及未知位各自分类，绝非授予条件。
+旧 GetSkillRaceClassInfo、现代训练/技能获得、热修订及任务前置未证实，不能从同 ID 推断可学习或施法。
+输出有界聚合（不导出客户端名称），以现代 56 组合/旧实际交集复核、所有输入行覆盖及拒绝测试验收。
+
+## P6-A3 实测结果（2026-12-25）
+
+实际 56 个现代种族/职业候选与旧 62 个组合：交集 40、现代独有 16、旧独有 22。
+77 条旧启动技能、283 条动作栏、2 条自动施法、0 条自定义法术快照。
+65 条技能规则覆盖交集，12 条不适用；676 个唯一组合/技能全部命中可读 SkillLine。
+283 动作栏中 115 条不在交集，168 条属于 40 个交集组合且均为法术（type0）。
+148 条有非空可读名称和至少一条效果，20 条两者均未命中，不推断不存在。
+旧启动施法 1 条规则覆盖 8 个交集组合（另 1 条无交集），8/8 有非空名称及效果。
+168+8 法术行共 156 个唯一组合/法术，156 行有可读能力且关联同组合的可读旧技能线，
+20 行无可读能力；能力引用共 158 条（多个能力行保留）。
+ClassMask 原始位 90 命中、68 为零；RaceMask 25 命中、131 为零、2 原始位未命中。
+即使名称/效果/技能关系命中，2 个种族位未命中仍必须保留不匹配证据，零也不解释为权限。
+旧快照只读，未执行 SQL；实际聚合 start-skill-candidates-71619.json（ignored）不含游戏名称。
+Python113/113 和 Git diff 通过，本阶段未改 C++。后续 P6-B 物品目录及启动装备关系。
