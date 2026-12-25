@@ -93,3 +93,5 @@
 - [P5-C2a 局部移动证据](P5-LOCAL-MOVEMENT-EVIDENCE.md)：绑定最新观察、独立几何证据及离线位置推进。
 
 - [P5-C2b 实际有限导航路径](P5-LOCAL-NAVIGATION-PATH.md)：3/3 实际 5m 地表完整 Detour 路径与地形、静态证据。
+
+- [P5-C2c 实际移动候选证据输入](P5-LOCAL-MOVEMENT-FIXTURE.md)：3/3 实际 C++ 实验位置推进，9/9 错证据拒绝。

@@ -440,4 +440,7 @@ Validate the authenticated account and response layout.
   静态 clear/连续地形 above，Detour 3/3 完整 ground path（1 polygon/2点），独立长度5.001633、
   5.000707、5.006743m；5 非法 native 请求拒绝；CASC2/2、native1/1、协议26/26、
   Python104/104、style通过。详见 P5-LOCAL-NAVIGATION-PATH.md。
-- [ ] P5-C2c：实际独立路径证据与合成移动观察输入 C++ 实验状态推进，非真实客户端运动授权。
+- [x] P5-C2c：真实三地表路径独立证据与合成观察输入 C++ 离线 state，3/3 推进；
+  9/9变异证据拒绝、3/3重放拒绝、保存scope冻结及旧实体失效均3/3。
+  非DB协议27/27、Python105/105、style通过；详见 P5-LOCAL-MOVEMENT-FIXTURE.md，不代表真实客户端移动。
+- [ ] P5-C2d：扩充另两张已验证 MMAP 地表图块的四个出生点记录，复用实际局部路径及 C++ 实验状态契约。

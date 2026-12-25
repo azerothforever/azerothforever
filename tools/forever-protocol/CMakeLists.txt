@@ -54,6 +54,8 @@ target_include_directories(forever_world_state_test PRIVATE ${FOREVER_NETWORK_DI
 add_test(NAME modern_world_candidate_state COMMAND forever_world_state_test)
 add_test(NAME modern_entity_fixture_vectors COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/verify_entity_candidate_vectors.py" $<TARGET_FILE:forever_world_state_test>)
+add_test(NAME modern_local_movement_fixture_vectors COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/verify_local_move_fixture_vectors.py" $<TARGET_FILE:forever_world_state_test>)
 
 option(FOREVER_WORLD_CIPHER_TESTS "Build modern World AES-GCM record tests" OFF)
 if (FOREVER_WORLD_CIPHER_TESTS)

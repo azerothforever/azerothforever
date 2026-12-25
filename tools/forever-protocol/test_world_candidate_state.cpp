@@ -338,6 +338,73 @@ char const* EntityName(LocalEntityAssessment result)
     throw std::runtime_error("unknown entity result");
 }
 
+void MoveFixture(int argc, char** argv, std::istream& input)
+{
+    using R = LocalMovementAssessment;
+    Check(argc == 24 || argc == 34, "wrong movement fixture origin fields");
+    auto origin = Test::ParseLocation(argv, Identity, Guid);
+    auto geometry = Test::ParseLocal(argc, argv, origin);
+    auto const& t = geometry.Terrain;
+    LocalEntityTile tile{t.Build, t.Map, t.TileX, t.TileY, t.Wdt, t.Root};
+    std::istringstream row(ReadLine(input));
+    std::array<std::string, 32> fields;
+    for (auto& field : fields)
+        Check(bool(row >> field), "truncated movement fixture");
+
+    std::string extra;
+    Check(!(row >> extra) && input.peek() == std::char_traits<char>::eof(), "unexpected movement fixture fields");
+    auto real = [&](std::size_t i) { return Test::Parse<float>(fields.at(i)); };
+    auto integer = [&](std::size_t i) { return Test::Parse<std::uint32_t>(fields.at(i)); };
+    auto flag = [&](std::size_t i) { return Test::Hole(fields.at(i)); };
+    WorldPosition target{real(0), real(1), real(2), real(3)};
+    auto terrain = [&](std::size_t i, WorldPosition const& p)
+    {
+        return WorldEntryTerrainEvidence{tile.Build, tile.Map, tile.TileX, tile.TileY, tile.Wdt, tile.Root,
+            p.X, p.Y, {real(i), integer(i+1), flag(i+2)}, {real(i+3), integer(i+4), flag(i+5)}};
+    };
+    auto projection = [&](std::size_t i)
+    {
+        return WorldEntryGroundProjection{real(i), real(i+1), real(i+2), real(i+3), flag(i+4)};
+    };
+    auto stat = integer(26), ground = integer(27), polys = integer(29), points = integer(30);
+    Check(stat <= 2 && ground <= 3 && polys <= 256 && points <= 256, "movement fixture enum/count out of range");
+    LocalMovementEvidence evidence{origin, tile, origin.Position, target, 1, 1,
+        terrain(4, origin.Position), terrain(10, target), projection(16), projection(21),
+        static_cast<StaticRayStatus>(stat), static_cast<GroundRayStatus>(ground), flag(28),
+        static_cast<std::uint16_t>(polys), static_cast<std::uint16_t>(points), real(31)};
+
+    ModernWorldCandidateState state(Identity);
+    Check(state.Initialize(Request, origin, geometry, 17).has_value(), "invalid movement fixture origin");
+    Check(state.SelectMover(Identity, origin, Mover), "invalid movement fixture mover");
+    Check(state.LocalPosition(Identity, origin) == origin.Position, "movement fixture initial position differs");
+    LocalEntityBatch empty{origin, tile, {}};
+    Check(state.AssessEntities(Identity, origin, empty).has_value(), "movement fixture prior entity scope");
+    Check(state.Observe(Identity, origin, Movement(1, 1, target)) == MovementObservation::PositionNeedsEvidence,
+        "movement fixture pending observation unavailable");
+    auto apply = [&](LocalMovementEvidence const& e) { return state.ApplyLocalMovement(Identity, origin, e); };
+    auto bad = evidence;
+    bad.Time++;
+    Check(apply(bad) == R::EvidenceMismatch, "movement fixture stale time accepted");
+    bad = evidence;
+    bad.To.X += .01f;
+    Check(apply(bad) == R::EvidenceMismatch, "movement fixture wrong target accepted");
+    bad = evidence;
+    bad.PathLength = 0;
+    Check(apply(bad) == R::EvidenceMismatch, "movement fixture invalid path accepted");
+    Check(state.LocalPosition(Identity, origin) == origin.Position, "movement fixture rejection mutated position");
+
+    Check(apply(evidence) == R::CandidatePositionAdvanced, "movement fixture genuine geometry rejected");
+    Check(state.LocalPosition(Identity, origin) == target, "movement fixture position did not advance");
+    Check(!state.AssessEntities(Identity, origin, empty), "movement fixture stale entity scope accepted");
+    auto stale = origin;
+    stale.Revision++;
+    Check(!state.LocalPosition(Identity, stale), "movement fixture stale saved scope accepted");
+    Check(apply(evidence) == R::NoPendingObservation, "movement fixture replay accepted");
+    Check(state.Observe(Identity, origin, Movement(2, 2, target)) == MovementObservation::StationaryObservation,
+        "movement fixture new position not stationary");
+    std::cout << "move_fixture=true advanced=1 rejections=3 replay_rejected=1 "
+        "saved_scope_unchanged=1 old_entities_invalidated=1 stationary=1\n";
+}
 void EntityFixture(int argc, char** argv, std::istream& input)
 {
     Check(argc == 24 || argc == 34, "wrong entity fixture origin fields");
@@ -487,8 +554,14 @@ int main(int argc, char** argv)
         }
         else
         {
-            Check(std::string_view(argv[1]) == "--entities", "unexpected argument");
-            EntityFixture(argc, argv, std::cin);
+            std::string_view mode(argv[1]);
+            if (mode == "--move-fixture")
+                MoveFixture(argc, argv, std::cin);
+            else
+            {
+                Check(mode == "--entities", "unexpected argument");
+                EntityFixture(argc, argv, std::cin);
+            }
         }
     }
     catch (std::exception const& error)
