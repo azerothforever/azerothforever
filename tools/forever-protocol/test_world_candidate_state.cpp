@@ -198,6 +198,119 @@ void EntityTests()
     Check(state.Observe(Identity, Location, Movement(0, 0)) == MovementObservation::StationaryObservation,
         "entity assessments do not mutate movement");
 }
+LocalMovementEvidence WalkEvidence(WorldPosition from, WorldPosition to, std::uint32_t time, std::uint32_t index)
+{
+    auto a = Terrain;
+    a.X = from.X;
+    a.Y = from.Y;
+    a.Source.Height = a.Native.Height = from.Z;
+    auto b = a;
+    b.X = to.X;
+    b.Y = to.Y;
+    b.Source.Height = b.Native.Height = to.Z;
+    return {Location, {71619, 1, 32, 31, 123, 456}, from, to, time, index, a, b,
+        {from.X, from.Y, from.Z, 0, true}, {to.X, to.Y, to.Z, 0, true},
+        StaticRayStatus::Clear, GroundRayStatus::Above, true, 1, 2, 5.0f};
+}
+
+void MovementEvidenceTests()
+{
+    using R = LocalMovementAssessment;
+    using O = MovementObservation;
+    ModernWorldCandidateState state(Identity);
+    auto target = Location.Position;
+    target.X += 3;
+    target.Y -= 4;
+    auto valid = WalkEvidence(Location.Position, target, 1, 1);
+    Check(!state.LocalPosition(Identity, Location), "uninitialized local position");
+    Check(state.ApplyLocalMovement(Identity, Location, valid) == R::NotReady, "early advance");
+    Check(state.Initialize(Request, Location, Evidence, 17).has_value(), "move evidence initialization");
+    Check(state.LocalPosition(Identity, Location) == Location.Position, "initial candidate position");
+    Check(state.SelectMover(Identity, Location, Mover), "move evidence mover");
+    Check(state.ApplyLocalMovement(Identity, Location, valid) == R::NoPendingObservation, "no observation");
+    LocalEntityBatch empty{Location, valid.Tile, {}};
+    Check(state.AssessEntities(Identity, Location, empty).has_value(), "prior entity scope");
+    Check(state.Observe(Identity, Location, Movement(1, 1, target)) == O::PositionNeedsEvidence, "pending move");
+
+    auto apply = [&](std::optional<LocalMovementEvidence> const& e) { return state.ApplyLocalMovement(Identity, Location, e); };
+    Check(apply({}) == R::EvidenceUnavailable, "missing move evidence");
+    auto stale = Location;
+    stale.Revision++;
+    Check(state.ApplyLocalMovement(Identity, stale, valid) == R::InvalidScope, "stale saved revision");
+    Check(!state.LocalPosition(Identity, stale), "stale position query");
+    auto wrongOwner = Identity;
+    wrongOwner.GameAccount++;
+    Check(state.ApplyLocalMovement(wrongOwner, Location, valid) == R::InvalidScope, "foreign movement evidence");
+    auto bad = valid;
+    bad.SavedLocation.Revision++;
+    Check(apply(bad) == R::EvidenceMismatch, "wrong evidence revision");
+    bad = valid; bad.Tile.Root++;
+    Check(apply(bad) == R::EvidenceMismatch, "wrong evidence tile");
+    bad = valid; bad.To.Orientation++;
+    Check(apply(bad) == R::EvidenceMismatch, "wrong evidence target");
+    bad = valid; bad.From.X++;
+    Check(apply(bad) == R::EvidenceMismatch, "wrong evidence start");
+    bad = valid; bad.Time++;
+    Check(apply(bad) == R::EvidenceMismatch, "wrong observation time");
+    bad = valid; bad.MoveIndex++;
+    Check(apply(bad) == R::EvidenceMismatch, "wrong observation index");
+    bad = valid; bad.ToTerrain.Source.Hole = true;
+    Check(apply(bad) == R::EvidenceMismatch, "terrain hole");
+    bad = valid; bad.ToTerrain.X++;
+    Check(apply(bad) == R::EvidenceMismatch, "wrong terrain coordinate");
+    bad = valid; bad.ToTerrain.Native.Height += .5f;
+    Check(apply(bad) == R::EvidenceMismatch, "terrain mismatch");
+    bad = valid; bad.ToTerrain.Native.Height = std::numeric_limits<float>::quiet_NaN();
+    Check(apply(bad) == R::EvidenceMismatch, "nonfinite terrain");
+    bad = valid; bad.ToProjection.Distance = 1.0f;
+    Check(apply(bad) == R::EvidenceMismatch, "projection distance mismatch");
+    bad = valid; bad.FromProjection.Ground = false;
+    Check(apply(bad) == R::EvidenceMismatch, "non-ground projection");
+    bad = valid; bad.PathLength = 4.0f;
+    Check(apply(bad) == R::EvidenceMismatch, "impossible path length");
+    bad = valid; bad.PathPoints = 1;
+    Check(apply(bad) == R::EvidenceMismatch, "partial straight path");
+    bad = valid; bad.CompletePath = false;
+    Check(apply(bad) == R::EvidenceUnavailable, "missing completed path");
+    bad = valid; bad.Static = StaticRayStatus::Blocked;
+    Check(apply(bad) == R::LocalObstruction, "static obstruction");
+    bad = valid; bad.Ground = GroundRayStatus::Crossing;
+    Check(apply(bad) == R::LocalObstruction, "terrain obstruction");
+    bad = valid; bad.Ground = GroundRayStatus::Below;
+    Check(apply(bad) == R::EvidenceUnavailable, "below ground unsupported");
+    Check(state.LocalPosition(Identity, Location) == Location.Position, "rejections leave candidate unchanged");
+
+    Check(state.Observe(Identity, Location, Movement(2, 2, target)) == O::PositionNeedsEvidence, "new observation");
+    Check(apply(valid) == R::EvidenceMismatch, "old evidence expired");
+    valid.Time = valid.MoveIndex = 2;
+    Check(apply(valid) == R::CandidatePositionAdvanced, "valid candidate advance");
+    Check(state.LocalPosition(Identity, Location) == target, "experimental position advanced");
+    Check(apply(valid) == R::NoPendingObservation, "evidence cannot replay");
+    Check(!state.AssessEntities(Identity, Location, empty), "old entity evidence expired");
+    Check(state.Observe(Identity, Location, Movement(3, 3, target)) == O::StationaryObservation, "new local stationary");
+
+    auto distant = target;
+    distant.X += 6;
+    Check(state.Observe(Identity, Location, Movement(4, 4, distant)) == O::PositionNeedsEvidence, "distant observation");
+    Check(apply({}) == R::OutsideBound, "distant movement not eligible");
+    auto turn = target;
+    turn.Orientation++;
+    Check(state.Observe(Identity, Location, Movement(5, 5, turn)) == O::PositionNeedsEvidence, "turn observation");
+    Check(apply({}) == R::OutsideBound, "turn not eligible");
+    auto unsupported = Movement(6, 6, Location.Position);
+    Put(unsupported, 4, 0x80000005);
+    Check(state.Observe(Identity, Location, unsupported) == O::PositionNeedsEvidence, "unsupported flags observation");
+    Check(apply({}) == R::UnsupportedObservation, "unsupported local flags");
+    Check(state.Observe(Identity, Location, Movement(7, 7, Location.Position)) == O::PositionNeedsEvidence, "return observation");
+    auto back = WalkEvidence(target, Location.Position, 7, 7);
+    Check(state.Observe(Identity, Location, Movement(8, 8, target)) == O::StationaryObservation, "new stationary");
+    Check(apply(back) == R::NoPendingObservation, "stationary invalidates pending");
+    Check(state.Observe(Identity, Location, Movement(9, 9, Location.Position)) == O::PositionNeedsEvidence, "fresh return");
+    back.Time = back.MoveIndex = 9;
+    Check(apply(back) == R::CandidatePositionAdvanced, "return advance");
+    Check(state.LocalPosition(Identity, Location) == Location.Position, "local return to saved coordinates");
+    Check(!state.AssessEntities(Identity, Location, empty), "return cannot revive old entity evidence");
+}
 std::string ReadLine(std::istream& input)
 {
     std::array<char, 512> buffer{};
@@ -365,6 +478,7 @@ int main(int argc, char** argv)
         {
             Tests();
             EntityTests();
+            MovementEvidenceTests();
         }
         else
         {

@@ -21,6 +21,7 @@ std::optional<std::array<std::uint8_t, 24>> ModernWorldCandidateState::Initializ
     if (bytes)
     {
         _location = location;
+        _localPosition = location.Position;
         auto const& tile = evidence->Terrain;
         _tile = LocalEntityTile{tile.Build, tile.Map, tile.TileX, tile.TileY, tile.Wdt, tile.Root};
     }
@@ -77,14 +78,116 @@ MovementObservation ModernWorldCandidateState::Observe(WorldIdentity const& iden
         return Result::NonIncreasingSequence;
 
     _last = Sequence{move->Time, move->MoveIndex};
-    return move->Position == _location->Position ? Result::StationaryObservation : Result::PositionNeedsEvidence;
+    if (move->Position == *_localPosition)
+    {
+        _pending.reset();
+        return Result::StationaryObservation;
+    }
+
+    _pending = *move;
+    return Result::PositionNeedsEvidence;
 }
 
+namespace
+{
+bool TileMatches(WorldPosition const& p, LocalEntityTile const& tile)
+{
+    constexpr double TileSize = 533.33333;
+    return std::floor(32.0 - double(p.Y) / TileSize) == tile.TileX &&
+        std::floor(32.0 - double(p.X) / TileSize) == tile.TileY;
+}
+
+bool TerrainMatches(WorldEntryTerrainEvidence const& value, LocalEntityTile const& tile, WorldPosition const& p)
+{
+    return LocalEntityTile{value.Build, value.Map, value.TileX, value.TileY, value.Wdt, value.Root} == tile &&
+        value.X == p.X && value.Y == p.Y && !value.Source.Hole && !value.Native.Hole &&
+        value.Source.Area <= 65535 && value.Native.Area == value.Source.Area &&
+        std::isfinite(value.Source.Height) && std::isfinite(value.Native.Height) && value.Native.Height != -100000.0f &&
+        std::abs(double(value.Source.Height) - value.Native.Height) < .05 &&
+        std::abs(double(p.Z) - value.Source.Height) <= 1.0;
+}
+
+bool ProjectionMatches(WorldEntryGroundProjection const& nav, LocalEntityTile const& tile,
+    WorldPosition const& p, float ground)
+{
+    return nav.Ground && std::isfinite(nav.X) && std::isfinite(nav.Y) && std::isfinite(nav.Z) &&
+        std::isfinite(nav.Distance) && nav.Distance >= 0 && nav.Distance <= 2.0f &&
+        TileMatches({nav.X, nav.Y, nav.Z, 0}, tile) &&
+        std::abs(std::hypot(double(nav.X) - p.X, double(nav.Y) - p.Y, double(nav.Z) - p.Z) - nav.Distance) <= .01 &&
+        std::abs(double(nav.Z) - ground) <= 1.5;
+}
+}
+
+std::optional<WorldPosition> ModernWorldCandidateState::LocalPosition(WorldIdentity const& identity,
+    ModernCharacterLocation const& current) const noexcept
+{
+    return ScopeMatches(identity, current) ? _localPosition : std::nullopt;
+}
+
+LocalMovementAssessment ModernWorldCandidateState::ApplyLocalMovement(WorldIdentity const& identity,
+    ModernCharacterLocation const& current, std::optional<LocalMovementEvidence> const& evidence) noexcept
+{
+    using Result = LocalMovementAssessment;
+    if (!_moverSelected || !_localPosition || !_tile)
+        return Result::NotReady;
+
+    if (!ScopeMatches(identity, current) || identity.Build != 71619)
+        return Result::InvalidScope;
+
+    if (!_pending)
+        return Result::NoPendingObservation;
+
+    auto const& pending = *_pending;
+    // Only the already tested basic flag subset, with no fall section or pitch, is in this offline experiment.
+    if (pending.Fall || (pending.Flags & ~0x80000001ULL) || pending.Pitch != 0)
+        return Result::UnsupportedObservation;
+
+    auto const& from = *_localPosition;
+    auto const& to = pending.Position;
+    double horizontal = std::hypot(double(to.X) - from.X, double(to.Y) - from.Y);
+    if (horizontal <= 0 || horizontal > 5 || std::abs(double(to.Z) - from.Z) > 2 ||
+        std::abs(from.Z) > 20000.0f || std::abs(to.Z) > 20000.0f ||
+        !TileMatches(from, *_tile) || !TileMatches(to, *_tile))
+        return Result::OutsideBound;
+
+    if (!evidence)
+        return Result::EvidenceUnavailable;
+
+    auto const& e = *evidence;
+    if (e.SavedLocation != current || e.Tile != *_tile || e.From != from || e.To != to ||
+        e.Time != pending.Time || e.MoveIndex != pending.MoveIndex ||
+        e.Static > StaticRayStatus::Blocked || e.Ground > GroundRayStatus::Crossing)
+        return Result::EvidenceMismatch;
+
+    if (e.Static == StaticRayStatus::Blocked || e.Ground == GroundRayStatus::Crossing)
+        return Result::LocalObstruction;
+
+    if (e.Static != StaticRayStatus::Clear || e.Ground != GroundRayStatus::Above || !e.CompletePath)
+        return Result::EvidenceUnavailable;
+
+    if (!TerrainMatches(e.FromTerrain, e.Tile, from) || !TerrainMatches(e.ToTerrain, e.Tile, to) ||
+        !ProjectionMatches(e.FromProjection, e.Tile, from, e.FromTerrain.Native.Height) ||
+        !ProjectionMatches(e.ToProjection, e.Tile, to, e.ToTerrain.Native.Height))
+        return Result::EvidenceMismatch;
+
+    auto const& a = e.FromProjection;
+    auto const& b = e.ToProjection;
+    double direct = std::hypot(double(b.X) - a.X, double(b.Y) - a.Y, double(b.Z) - a.Z);
+    if (!e.PathPolygons || e.PathPolygons > 256 || e.PathPoints < 2 || e.PathPoints > 256 ||
+        !std::isfinite(e.PathLength) || e.PathLength <= 0 || e.PathLength > 10 ||
+        double(e.PathLength) + .01 < direct)
+        return Result::EvidenceMismatch;
+
+    _localPosition = to;
+    _hasAdvanced = true;
+    _pending.reset();
+    return Result::CandidatePositionAdvanced;
+}
 std::optional<std::vector<LocalEntityAssessment>> ModernWorldCandidateState::AssessEntities(
     WorldIdentity const& identity, ModernCharacterLocation const& current, LocalEntityBatch const& batch) const
 {
     using Result = LocalEntityAssessment;
-    if (!_moverSelected || !ScopeMatches(identity, current) || batch.Origin != current ||
+    if (!_moverSelected || _hasAdvanced || !ScopeMatches(identity, current) || batch.Origin != current ||
         !_tile || batch.Tile != *_tile || identity.Build != 71619 || std::abs(current.Position.Z) > 20000.0f ||
         batch.Candidates.size() > 512)
         return {};
@@ -103,9 +206,7 @@ std::optional<std::vector<LocalEntityAssessment>> ModernWorldCandidateState::Ass
             !seen.emplace(entity.Kind, entity.LegacyGuid).second)
             return {};
 
-        constexpr double TileSize = 533.33333;
-        if (std::floor(32.0 - double(p.Y) / TileSize) != _tile->TileX ||
-            std::floor(32.0 - double(p.X) / TileSize) != _tile->TileY ||
+        if (!TileMatches(p, *_tile) ||
             std::hypot(double(p.X) - start.X, double(p.Y) - start.Y, double(p.Z) - start.Z) > 60.0)
             return {};
 

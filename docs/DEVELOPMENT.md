@@ -431,3 +431,9 @@ Validate the authenticated account and response layout.
   两处唯一旧近邻地表类别一致；4组实际起点射线，13实际采样，现代/旧4/4分类一致，
   均静态无阻挡且地表上方。普通CASC2/2、native terrain1/1、Python102/102、style通过。
   详见 P5-MODERN-GAMEOBJECT-GEOMETRY.md；不证明动态、phase或实际服务器生成。
+
+- [x] P5-C2a：保留保存位置及 scope，单独实验位置、最新 pending 序号/目标与完整两端地面、
+  地形/静态视线、完整 Detour 路径证据绑定；同tile实验水平<=5m/垂直<=2m，证据一次性消费、
+  旧实体 scope 失效；合成推进/回程及拒绝回归，非DB协议26/26、Python102/102、style通过。
+  详见 P5-LOCAL-MOVEMENT-EVIDENCE.md，不表示真实客户端运动权限。
+- [ ] P5-C2b：实测局部导航与地形/静态证据输入 C++ 移动候选试验状态。

@@ -89,3 +89,5 @@
 - [P5-D6b 现代 GameObjects 位置来源](P5-MODERN-GAMEOBJECT-SOURCE.md)：1526 完整关系，2 处旧 GO 坐标近邻且显示 ID 一致。
 
 - [P5-D6c 现代对象局部几何](P5-MODERN-GAMEOBJECT-GEOMETRY.md)：6 条现代对象实际地表，4 组原始与旧坐标射线分类一致。
+
+- [P5-C2a 局部移动证据](P5-LOCAL-MOVEMENT-EVIDENCE.md)：绑定最新观察、独立几何证据及离线位置推进。

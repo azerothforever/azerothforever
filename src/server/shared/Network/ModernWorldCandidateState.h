@@ -83,8 +83,36 @@ struct LocalEntityBatch
     std::span<LocalEntityCandidate const> Candidates;
 };
 
+enum class LocalMovementAssessment
+{
+    NotReady,
+    InvalidScope,
+    NoPendingObservation,
+    UnsupportedObservation,
+    OutsideBound,
+    EvidenceUnavailable,
+    EvidenceMismatch,
+    LocalObstruction,
+    CandidatePositionAdvanced
+};
+
+// Independently verified offline data only, never a packet or a gameplay permission.
+struct LocalMovementEvidence
+{
+    ModernCharacterLocation SavedLocation;
+    LocalEntityTile Tile;
+    WorldPosition From, To;
+    std::uint32_t Time, MoveIndex;
+    WorldEntryTerrainEvidence FromTerrain, ToTerrain;
+    WorldEntryGroundProjection FromProjection, ToProjection;
+    StaticRayStatus Static;
+    GroundRayStatus Ground;
+    bool CompletePath;
+    std::uint16_t PathPolygons, PathPoints;
+    float PathLength;
+};
 // Offline candidate state only. The caller supplies independently verified identity and saved snapshots.
-// No result authorizes login or movement; this class never changes or persists a location.
+// No result authorizes login or movement. Only a separate offline position can advance; the saved location never changes.
 class ModernWorldCandidateState
 {
 public:
@@ -99,6 +127,12 @@ public:
 
     MovementObservation Observe(WorldIdentity const& identity, ModernCharacterLocation const& current,
         std::span<std::uint8_t const> payload) noexcept;
+
+    // A valid pending observation may advance only the separate experimental local position once.
+    LocalMovementAssessment ApplyLocalMovement(WorldIdentity const& identity, ModernCharacterLocation const& current,
+        std::optional<LocalMovementEvidence> const& evidence) noexcept;
+    std::optional<WorldPosition> LocalPosition(WorldIdentity const& identity,
+        ModernCharacterLocation const& current) const noexcept;
 
     // No result authorizes visibility, rendering or spawn. Nullopt rejects the entire malformed batch;
     // results otherwise correspond to input order, with explicitly unresolved evidence.
@@ -116,6 +150,9 @@ private:
     WorldIdentity _identity;
     std::optional<ModernCharacterLocation> _location;
     std::optional<LocalEntityTile> _tile;
+    std::optional<WorldPosition> _localPosition;
+    std::optional<MovementCandidate> _pending;
+    bool _hasAdvanced = false;
     bool _moverSelected = false;
     std::optional<Sequence> _last;
 };
