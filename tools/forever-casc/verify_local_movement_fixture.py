@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 
 from run_map_batch import ROOT
-from verify_local_navigation_path import collect, summary
+from verify_local_navigation_path import collect, summary, SURFACE_COUNTS
 from verify_start_candidates import float32
 
 EXE = ROOT / "build-forever-protocol/Release/forever_world_state_test.exe"
@@ -53,7 +53,7 @@ def main():
     parser.add_argument("--client", type=Path, default=Path("C:/wow/World of Warcraft"))
     args = parser.parse_args()
     result = collect(args.client)
-    if len(result) != 3:
+    if Counter(identity[:3] for _, identity, _ in result) != SURFACE_COUNTS:
         raise ValueError("unexpected actual local movement coverage")
     checked = Counter()
     for point, identity, evidence in result:

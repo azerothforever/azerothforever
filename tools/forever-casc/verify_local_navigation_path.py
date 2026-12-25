@@ -11,7 +11,7 @@ from run_map_batch import BASE, NATIVE, ROOT
 from verify_entity_static_evidence import TILES, query_static
 from verify_entity_surface_evidence import classify, samples, MODERN_HASHES
 from verify_entity_terrain_evidence import ground, load_grid, local, verify_samples, world_ray
-from verify_entry_collision import files, MMAP_HASHES
+from verify_entry_collision import files, MMAP_HASHES, SECOND_MMAP_HASHES, THIRD_MMAP_HASHES
 from verify_modern_navigation import HASHES, FIFTH_HASHES
 from verify_object_inventory import tokens
 from verify_start_candidates import float32, root_index, tile_for, verified_artifacts
@@ -19,8 +19,12 @@ from verify_world_entry_candidates import BATCHES
 from verify_world_local_geometry import run
 
 NAV = {(0, 32, 48): (5442, MMAP_HASHES),
+       (1, 32, 37): (2444, SECOND_MMAP_HASHES),
+       (0, 31, 43): (4504, THIRD_MMAP_HASHES),
        (1, 39, 33): (5990, HASHES),
        (1, 30, 12): (5671, FIFTH_HASHES)}
+SURFACE_COUNTS = {key: 3 if key == (0, 31, 43) else 1 for key in NAV}
+UNDERGROUND = (0, 28, 28)
 UNAVAILABLE = {"projection_unavailable", "path_unavailable", "nonground_path", "straight_path_unavailable",
                "nonground_straight_path", "path_length_outside_bound"}
 
@@ -129,6 +133,17 @@ def local_evidence(client, identity, point, square):
     return report
 
 
+def select_surface_points(points):
+    expected = dict(SURFACE_COUNTS)
+    expected[UNDERGROUND] = 1
+    identities = {(tuple(p["tile"]), tuple(map(float32, p["xyz"])), float32(p["orientation"])) for p in points}
+    if (len(points) != 8 or len(identities) != len(points)
+            or Counter(tuple(p["tile"]) for p in points) != expected
+            or any(p["classification"] != "candidate_local_geometry_match"
+                   or not within(tuple(p["tile"]), tuple(map(float32, p["xyz"]))) for p in points)):
+        raise ValueError("incomplete verified entry geometry")
+    return [p for p in points if tuple(p["tile"]) in NAV]
+
 def collect(client):
     manifest = BASE / "map-inventory-71619-v1.tsv"
     if manifest.resolve() != manifest or not 0 < manifest.stat().st_size <= 2*1024**2:
@@ -137,11 +152,7 @@ def collect(client):
     roots = root_index(content)
     paths = verified_artifacts(BATCHES, content)
     points = run(client, "verify_world_local_geometry.py", "--fixture")["points"]
-    if len(points) != 8 or any(p["classification"] != "candidate_local_geometry_match" for p in points):
-        raise ValueError("incomplete verified entry geometry")
-    selected = [p for p in points if tuple(p["tile"]) in NAV]
-    if len(selected) != len(NAV):
-        raise ValueError("unexpected local navigation coverage")
+    selected = select_surface_points(points)
     result = []
     for point in selected:
         key = tuple(point["tile"])

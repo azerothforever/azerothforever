@@ -1,6 +1,6 @@
 import unittest
 
-from verify_local_navigation_path import parse_path
+from verify_local_navigation_path import parse_path, select_surface_points, SURFACE_COUNTS, UNDERGROUND
 
 IDENTITY = (1, 39, 33, 782779, 786440)
 START = (-600., -4000., 10.)
@@ -30,3 +30,24 @@ class LocalPathTest(unittest.TestCase):
                     HEADER+" status=projection_unavailable extra=1\n"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 parse_path(bad, IDENTITY, START, END)
+
+    def test_surface_cardinality(self):
+        points = []
+        for tile, count in [*SURFACE_COUNTS.items(), (UNDERGROUND, 1)]:
+            _, x, y = tile
+            pos = ((31.5-y)*533.33333, (31.5-x)*533.33333, 10.)
+            for i in range(count):
+                points.append(dict(tile=tile, xyz=pos, orientation=float(i),
+                                   classification="candidate_local_geometry_match"))
+        self.assertEqual(len(select_surface_points(points)), 7)
+        with self.assertRaises(ValueError):
+            select_surface_points(points[:-1])
+        duplicated = points.copy()
+        third = [i for i, p in enumerate(points) if p["tile"] == (0, 31, 43)]
+        duplicated[third[1]] = points[third[0]]
+        with self.assertRaises(ValueError):
+            select_surface_points(duplicated)
+        incorrect = points.copy()
+        incorrect[0] = dict(points[0], xyz=(0., 0., 10.))
+        with self.assertRaises(ValueError):
+            select_surface_points(incorrect)

@@ -436,6 +436,8 @@ void CheckLocalMovePath(char** argv)
     };
     constexpr Tile tiles[] = {
         {0, 32, 48, 775971, 778027, 5442, "mmap-tile-0-32-48", "000.mmap", "0004832.mmtile"},
+        {1, 32, 37, 782779, 784900, 2444, "start-collision-1-32-37-native", "001.mmap", "0013732.mmtile"},
+        {0, 31, 43, 775971, 777802, 4504, "start-collision-0-31-43-native", "000.mmap", "0004331.mmtile"},
         {1, 39, 33, 782779, 786440, 5990, "start-collision-1-39-33-modern-mmap", "001.mmap", "0013339.mmtile"},
         {1, 30, 12, 782779, 784305, 5671, "start-collision-1-30-12-modern-mmap", "001.mmap", "0011230.mmtile"}};
     auto tile = std::find_if(std::begin(tiles), std::end(tiles), [&](Tile const& t)

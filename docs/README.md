@@ -95,3 +95,5 @@
 - [P5-C2b 实际有限导航路径](P5-LOCAL-NAVIGATION-PATH.md)：3/3 实际 5m 地表完整 Detour 路径与地形、静态证据。
 
 - [P5-C2c 实际移动候选证据输入](P5-LOCAL-MOVEMENT-FIXTURE.md)：3/3 实际 C++ 实验位置推进，9/9 错证据拒绝。
+
+- [P5-C2d 地表移动覆盖](P5-LOCAL-MOVEMENT-SURFACE-COVERAGE.md)：7/7 真实地表出生候选 C++ 实验推进。
