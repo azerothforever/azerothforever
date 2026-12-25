@@ -79,3 +79,5 @@
 - [P1-V9A 核心运行时读取与查询](P1-NATIVE-RUNTIME.md)：直接使用 GridTerrainData、原生 VMAP 和实际射线。
 
 - [P5-D4c 实体地形射线证据](P5-ENTITY-TERRAIN-EVIDENCE.md)：675 组静态/地形交叉统计，24 组明确穿越。
+
+- [P5-D5 实体候选 scope](P5-ENTITY-CANDIDATE-SCOPE.md)：完整起点、实体、图块与显示及射线证据绑定。

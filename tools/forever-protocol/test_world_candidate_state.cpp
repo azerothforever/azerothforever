@@ -6,6 +6,7 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <initializer_list>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -55,6 +56,144 @@ std::vector<std::uint8_t> Movement(std::uint32_t time, std::uint32_t index, Worl
     return bytes;
 }
 
+void EntityTests()
+{
+    using R = LocalEntityAssessment;
+    ModernWorldCandidateState state(Identity);
+    LocalEntitySnapshot entity{LocalEntityKind::Creature, 100, Location.Map, {2.25f, -3.5f, 4.75f, 1.0f}};
+    LocalEntityTile tile{71619, 1, 32, 31, 123, 456};
+    LocalEntityEvidence local{Location, tile, entity, StaticRayStatus::Clear, GroundRayStatus::Above, 10, 20,
+        DisplayHeaderStatus::Md21};
+    std::vector<LocalEntityCandidate> candidates{{entity, local}};
+    LocalEntityBatch batch{Location, tile, candidates};
+
+    Check(!state.AssessEntities(Identity, Location, batch), "uninitialized entity batch");
+    Check(state.Initialize(Request, Location, Evidence, 17).has_value(), "entity initialization");
+    Check(!state.AssessEntities(Identity, Location, batch), "entity batch before mover");
+    Check(state.SelectMover(Identity, Location, Mover), "entity mover");
+
+    auto assess = [&] { return state.AssessEntities(Identity, Location, batch); };
+    auto expect = [&](R result, char const* message)
+    {
+        auto found = assess();
+        Check(found && found->size() == 1 && found->front() == result, message);
+    };
+    expect(R::CandidateLocalEvidenceMatch, "local candidate match");
+    auto stale = Location;
+    stale.Revision++;
+    Check(!state.AssessEntities(Identity, stale, batch), "stale current location");
+    batch.Origin = stale;
+    Check(!assess(), "stale batch origin");
+    batch.Origin = Location;
+    auto other = Identity;
+    other.GameAccount++;
+    Check(!state.AssessEntities(other, Location, batch), "foreign entity scope");
+    batch.Tile.Root++;
+    Check(!assess(), "wrong root");
+    batch.Tile.Root--;
+    batch.Tile.Wdt++;
+    Check(!assess(), "wrong WDT");
+    batch.Tile.Wdt--;
+    batch.Tile.TileX++;
+    Check(!assess(), "wrong tile");
+    batch.Tile.TileX--;
+    batch.Tile.Build--;
+    Check(!assess(), "wrong build");
+    batch.Tile.Build++;
+
+    auto& row = candidates.front();
+    row.Evidence.reset();
+    expect(R::EvidenceUnavailable, "missing entity evidence");
+    row.Evidence = local;
+    row.Evidence->Origin.Revision++;
+    Check(!assess(), "wrong evidence origin revision");
+    row.Evidence = local;
+    row.Evidence->Tile.Root++;
+    Check(!assess(), "wrong evidence root");
+    row.Evidence = local;
+    row.Evidence->Entity.LegacyGuid++;
+    Check(!assess(), "wrong evidence GUID");
+    row.Evidence = local;
+    row.Evidence->Entity.Position.X++;
+    Check(!assess(), "wrong evidence position");
+    row.Evidence = local;
+
+    row.Evidence->Ground = GroundRayStatus::Crossing;
+    expect(R::LocalObstruction, "ground crossing");
+    row.Evidence->Ground = GroundRayStatus::Unknown;
+    expect(R::EvidenceUnavailable, "unknown ground");
+    row.Evidence->Static = StaticRayStatus::Blocked;
+    expect(R::LocalObstruction, "static obstruction despite unknown ground");
+    row.Evidence->Static = StaticRayStatus::Clear;
+    row.Evidence->Ground = GroundRayStatus::Below;
+    expect(R::BelowTerrainNeedsSupport, "below terrain requires support");
+    row.Evidence->Static = StaticRayStatus::Unknown;
+    expect(R::EvidenceUnavailable, "unknown static below");
+    row.Evidence = local;
+    for (auto header : {DisplayHeaderStatus::Encrypted, DisplayHeaderStatus::NotFound, DisplayHeaderStatus::Unknown})
+    {
+        row.Evidence->Header = header;
+        expect(R::DisplayUnresolved, "unresolved display");
+    }
+    row.Evidence = local;
+    row.Evidence->FileDataId = 0;
+    Check(!assess(), "file id required");
+    row.Evidence = local;
+    row.Evidence->DisplayId = 0;
+    Check(!assess(), "display id required");
+    row.Evidence = local;
+    row.Evidence->Header = DisplayHeaderStatus::Wmo17;
+    Check(!assess(), "unexpected creature WMO header");
+    row.Evidence = local;
+    row.Evidence->Ground = static_cast<GroundRayStatus>(255);
+    Check(!assess(), "unknown enum");
+    row.Evidence = local;
+
+    row.Entity.Position.Z = std::numeric_limits<float>::quiet_NaN();
+    Check(!assess(), "nonfinite entity");
+    row.Entity = entity;
+    row.Entity.Position.Z += 61;
+    Check(!assess(), "entity outside radius");
+    row.Entity = entity;
+    row.Entity.Position.X = -1;
+    Check(!assess(), "entity outside tile");
+    row.Entity = entity;
+    row.Entity.Map++;
+    Check(!assess(), "entity outside map");
+    row.Entity = entity;
+    row.Entity.LegacyGuid = 0;
+    Check(!assess(), "zero legacy guid");
+    row.Entity = entity;
+
+    candidates.push_back(candidates.front());
+    batch.Candidates = candidates;
+    Check(!assess(), "duplicate entity");
+    candidates.back().Entity.Kind = LocalEntityKind::GameObject;
+    candidates.back().Evidence->Entity = candidates.back().Entity;
+    candidates.back().Evidence->Header = DisplayHeaderStatus::Wmo17;
+    auto both = assess();
+    Check(both && both->size() == 2 && both->front() == R::CandidateLocalEvidenceMatch &&
+        both->back() == R::CandidateLocalEvidenceMatch, "distinct kinds");
+    candidates.resize(512, candidates.front());
+    for (std::size_t i = 0; i < candidates.size(); ++i)
+    {
+        candidates[i].Entity = {LocalEntityKind::Creature, static_cast<std::uint32_t>(i + 1), Location.Map,
+            {Location.Position.X, Location.Position.Y, Location.Position.Z + 60.0f, 1.0f}};
+        candidates[i].Evidence.reset();
+    }
+    batch.Candidates = candidates;
+    auto limit = assess();
+    Check(limit && limit->size() == 512 && limit->back() == R::EvidenceUnavailable, "valid batch at bounds");
+    candidates.resize(513, candidates.front());
+    batch.Candidates = candidates;
+    Check(!assess(), "oversized entity batch");
+    candidates.clear();
+    batch.Candidates = candidates;
+    auto empty = assess();
+    Check(empty && empty->empty(), "empty batch");
+    Check(state.Observe(Identity, Location, Movement(0, 0)) == MovementObservation::StationaryObservation,
+        "entity assessments do not mutate movement");
+}
 void Tests()
 {
     using R = MovementObservation;
@@ -153,6 +292,7 @@ int main()
     try
     {
         Tests();
+        EntityTests();
     }
     catch (std::exception const& error)
     {

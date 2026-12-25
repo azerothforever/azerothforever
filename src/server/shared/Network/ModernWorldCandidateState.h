@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
 namespace Forever::World
 {
@@ -22,6 +23,64 @@ enum class MovementObservation
     NonIncreasingSequence,
     StationaryObservation,
     PositionNeedsEvidence
+};
+
+enum class LocalEntityKind : std::uint8_t { Creature, GameObject };
+enum class StaticRayStatus : std::uint8_t { Unknown, Clear, Blocked };
+enum class GroundRayStatus : std::uint8_t { Unknown, Above, Below, Crossing };
+enum class DisplayHeaderStatus : std::uint8_t { Unknown, Md21, Wmo17, Encrypted, NotFound };
+
+enum class LocalEntityAssessment
+{
+    EvidenceUnavailable,
+    LocalObstruction,
+    BelowTerrainNeedsSupport,
+    DisplayUnresolved,
+    CandidateLocalEvidenceMatch
+};
+
+struct LocalEntityTile
+{
+    std::uint32_t Build;
+    std::int32_t Map;
+    std::uint16_t TileX, TileY;
+    std::uint32_t Wdt, Root;
+    bool operator==(LocalEntityTile const&) const = default;
+};
+
+// Legacy snapshot key only; no inferred modern GUID or spawn/phase meaning.
+struct LocalEntitySnapshot
+{
+    LocalEntityKind Kind;
+    std::uint32_t LegacyGuid;
+    std::int32_t Map;
+    WorldPosition Position;
+    bool operator==(LocalEntitySnapshot const&) const = default;
+};
+
+struct LocalEntityEvidence
+{
+    ModernCharacterLocation Origin;
+    LocalEntityTile Tile;
+    LocalEntitySnapshot Entity;
+    StaticRayStatus Static;
+    GroundRayStatus Ground;
+    std::uint32_t DisplayId, FileDataId;
+    DisplayHeaderStatus Header;
+};
+
+struct LocalEntityCandidate
+{
+    LocalEntitySnapshot Entity;
+    std::optional<LocalEntityEvidence> Evidence;
+};
+
+// Trusted offline adapter supplies the full origin and tile of all evidence in this batch.
+struct LocalEntityBatch
+{
+    ModernCharacterLocation Origin;
+    LocalEntityTile Tile;
+    std::span<LocalEntityCandidate const> Candidates;
 };
 
 // Offline candidate state only. The caller supplies independently verified identity and saved snapshots.
@@ -41,6 +100,11 @@ public:
     MovementObservation Observe(WorldIdentity const& identity, ModernCharacterLocation const& current,
         std::span<std::uint8_t const> payload) noexcept;
 
+    // No result authorizes visibility, rendering or spawn. Nullopt rejects the entire malformed batch;
+    // results otherwise correspond to input order, with explicitly unresolved evidence.
+    std::optional<std::vector<LocalEntityAssessment>> AssessEntities(WorldIdentity const& identity,
+        ModernCharacterLocation const& current, LocalEntityBatch const& batch) const;
+
 private:
     struct Sequence
     {
@@ -51,6 +115,7 @@ private:
 
     WorldIdentity _identity;
     std::optional<ModernCharacterLocation> _location;
+    std::optional<LocalEntityTile> _tile;
     bool _moverSelected = false;
     std::optional<Sequence> _last;
 };

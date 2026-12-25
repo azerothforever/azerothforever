@@ -407,3 +407,9 @@ Validate the authenticated account and response layout.
   四三角射线分段 649 高于地面、1 低于、24 穿越、1 不确定；633 静态无阻挡中 13 穿越地表，
   两者同时满足地表上方与静态无阻挡仅 618 组。CASC2/2、native terrain1/1、Python93/93、style 通过。
   详见 P5-ENTITY-TERRAIN-EVIDENCE.md；不代表真实客户端可见性或实体授权。
+
+- [x] P5-D5a：离线 ModernWorldCandidateState 实体候选批次契约；完整 scope/revision/起点/图块与
+  逐条实体绑定，512 条、60m、重复/非有限/错误身份拒绝；地形、静态、地下、文件头缺证据分支。
+  实际 D4c 聚合分类交叉复核 55 受阻、1 地下、1 未知、618 地表上方且静态无阻挡（display 未逐条验证）。
+  非 DB 协议 CTest25/25、Python93/93、style 通过，详见 P5-ENTITY-CANDIDATE-SCOPE.md。
+- [ ] P5-D5b：严格有界离线适配器，将实际逐条证据与 C++ 契约关联，不赋予真实客户端可见性或生成权限。
