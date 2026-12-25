@@ -1,6 +1,7 @@
 """Verify experimental static collision rays, not actual gameplay visibility."""
 import argparse
 from collections import Counter, defaultdict
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -9,6 +10,7 @@ import subprocess
 from run_map_batch import BASE, NATIVE, ROOT
 from verify_dry_collision_tile import vertical_mesh_hits
 from verify_entity_surface_evidence import classify, independent_samples, samples, MODERN_HASHES
+from verify_entity_terrain_evidence import load_grid, verify_samples, world_ray
 from verify_entry_collision import files
 from verify_local_spawn_candidates import collect_candidates, load, spawns
 from verify_object_inventory import tokens
@@ -142,6 +144,7 @@ def group_projection(point, native, fields, group):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client", type=Path, default=Path("C:/wow/World of Warcraft"))
+    parser.add_argument("--terrain", action="store_true", help="also verify independent terrain rays")
     args = parser.parse_args()
     manifest = BASE / "map-inventory-71619-v1.tsv"
     if manifest.resolve() != manifest or not 0 < manifest.stat().st_size <= 2 * 1024**2:
@@ -171,6 +174,18 @@ def main():
         for kind, row in candidates:
             x, y, z, _ = row[-1]
             surfaces[kind, row[0]] = classify(z, src[x, y], native[x, y], independent[x, y], key in MODERN_HASHES)
+    terrain = {}
+    if args.terrain:
+        pairs = defaultdict(set)
+        for point, candidates in zip(points, matches):
+            key = tuple(point["tile"])
+            start = tuple(map(float32, point["xyz"]))
+            pairs[key].update((start, row[-1][:3]) for _, row in candidates)
+        for key, tile_pairs in pairs.items():
+            identity = (*key, roots[key]["wdt_id"], roots[key]["root_adt"])
+            square, path, digest = load_grid(identity, paths)
+            count = verify_samples(args.client, identity, square, tile_pairs)
+            terrain[key] = square, path, digest, count
     fields, group = sixth_group()
     reports, overall, per_entity = [], Counter(), defaultdict(set)
     for point, candidates in zip(points, matches):
@@ -184,6 +199,9 @@ def main():
             evidence = native[row[-1][:3]]
             surface = surfaces[kind, row[0]]
             statuses = counts_for(surface, evidence)
+            if args.terrain:
+                terrain_status = world_ray(terrain[key][0], identity, start[:3], row[-1][:3])
+                statuses += (terrain_status, statuses[-1] + "/" + terrain_status)
             count.update(statuses)
             by_kind[kind].update(statuses)
             per_entity[kind, row[0]].add(evidence["start_los"])
@@ -196,11 +214,13 @@ def main():
                             group_projection={k: dict(v) for k, v in raw.items()}))
     if any(files(BASE / folder / "vmaps", count) != snapshots[key] for key, (folder, _, count) in TILES.items()):
         raise ValueError("verified native static artifacts changed")
+    if any(hashlib.sha256(path.read_bytes()).hexdigest() != digest for _, path, digest, _ in terrain.values()):
+        raise ValueError("terrain artifacts changed")
     unique_los = Counter("mixed" if len(results) == 2 else "clear_only" if True in results else "blocked_only"
                          for results in per_entity.values())
     print(json.dumps(dict(unique_entities=len(unique), point_entity_pairs=sum(len(c) for c in matches),
                           unique_los=dict(unique_los), pair_counts=dict(overall), points=reports,
-                          native_static_only=True, not_spawn_or_visibility_authorization=True), sort_keys=True))
+                          native_static_only=not args.terrain, terrain_sample_points=sum(v[3] for v in terrain.values()), not_spawn_or_visibility_authorization=True), sort_keys=True))
 
 
 if __name__ == "__main__":

@@ -77,3 +77,5 @@
 - [P1-V8 完整图块原生装配实测](verification/P1-COMPLETE-VMAP-TILE.md)：4,469 碰撞实例统一登记、230 模型及 311 WMO 组验证。
 
 - [P1-V9A 核心运行时读取与查询](P1-NATIVE-RUNTIME.md)：直接使用 GridTerrainData、原生 VMAP 和实际射线。
+
+- [P5-D4c 实体地形射线证据](P5-ENTITY-TERRAIN-EVIDENCE.md)：675 组静态/地形交叉统计，24 组明确穿越。

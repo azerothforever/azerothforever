@@ -402,3 +402,8 @@ Validate the authenticated account and response layout.
   42 阻挡，19 下射、22 上射、21 WMO location，4 垂直阻挡；去重 476 只无阻挡、36 只阻挡、1 混合。
   地下独立 raw 组 1 条下射与 location 一致；CASC2/2、native terrain1/1、Python90/90、style 通过。
   仅静态实验，非真实可见或生成确认；详见 P5-ENTITY-STATIC-EVIDENCE.md。
+
+- [x] P5-D4c：513 实体 / 675 起点组合、533 个去重实际地表采样，source/native/独立插值一致；
+  四三角射线分段 649 高于地面、1 低于、24 穿越、1 不确定；633 静态无阻挡中 13 穿越地表，
+  两者同时满足地表上方与静态无阻挡仅 618 组。CASC2/2、native terrain1/1、Python93/93、style 通过。
+  详见 P5-ENTITY-TERRAIN-EVIDENCE.md；不代表真实客户端可见性或实体授权。

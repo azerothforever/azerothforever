@@ -9,7 +9,7 @@ import struct
 import sys
 
 
-def inspect(path: Path, tile_x: int, tile_y: int, world_x: float, world_y: float) -> dict:
+def read_map(path: Path):
     data = path.read_bytes()
     if len(data) < 44:
         raise ValueError("truncated MAPS header")
@@ -46,6 +46,14 @@ def inspect(path: Path, tile_x: int, tile_y: int, world_x: float, world_y: float
         raise ValueError("height samples disagree with header")
     v9 = values[:129 * 129]
     v8 = values[129 * 129:]
+    if holes and len(holes) != 512:
+        raise ValueError("invalid hole data")
+    hole_words = struct.unpack("<256H", holes) if holes else (0,) * 256
+    return data, build, samples, areas, v9, v8, liquid, hole_words
+
+
+def inspect(path: Path, tile_x: int, tile_y: int, world_x: float, world_y: float) -> dict:
+    data, build, samples, areas, v9, v8, liquid, hole_words = read_map(path)
     local_row = (32.0 - world_x / 533.33333 - tile_y) * 128
     local_col = (32.0 - world_y / 533.33333 - tile_x) * 128
     if not (0 <= local_row < 128 and 0 <= local_col < 128):
@@ -68,9 +76,6 @@ def inspect(path: Path, tile_x: int, tile_y: int, world_x: float, world_y: float
         height_value = h11 * (x + y - 1) + h01 * (y - x) + center * 2 * (1 - y)
 
     cell = (row // 8) * 16 + col // 8
-    if holes and len(holes) != 512:
-        raise ValueError("invalid hole data")
-    hole_words = struct.unpack("<256H", holes) if holes else (0,) * 256
     hole_bit = ((row % 8) // 2) * 4 + (col % 8) // 2
     result = {
         "format": "MAPS v9",
