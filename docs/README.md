@@ -99,3 +99,5 @@
 - [P5-C2d 地表移动覆盖](P5-LOCAL-MOVEMENT-SURFACE-COVERAGE.md)：7/7 真实地表出生候选 C++ 实验推进。
 
 - [P5-C2e 地下候选移动](P5-LOCAL-MOVEMENT-UNDERGROUND.md)：唯一经过验证的地下 WMO 支撑约束。
+
+- [P6-A 技能数据目录](P6-SPELL-CATALOG.md)：实际 71619 法术名称 ID/效果关系与未知边界。

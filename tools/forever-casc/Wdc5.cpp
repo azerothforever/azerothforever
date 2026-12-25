@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <sstream>
 #include <stdexcept>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -583,31 +584,109 @@ std::array<std::uint32_t, N> ReadDirectFloatArray(Bytes record, Wdc5Column const
     return values;
 }
 
-std::vector<std::uint32_t> ReadGameObjectOwners(Bytes data, Wdc5Table const& table)
+std::vector<std::uint32_t> ReadSectionParents(Bytes data, Wdc5Table const& table, Wdc5Section const& section)
 {
-    Require(table.Sections.size() == 1 && !table.CopyCount && U32(data, 184) == 1,
-        "unverified GameObjects relationship layout");
-    auto const& section = table.Sections.front();
+    Require(!section.Encrypted && U32(data, 184) == 1, "unverified catalog relationship layout");
     auto offset = std::uint64_t(section.Offset) + std::uint64_t(section.RecordCount) * table.RecordSize +
         section.StringBytes + section.IdBytes + std::uint64_t(section.CopyCount) * 8;
     Require(offset <= data.size() && section.RelationBytes == 12 + std::uint64_t(section.RecordCount) * 8,
-        "incomplete GameObjects owner relationship");
+        "incomplete catalog parent relationship");
     auto relations = Slice(data, static_cast<std::size_t>(offset), section.RelationBytes);
-    Require(U32(relations, 0) == section.RecordCount, "GameObjects relation count differs");
+    Require(U32(relations, 0) == section.RecordCount, "catalog relation count differs");
     std::vector<std::uint32_t> owners(section.RecordCount);
     std::vector<bool> seen(section.RecordCount, false);
     for (std::size_t i = 12; i < relations.size(); i += 8)
     {
         auto index = U32(relations, i + 4);
-        Require(index < seen.size() && !seen[index], "invalid duplicate GameObjects relation index");
+        Require(index < seen.size() && !seen[index], "invalid duplicate catalog relation index");
         seen[index] = true;
         owners[index] = U32(relations, i);
     }
     auto [minimum, maximum] = std::minmax_element(owners.begin(), owners.end());
     Require(minimum != owners.end() && *minimum == U32(relations, 4) && *maximum == U32(relations, 8),
-        "GameObjects owner relation bounds differ");
+        "catalog parent relation bounds differ");
     return owners;
 }
+
+std::vector<std::uint32_t> ReadGameObjectOwners(Bytes data, Wdc5Table const& table)
+{
+    Require(table.Sections.size() == 1 && !table.CopyCount, "unverified GameObjects relationship layout");
+    return ReadSectionParents(data, table, table.Sections.front());
+}
+
+Wdc5Section const& SingleReadableSection(Wdc5Table const& table)
+{
+    Require(!table.Sections.empty() && !table.Sections.front().Encrypted &&
+        table.Sections.front().RecordCount == table.RecordIds.size() &&
+        table.Sections.front().CopyCount == table.CopyCount &&
+        std::all_of(table.Sections.begin() + 1, table.Sections.end(),
+            [](Wdc5Section const& section) { return section.Encrypted; }),
+        "unverified catalog readable section coverage");
+    return table.Sections.front();
+}
+
+RecordView SectionRecord(Bytes data, Wdc5Table const& table, Wdc5Section const& section, std::uint32_t index)
+{
+    Require(index < section.RecordCount, "catalog record outside section");
+    auto offset = std::size_t(section.Offset) + std::size_t(index) * table.RecordSize;
+    return {index, Slice(data, offset, table.RecordSize), table.RecordIds.at(index)};
+}
+
+std::int32_t SignedCatalogShort(std::uint32_t value)
+{
+    Require(value <= 65535 || value >= 0xFFFF8000U, "catalog signed short outside range");
+    return std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(value));
+}
+
+void DescribeSpellName(Bytes data, Wdc5Table const& table, std::ostringstream& out)
+{
+    (void)ReadableCatalogIds(table, 0x46C66698, 0x782EE721, 1, 65536);
+    auto const& section = SingleReadableSection(table);
+    Require(table.RecordSize == 4 && table.PackedOffset == 4 && section.RelationBytes == 0 &&
+        section.IdBytes == std::uint64_t(section.RecordCount) * 4 && table.Columns[0].BitSize == 32,
+        "unverified SpellName record layout");
+    std::unordered_map<std::uint32_t, std::size_t> lengths;
+    lengths.reserve(table.RecordIds.size());
+    for (std::uint32_t index = 0; index < section.RecordCount; ++index)
+    {
+        auto row = SectionRecord(data, table, section, index);
+        auto length = ReadString(data, table, row, 0, row.SourceId, true).size();
+        Require(length <= 512 && row.SourceId && lengths.emplace(row.SourceId, length).second,
+            "invalid SpellName record");
+        out << "spellNameID=" << row.SourceId << " source=" << row.SourceId << " nameBytes=" << length << '\n';
+    }
+
+    for (auto const& [id, source] : table.RecordCopies)
+    {
+        auto const found = lengths.find(source);
+        Require(id && found != lengths.end(), "SpellName copy source unavailable");
+        out << "spellNameID=" << id << " source=" << source << " nameBytes=" << found->second << '\n';
+    }
+}
+
+void DescribeSpellEffect(Bytes data, Wdc5Table const& table, std::ostringstream& out)
+{
+    (void)ReadableCatalogIds(table, 0xF04238A5, 0x5362E3D4, 29, 65536);
+    auto const& section = SingleReadableSection(table);
+    Require(!table.CopyCount && table.RecordSize == 26 && table.PackedOffset == 2 &&
+        section.IdBytes == std::uint64_t(section.RecordCount) * 4, "unverified SpellEffect record layout");
+    auto parents = ReadSectionParents(data, table, section);
+    for (std::uint32_t index = 0; index < section.RecordCount; ++index)
+    {
+        auto row = SectionRecord(data, table, section, index);
+        auto scalar = [&](std::size_t field, std::size_t width = 4)
+        {
+            return ReadScalar32(data, row.Record, table, field, row.SourceId, width);
+        };
+        Require(row.SourceId && parents[index], "invalid SpellEffect record identity");
+        out << "spellEffectID=" << row.SourceId << " spell=" << parents[index]
+            << " index=" << std::bit_cast<std::int32_t>(scalar(2))
+            << " difficulty=" << SignedCatalogShort(scalar(1, 2))
+            << " effect=" << scalar(3) << " aura=" << SignedCatalogShort(scalar(0, 2))
+            << " trigger=" << std::bit_cast<std::int32_t>(scalar(15)) << '\n';
+    }
+}
+
 std::string NameHex(std::string const& name)
 {
     Require(name.size() <= 512, "catalog name outside bound");
@@ -674,6 +753,10 @@ std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fi
             out << "charBaseID=" << row.Id << " race=" << unsigned(row.Race) << " class=" << unsigned(row.Class)
                 << " otherFactionRace=" << int(row.OtherFactionRace) << '\n';
     }
+    else if (fileDataId == 1990283)
+        DescribeSpellName(data, table, out);
+    else if (fileDataId == 1140088)
+        DescribeSpellEffect(data, table, out);
     else if (fileDataId == 841620)
     {
         auto ids = CompleteCatalogIds(table, 0x13C403A5, 0x44BD453C, 14, 2048);

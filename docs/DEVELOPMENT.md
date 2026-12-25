@@ -451,3 +451,9 @@ Validate the authenticated account and response layout.
 - [x] P5-C2f：地下实际原始/native 支撑、连续地形射线、完整 Detour 路径证据接入 C++ 实验状态。
   实测地下1/1推进、6/6变异拒绝；3 polygons/2 points、5.065991m，地形Below、静态clear；合计8/8局部路径。
   非DB协议27/27、Python106/106、CASC2/2/native1/1。下一阶段进入P6实际技能数据适配。
+
+- [x] P6-A1：71619 SpellName 与 SpellEffect 可读记录、copy、关系及引用覆盖独立核验。
+  SpellName32211可读ID（14993 copy），SpellEffect43186可读、父关系完整、效果组合无重复；
+  32205独立父ID中11未命中可读名称，13效果记录未知，378正Trigger引用未知。Python108/108，CASC2/2。
+  详见 P6-SPELL-CATALOG.md。
+- [ ] P6-A2：SkillLine/SkillLineAbility inline ID、父关系、职业/种族掩码原值及法术目录交集。

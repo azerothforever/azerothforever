@@ -550,6 +550,81 @@ int main()
         Put(goData, 236, 80);
         Put(goData, 208, 0x7FC00000);
         rejectGameObjects(gameObject);
+        Wdc5Table names{};
+        names.TableHash = 0x46C66698;
+        names.LayoutHash = 0x782EE721;
+        names.RecordCount = 2;
+        names.FieldCount = 1;
+        names.RecordSize = names.PackedOffset = 4;
+        names.StringBytes = 4;
+        names.CopyCount = 1;
+        names.RecordIds = {7, 8};
+        names.RecordCopies = {{9, 7}};
+        names.Columns = {{0, 32, 0, 0, {}}};
+        names.Sections = {{204, 2, 4, 8, 0, 1, false}};
+        Bytes nameData(240);
+        Put(nameData, 204, 9);
+        nameData[213] = 'A';
+        if (DescribeCatalog(nameData, names, 1990283) !=
+            "spellNameID=7 source=7 nameBytes=1\nspellNameID=8 source=8 nameBytes=0\n"
+            "spellNameID=9 source=7 nameBytes=1\n")
+            throw std::runtime_error("SpellName record and copy fixture mismatch");
+
+        Wdc5Table effects{};
+        effects.TableHash = 0xF04238A5;
+        effects.LayoutHash = 0x5362E3D4;
+        effects.RecordCount = 1;
+        effects.FieldCount = 29;
+        effects.RecordSize = 26;
+        effects.PackedOffset = 2;
+        effects.RecordIds = {42};
+        effects.Sections = {{204, 1, 0, 4, 20, 0, false}};
+        effects.Columns.resize(29);
+        effects.Columns[0] = {0, 16, 0, 0, {}};
+        effects.Columns[1] = {16, 16, 0, 0, {}};
+        effects.Columns[2] = {32, 32, 0, 0, {}};
+        effects.Columns[3] = {64, 32, 0, 0, {}};
+        effects.Columns[15] = {128, 32, 0, 0, {}};
+        Bytes effectData(254);
+        Put(effectData, 184, 1);
+        Put(effectData, 204, 0x0002FFFF);
+        Put(effectData, 208, 1);
+        Put(effectData, 212, 3);
+        Put(effectData, 220, 9);
+        Put(effectData, 234, 1);
+        Put(effectData, 238, 7);
+        Put(effectData, 242, 7);
+        Put(effectData, 246, 7);
+        if (DescribeCatalog(effectData, effects, 1140088) !=
+            "spellEffectID=42 spell=7 index=1 difficulty=2 effect=3 aura=-1 trigger=9\n")
+            throw std::runtime_error("SpellEffect relationship fixture mismatch");
+
+        auto rejectSpell = [](Bytes const& data, Wdc5Table const& table, std::uint32_t file)
+        {
+            try { (void)DescribeCatalog(data, table, file); }
+            catch (std::runtime_error const&) { return; }
+            throw std::runtime_error("invalid Spell catalog accepted");
+        };
+        auto badNames = names;
+        badNames.RecordCopies = {{9, 999}};
+        rejectSpell(nameData, badNames, 1990283);
+        badNames = names;
+        badNames.LayoutHash++;
+        rejectSpell(nameData, badNames, 1990283);
+        Put(nameData, 204, 999);
+        rejectSpell(nameData, names, 1990283);
+        auto badEffects = effects;
+        badEffects.Sections[0].RelationBytes = 19;
+        rejectSpell(effectData, badEffects, 1140088);
+        Put(effectData, 250, 1);
+        rejectSpell(effectData, effects, 1140088);
+        Put(effectData, 250, 0);
+        Put(effectData, 238, 8);
+        rejectSpell(effectData, effects, 1140088);
+        Put(effectData, 238, 7);
+        Put(effectData, 234, 2);
+        rejectSpell(effectData, effects, 1140088);
+
         bool rejected = false;
         Put(inlineData, 156, 0);
         try
