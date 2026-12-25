@@ -426,3 +426,8 @@ Validate the authenticated account and response layout.
   六验证图块6记录、八起点60m内2个/4组；239旧GO中2个唯一近邻（0.002469m、0.002485m），
   原始显示 ID 相同、MD21、phase 原值全零，不授予现代生成/可见性。普通CASC2/2、native terrain1/1、
   Python100/100、style通过。详见 P5-MODERN-GAMEOBJECT-SOURCE.md。
+
+- [x] P5-D6c：四个验证图块中6条现代 GameObjects 地表源/native/独立一致（4近地、2地上）；
+  两处唯一旧近邻地表类别一致；4组实际起点射线，13实际采样，现代/旧4/4分类一致，
+  均静态无阻挡且地表上方。普通CASC2/2、native terrain1/1、Python102/102、style通过。
+  详见 P5-MODERN-GAMEOBJECT-GEOMETRY.md；不证明动态、phase或实际服务器生成。

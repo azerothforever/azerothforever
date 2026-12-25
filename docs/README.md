@@ -87,3 +87,5 @@
 - [P5-D6a 现代 Creature 显示来源](P5-MODERN-CREATURE-DISPLAY-SOURCE.md)：180 可读记录和 86 旧候选模板零重合，明确数据边界。
 
 - [P5-D6b 现代 GameObjects 位置来源](P5-MODERN-GAMEOBJECT-SOURCE.md)：1526 完整关系，2 处旧 GO 坐标近邻且显示 ID 一致。
+
+- [P5-D6c 现代对象局部几何](P5-MODERN-GAMEOBJECT-GEOMETRY.md)：6 条现代对象实际地表，4 组原始与旧坐标射线分类一致。

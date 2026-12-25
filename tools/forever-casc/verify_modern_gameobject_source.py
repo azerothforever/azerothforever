@@ -74,36 +74,49 @@ def map_tile(obj):
         return None
 
 
-def spatial(points, modern, legacy, go, roots, catalog, headers):
+def local_records(points, modern, roots):
     local_tiles = {tuple(p["tile"]) for p in points}
     if not local_tiles <= roots.keys():
         raise ValueError("unverified starting tile")
-    local = {ident: obj for ident, obj in modern.items()
-             if obj["owner"] in (0, 1) and map_tile(obj) in local_tiles}
-    nearby = {(i, ident) for i, p in enumerate(points) for ident, obj in local.items()
-              if tuple(p["tile"]) == map_tile(obj) and math.dist(p["xyz"], obj["pos"]) <= 60}
-    pairs = Counter()
-    modern_matches, legacy_matches = Counter(), Counter()
-    distances = []
+    return {ident: obj for ident, obj in modern.items()
+            if obj["owner"] in (0, 1) and map_tile(obj) in local_tiles}
+
+
+def nearby_pairs(points, local):
+    return {(i, ident) for i, p in enumerate(points) for ident, obj in local.items()
+            if tuple(p["tile"]) == map_tile(obj) and math.dist(p["xyz"], obj["pos"]) <= 60}
+
+
+def legacy_pairs(local, legacy):
     for _, row in legacy.values():
         key = tile_for((row[2], row[3], *row[-1]))
         for ident, obj in local.items():
             if map_tile(obj) != key:
                 continue
             distance = math.dist(row[-1][:3], obj["pos"])
-            if distance > .25:
-                continue
-            pairs["exact_xyz" if distance == 0 else "near_xyz"] += 1
-            distances.append(round(distance, 6))
-            modern_matches[ident] += 1
-            legacy_matches[row[0]] += 1
-            template = go.get(row[1][0])
-            if template is None or not template[1] or not obj["display"]:
-                pairs["display_unknown"] += 1
-            elif template[1] == obj["display"]:
-                pairs["same_raw_display"] += 1
-            else:
-                pairs["different_raw_display"] += 1
+            if distance <= .25:
+                yield ident, row, distance
+
+
+def spatial(points, modern, legacy, go, roots, catalog, headers):
+    local = local_records(points, modern, roots)
+    nearby = nearby_pairs(points, local)
+    pairs = Counter()
+    modern_matches, legacy_matches = Counter(), Counter()
+    distances = []
+    for ident, row, distance in legacy_pairs(local, legacy):
+        obj = local[ident]
+        pairs["exact_xyz" if distance == 0 else "near_xyz"] += 1
+        distances.append(round(distance, 6))
+        modern_matches[ident] += 1
+        legacy_matches[row[0]] += 1
+        template = go.get(row[1][0])
+        if template is None or not template[1] or not obj["display"]:
+            pairs["display_unknown"] += 1
+        elif template[1] == obj["display"]:
+            pairs["same_raw_display"] += 1
+        else:
+            pairs["different_raw_display"] += 1
     return dict(local_tile_records=len(local), start_pairs=len(nearby), start_unique_records=len({r for _, r in nearby}),
                 near_legacy_pairs=dict(pairs), modern_matched_records=len(modern_matches),
                 legacy_matched_records=len(legacy_matches), modern_ambiguous=sum(n > 1 for n in modern_matches.values()),
