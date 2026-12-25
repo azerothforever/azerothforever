@@ -421,3 +421,8 @@ Validate the authenticated account and response layout.
   274 NPC 对应 86 个旧非零模板，全不在当前可读 Creature；未生成跨版本映射。
   GameObjects 1526/1526 inline ID 记录读取成功，布局关系/坐标仍待 D6b。
   普通 CASC2/2、native terrain1/1、Python98/98、style 通过，详见 P5-MODERN-CREATURE-DISPLAY-SOURCE.md。
+
+- [x] P5-D6b：GameObjects 1526 实际记录 OwnerID 关系与 inline 全一致，1524 MD21/2 WMO 头；
+  六验证图块6记录、八起点60m内2个/4组；239旧GO中2个唯一近邻（0.002469m、0.002485m），
+  原始显示 ID 相同、MD21、phase 原值全零，不授予现代生成/可见性。普通CASC2/2、native terrain1/1、
+  Python100/100、style通过。详见 P5-MODERN-GAMEOBJECT-SOURCE.md。

@@ -6,6 +6,7 @@
 #include "Wdc5.h"
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <sstream>
 #include <stdexcept>
@@ -568,6 +569,45 @@ std::array<std::uint32_t, N> ReadPalletArray32(Bytes data, Bytes record, Wdc5Tab
     return values;
 }
 
+template<std::size_t N>
+std::array<std::uint32_t, N> ReadDirectFloatArray(Bytes record, Wdc5Column const& column)
+{
+    Require(column.Compression == 0 && column.BitOffset % 8 == 0 && column.BitSize == N * 32,
+        "unverified direct float array");
+    std::array<std::uint32_t, N> values{};
+    for (std::size_t i = 0; i < N; ++i)
+    {
+        values[i] = U32(record, column.BitOffset / 8 + i * 4);
+        Require(std::isfinite(std::bit_cast<float>(values[i])), "nonfinite catalog array");
+    }
+    return values;
+}
+
+std::vector<std::uint32_t> ReadGameObjectOwners(Bytes data, Wdc5Table const& table)
+{
+    Require(table.Sections.size() == 1 && !table.CopyCount && U32(data, 184) == 1,
+        "unverified GameObjects relationship layout");
+    auto const& section = table.Sections.front();
+    auto offset = std::uint64_t(section.Offset) + std::uint64_t(section.RecordCount) * table.RecordSize +
+        section.StringBytes + section.IdBytes + std::uint64_t(section.CopyCount) * 8;
+    Require(offset <= data.size() && section.RelationBytes == 12 + std::uint64_t(section.RecordCount) * 8,
+        "incomplete GameObjects owner relationship");
+    auto relations = Slice(data, static_cast<std::size_t>(offset), section.RelationBytes);
+    Require(U32(relations, 0) == section.RecordCount, "GameObjects relation count differs");
+    std::vector<std::uint32_t> owners(section.RecordCount);
+    std::vector<bool> seen(section.RecordCount, false);
+    for (std::size_t i = 12; i < relations.size(); i += 8)
+    {
+        auto index = U32(relations, i + 4);
+        Require(index < seen.size() && !seen[index], "invalid duplicate GameObjects relation index");
+        seen[index] = true;
+        owners[index] = U32(relations, i);
+    }
+    auto [minimum, maximum] = std::minmax_element(owners.begin(), owners.end());
+    Require(minimum != owners.end() && *minimum == U32(relations, 4) && *maximum == U32(relations, 8),
+        "GameObjects owner relation bounds differ");
+    return owners;
+}
 std::string NameHex(std::string const& name)
 {
     Require(name.size() <= 512, "catalog name outside bound");
@@ -633,6 +673,45 @@ std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fi
         for (auto const& row : ReadCharBaseInfo(data, table))
             out << "charBaseID=" << row.Id << " race=" << unsigned(row.Race) << " class=" << unsigned(row.Class)
                 << " otherFactionRace=" << int(row.OtherFactionRace) << '\n';
+    }
+    else if (fileDataId == 841620)
+    {
+        auto ids = CompleteCatalogIds(table, 0x13C403A5, 0x44BD453C, 14, 2048);
+        auto owners = ReadGameObjectOwners(data, table);
+        Require(table.RecordSize == 44 && table.PackedOffset == 32, "unexpected GameObjects record size");
+        constexpr std::array<std::uint32_t, 14> compression{0, 0, 0, 5, 5, 5, 3, 3, 3, 2, 2, 2, 2, 4};
+        for (std::size_t i = 0; i < compression.size(); ++i)
+            Require(table.Columns[i].Compression == compression[i], "unverified GameObjects column compression");
+
+        for (std::size_t i = 3; i < 6; ++i)
+        {
+            constexpr std::array<std::uint32_t, 3> offsets{0, 21, 34};
+            constexpr std::array<std::uint32_t, 3> widths{21, 13, 18};
+            auto const& c = table.Columns[i];
+            Require(c.Parameters[0] == offsets[i - 3] && c.Parameters[1] == widths[i - 3],
+                "unverified GameObjects inline field width");
+        }
+        for (auto id : ids)
+        {
+            auto row = FindRecord(data, table, id);
+            auto scalar = [&](std::size_t field)
+            {
+                return ReadScalar32(data, row.Record, table, field, row.SourceId);
+            };
+            auto position = ReadDirectFloatArray<3>(row.Record, table.Columns[1]);
+            auto rotation = ReadDirectFloatArray<4>(row.Record, table.Columns[2]);
+            auto owner = scalar(4);
+            auto display = scalar(5);
+            auto scale = scalar(7);
+            Require(scalar(3) == id && owner == owners.at(row.Index) && display <= 0x7FFFFFFF &&
+                std::isfinite(std::bit_cast<float>(scale)), "GameObjects inline identity or value differs");
+            out << "gameObjectID=" << id << " owner=" << owner << " display=" << display
+                << " nameHex=" << NameHex(ReadString(data, table, row, 0, row.SourceId, true))
+                << " posBits=" << position[0] << ',' << position[1] << ',' << position[2]
+                << " rotBits=" << rotation[0] << ',' << rotation[1] << ',' << rotation[2] << ',' << rotation[3]
+                << " flags=" << scalar(6) << " scaleBits=" << scale << " type=" << scalar(8)
+                << " phaseUse=" << scalar(9) << " phase=" << scalar(10) << " phaseGroup=" << scalar(11) << '\n';
+        }
     }
     else if (fileDataId == 841631)
     {

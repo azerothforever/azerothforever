@@ -159,18 +159,22 @@ def probe(client, identity, code):
     return result.stdout
 
 
+def candidate_starts(client):
+    source = run(client, "verify_start_candidates.py",
+                 *(v for batch in BATCHES for v in ("--batch-name", batch)))["points"]
+    if len(source) != 8 or any(p["status"] != "source_terrain_compared" for p in source):
+        raise ValueError("incomplete candidate starts")
+    return [dict(tile=(p["map_id"], p["tile_x"], p["tile_y"]), xyz=tuple(map(float32, p["legacy_xyz"])))
+              for p in source]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client", type=Path, default=Path("C:/wow/World of Warcraft"))
     args = parser.parse_args()
     modern = read_creature(probe(args.client, CREATURE, 3))
     probe(args.client, OBJECTS, 0)
-    source = run(args.client, "verify_start_candidates.py",
-                 *(v for batch in BATCHES for v in ("--batch-name", batch)))["points"]
-    if len(source) != 8 or any(p["status"] != "source_terrain_compared" for p in source):
-        raise ValueError("incomplete candidate starts")
-    points = [dict(tile=(p["map_id"], p["tile_x"], p["tile_y"]), xyz=tuple(map(float32, p["legacy_xyz"])))
-              for p in source]
+    points = candidate_starts(args.client)
     _, unique, _ = collect_candidates(points, spawns("creature", load("creature")), [])
     if len(unique) != 274:
         raise ValueError("candidate NPC count differs")

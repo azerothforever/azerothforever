@@ -498,6 +498,58 @@ int main()
         Put(creatureData, 38, 0xFFFFFFFF);
         rejectCreature(creatureCatalog);
 
+        Wdc5Table gameObject{};
+        gameObject.TableHash = 0x13C403A5;
+        gameObject.LayoutHash = 0x44BD453C;
+        gameObject.RecordCount = 1;
+        gameObject.RecordSize = 44;
+        gameObject.FieldCount = 14;
+        gameObject.PackedOffset = 32;
+        gameObject.RecordIds = {80};
+        gameObject.Sections = {{204, 1, 0, 0, 20, 0, false}};
+        gameObject.Columns = {
+            {0, 32, 0, 0, {}}, {32, 96, 0, 0, {}}, {128, 128, 0, 0, {}},
+            {256, 21, 0, 5, {0, 21, 0}}, {277, 13, 0, 5, {21, 13, 0}},
+            {290, 18, 0, 5, {34, 18, 0}}, {308, 2, 4, 3, {52, 2, 0}, 268},
+            {310, 6, 4, 3, {54, 6, 0}, 272}, {316, 2, 4, 3, {60, 2, 0}, 276},
+            {318, 0, 0, 2, {}}, {318, 0, 0, 2, {}}, {318, 0, 0, 2, {}}, {318, 0, 0, 2, {}},
+            {318, 3, 32, 4, {62, 3, 8}, 280}};
+        Bytes goData(312, 0);
+        Put(goData, 184, 1);
+        Put(goData, 208, 0x3F800000);
+        Put(goData, 212, 0x40000000);
+        Put(goData, 216, 0x40400000);
+        Put(goData, 232, 0x3F800000);
+        Put(goData, 236, 80);
+        Put(goData, 240, 20 << 2);
+        Put(goData, 248, 1);
+        Put(goData, 272, 0x3F800000);
+        Put(goData, 276, 5);
+        if (DescribeCatalog(goData, gameObject, 841620) !=
+            "gameObjectID=80 owner=0 display=20 nameHex=- posBits=1065353216,1073741824,1077936128 "
+            "rotBits=0,0,0,1065353216 flags=0 scaleBits=1065353216 type=5 phaseUse=0 phase=0 phaseGroup=0\n")
+            throw std::runtime_error("GameObjects source fixture mismatch");
+
+        auto rejectGameObjects = [&](Wdc5Table const& table)
+        {
+            try { (void)DescribeCatalog(goData, table, 841620); }
+            catch (std::runtime_error const&) { return; }
+            throw std::runtime_error("invalid GameObjects source accepted");
+        };
+        auto badGo = gameObject;
+        badGo.Columns[1].BitSize = 64;
+        rejectGameObjects(badGo);
+        badGo = gameObject;
+        badGo.Columns[4].Parameters[1] = 12;
+        rejectGameObjects(badGo);
+        Put(goData, 264, 1);
+        rejectGameObjects(gameObject);
+        Put(goData, 264, 0);
+        Put(goData, 236, 80 | (1 << 21));
+        rejectGameObjects(gameObject);
+        Put(goData, 236, 80);
+        Put(goData, 208, 0x7FC00000);
+        rejectGameObjects(gameObject);
         bool rejected = false;
         Put(inlineData, 156, 0);
         try
