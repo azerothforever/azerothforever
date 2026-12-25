@@ -108,3 +108,34 @@ copy 必须复用已验证 source 字段，独立 Python 核对区间、逐行�
 每个数值仍为已验证原值，不是最终物品模板，未验证热修订、职业/种族规则及技能要求。
 普通 Release CTest 2/2、Python117/117；下一步 B3 连接实际起始装备关系及技能前提。
 native Release/WDC5/terrain CTest 2/2、C++ style/Git diff 通过。
+
+## P6-B3 起始装备关系设计
+
+只读 P4 已实测 CharacterLoadout 114/123（9 加密未知）、CharacterLoadoutItem 846/846。
+参考 purpose9 且职业属于现代 CharBaseInfo 候选的 52 组为起始装备候选，不推断实际选择，
+对应 385 条物品关系。按实际 FileDataID/build/table/layout/覆盖严格复验，分组报告全部和候选关系。
+对每个 item 绑定可读 Item、ItemSparse、原始 InventoryType 一致性、可读 ItemXItemEffect 与 ItemEffect，
+前置 RequiredSkill/RequiredAbility 对 SkillLine/SpellName/SpellEffect 做只读引用交集，
+StartQuest 保留下一阶段任务引用。统计唯一 item、重复 loadout/item 关系；缺失不可读状态绝不补齐。
+对 56 个现代角色组合只按 class ID 候选关联记录 raw RaceMask bit，分别报告零、全1、位命中/未命中，
+ItemSparse classMask/raceMask 同样只报告原始位，不能从候选关系推出装备许可或默认发放。
+旧 playercreateinfo_item 快照仅一个显式负数修正规则（职业6、item40582），按旧 race/class 选择口径
+单独统计与现代候选交集，不执行 SQL、不将负数当作发放，也不冒充旧客户端 CharStartOutfit 数据。
+验证真实聚合、Python 回归及 diff；不改生产代码或角色数据。
+
+旧快照 schema 的 race/class 是 ID；只读迁移 2026_12_08_04.sql 将零保留、非零 ID 转为 1<<(ID-1)，与当前 ObjectMgr mask 遍历一致。
+
+## P6-B3 实测结果（2026-12-25）
+
+114/123 可读 loadout，9 加密未知；846/846 item 关系全部指向可读 loadout，
+95 个唯一物品，846/846 同时命中 Item/ItemSparse，InventoryType 一致；无重复 loadout/item 对。
+52 组参考 purpose9 候选覆盖 9 个现代职业，385 关系、94 个唯一 item，全部 Item 和 ItemSparse 可读。
+全部 846、候选 385 行 RequiredSkill、RequiredAbility、StartQuestID 均为零；不由此推断没有其它条件。
+全部 320 行有可读物品效果关系（320 effect 行）、526 无可读关系；
+候选 146 行有可读物品效果关系（146 effect 行）、239 无可读关系。未验证效果实际施法。
+56 现代组合均有同职业候选组：361 组合/组和2681 组合/物品行；组 RaceMask 原始位命中56、未命中305，
+物品 classMask/raceMask 2681 行均为全1（不解释为许可）。
+旧 base 快照唯一负数修正规则 0/6/40582/-1，与现代 56 组合无交集。
+旧 schema 的 ID→mask 迁移及负数移除行为已核对，未运行 SQL，也未使用或伪造旧 CharStartOutfit。
+聚合 start-item-candidates-71619.json 位于 ignored verification，Python120/120、Git diff 通过；未修改 C++。
+下一阶段 P6-C 任务数据与原始条件证据。

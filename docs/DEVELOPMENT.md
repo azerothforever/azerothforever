@@ -471,4 +471,7 @@ Validate the authenticated account and response layout.
 - [x] P6-B2b：实际 ItemSparse 变长字符串、数值字段宽度与最低必要物品字段证据。
   19381变长字段全验证，5字符串+302数值+0..3零pad；InventoryType 19381/19381与Item一致，等级1..100。
   Python117/117，详见 P6-ITEM-CATALOG.md；原值不授权装备。
-- [ ] P6-B3：实际 CharacterLoadout/Item 846条与可读物品字段、效果、技能及职业/种族原值关系核验。
+- [x] P6-B3：实际 CharacterLoadout/Item 846条与可读物品字段、效果、技能及职业/种族原值关系核验。
+  846/846关联可读 Item/ItemSparse，52组385候选关系，56现代组合均有同职业候选且56组位命中/305未命中；
+  仅保留原值，不选择发放。Python120/120，详见 P6-ITEM-CATALOG.md。
+- [ ] P6-C1：实际现代 QuestV2/QuestV2CliTask/QuestObjective 等数据目录及可读引用、加密边界核验。
