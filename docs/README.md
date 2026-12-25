@@ -83,3 +83,5 @@
 - [P5-D5 实体候选 scope](P5-ENTITY-CANDIDATE-SCOPE.md)：完整起点、实体、图块与显示及射线证据绑定。
 
 - [P5-D5b 实际实体证据适配器](P5-ENTITY-CANDIDATE-ADAPTER.md)：675 组真实局部验证与 C++ 逐条一致。
+
+- [P5-D6a 现代 Creature 显示来源](P5-MODERN-CREATURE-DISPLAY-SOURCE.md)：180 可读记录和 86 旧候选模板零重合，明确数据边界。

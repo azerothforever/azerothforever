@@ -314,6 +314,14 @@ int main()
         rejectInline(inlineAppearance(0xBFDAF9F1, 0x7275F5F6, 28, 0, 19, 262144));
         rejectInline(inlineAppearance(0xBFDAF9F0, 0x7275F5F6, 28, 0, 19, 142000));
 
+        auto objects = inlineAppearance(0x13C403A5, 0x44BD453C, 14, 3, 21, 706263);
+        if (ReadWdc5(objects).RecordIds != std::vector<std::uint32_t>{706263})
+            throw std::runtime_error("GameObjects inline ID failed");
+
+        rejectInline(inlineAppearance(0x13C403A5, 0x44BD453C, 14, 3, 20, 100000));
+        rejectInline(inlineAppearance(0x13C403A5, 0x44BD453C, 14, 3, 21, 1048576));
+        rejectInline(inlineAppearance(0x13C403A4, 0x44BD453C, 14, 3, 21, 706263));
+
         Wdc5Table display{};
         display.TableHash = 0xBFDAF9F1;
         display.LayoutHash = 0x7275F5F6;
@@ -443,6 +451,52 @@ int main()
         badReq = requirement;
         badReq.Columns[8].ExtraBytes = 8;
         rejectReq(badReq);
+
+        Wdc5Table creatureCatalog{};
+        creatureCatalog.TableHash = 0xC9D6B6B3;
+        creatureCatalog.LayoutHash = 0x6E14C900;
+        creatureCatalog.RecordCount = 1;
+        creatureCatalog.RecordSize = 8;
+        creatureCatalog.FieldCount = 11;
+        creatureCatalog.RecordIds = {5};
+        creatureCatalog.CopyCount = 1;
+        creatureCatalog.RecordCopies = {{9, 5}};
+        creatureCatalog.StringBytes = 2;
+        creatureCatalog.Sections = {{0, 1, 2, 0, 0, 0, false}};
+        creatureCatalog.Columns.resize(11);
+        creatureCatalog.Columns[0] = {0, 32, 0, 0, {}};
+        creatureCatalog.Columns[8] = {32, 1, 32, 4, {32, 1, 4}};
+        creatureCatalog.Columns[8].ExtraOffset = 10;
+        Bytes creatureData(42, 0);
+        Put(creatureData, 0, 8);
+        creatureData[4] = 1;
+        creatureData[8] = 'A';
+        Put(creatureData, 26, 17);
+        Put(creatureData, 30, 18);
+        Put(creatureData, 34, 0);
+        Put(creatureData, 38, 20);
+        if (DescribeCatalog(creatureData, creatureCatalog, 841631) !=
+            "creatureID=5 source=5 nameHex=41 display0=17 display1=18 display2=0 display3=20\n"
+            "creatureID=9 source=5 nameHex=41 display0=17 display1=18 display2=0 display3=20\n")
+            throw std::runtime_error("creature name/display fixture mismatch");
+
+        auto rejectCreature = [&](Wdc5Table const& table)
+        {
+            try { (void)DescribeCatalog(creatureData, table, 841631); }
+            catch (std::runtime_error const&) { return; }
+            throw std::runtime_error("invalid creature catalog accepted");
+        };
+        auto badCreature = creatureCatalog;
+        badCreature.LayoutHash ^= 1;
+        rejectCreature(badCreature);
+        badCreature = creatureCatalog;
+        badCreature.Columns[8].Parameters[2] = 3;
+        rejectCreature(badCreature);
+        badCreature = creatureCatalog;
+        badCreature.Columns[8].ExtraBytes = 16;
+        rejectCreature(badCreature);
+        Put(creatureData, 38, 0xFFFFFFFF);
+        rejectCreature(creatureCatalog);
 
         bool rejected = false;
         Put(inlineData, 156, 0);

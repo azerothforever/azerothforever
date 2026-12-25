@@ -89,7 +89,8 @@ static Wdc5Table ReadWdc5Impl(Bytes data, std::size_t fileSize, bool allowEncryp
         table.TableHash == 0x49349C6E && table.LayoutHash == 0x03FAB755 && table.FieldCount == 17 && indexField == 2 ? 10 :
         table.TableHash == 0x2FB7905B && table.LayoutHash == 0xDCC2A86E && table.FieldCount == 13 && indexField == 1 ? 15 :
         table.TableHash == 0x681D0F3D && table.LayoutHash == 0x9559C358 && table.FieldCount == 11 && indexField == 1 ? 18 :
-        table.TableHash == 0xBFDAF9F1 && table.LayoutHash == 0x7275F5F6 && table.FieldCount == 28 && indexField == 0 ? 19 : 0;
+        table.TableHash == 0xBFDAF9F1 && table.LayoutHash == 0x7275F5F6 && table.FieldCount == 28 && indexField == 0 ? 19 :
+        table.TableHash == 0x13C403A5 && table.LayoutHash == 0x44BD453C && table.FieldCount == 14 && indexField == 3 ? 21 : 0;
     bool const inlineId = inlineClassId || verifiedIdBits;
 
     Require((table.Flags & 1) == 0, "sparse WDC5 records are not supported");
@@ -386,11 +387,15 @@ RecordView FindRecord(Bytes data, Wdc5Table const& table, std::uint32_t id)
     throw std::runtime_error("record is unavailable");
 }
 
-std::string ReadString(Bytes data, Wdc5Table const& table, RecordView view, std::size_t field, std::uint32_t id)
+std::string ReadString(Bytes data, Wdc5Table const& table, RecordView view, std::size_t field, std::uint32_t id,
+    bool allowEmpty = false)
 {
     Wdc5Column const& column = table.Columns.at(field);
     Require(column.Compression == 0 && column.BitOffset % 8 == 0, "unsupported string offset representation");
     std::uint32_t relative = ReadScalar32(data, view.Record, table, field, id);
+    if (allowEmpty && relative == 0)
+        return {};
+
     Require(relative != 0, "requested string is empty");
 
     std::uint64_t const stringStart = std::uint64_t(table.RecordCount) * table.RecordSize;
@@ -406,7 +411,7 @@ std::string ReadString(Bytes data, Wdc5Table const& table, RecordView view, std:
             Bytes strings = Slice(data, start, section.StringBytes);
             auto first = strings.begin() + static_cast<std::size_t>(localString);
             auto last = std::find(first, strings.end(), 0);
-            Require(last != strings.end() && first != last, "unterminated or empty WDC5 string");
+            Require(last != strings.end() && (allowEmpty || first != last), "unterminated or empty WDC5 string");
             return std::string(first, last);
         }
 
@@ -545,17 +550,39 @@ std::vector<Wdc5ClassCreation> ReadClassCreation(Bytes data, Wdc5Table const& ta
 
 namespace
 {
-std::array<std::uint32_t, 2> ReadPair32(Bytes data, Bytes record, Wdc5Table const& table, std::size_t field)
+template<std::size_t N>
+std::array<std::uint32_t, N> ReadPalletArray32(Bytes data, Bytes record, Wdc5Table const& table, std::size_t field)
 {
     auto const& column = table.Columns.at(field);
-    Require(column.Compression == 4 && column.Parameters[2] == 2 &&
-        column.Parameters[1] > 0 && column.Parameters[1] <= 32 && column.ExtraBytes % 8 == 0,
-        "unverified two-element pallet array");
+    constexpr std::size_t bytes = N * 4;
+    Require(column.Compression == 4 && column.Parameters[2] == N &&
+        column.Parameters[1] > 0 && column.Parameters[1] <= 32 && column.ExtraBytes % bytes == 0,
+        "unverified fixed pallet array");
     auto index = ReadBits(record, std::uint64_t(table.PackedOffset) * 8 + column.Parameters[0], column.Parameters[1]);
     auto pallet = Slice(data, column.ExtraOffset, column.ExtraBytes);
-    Require(index < pallet.size() / 8, "two-element pallet array index outside table");
-    std::size_t offset = std::size_t(index) * 8;
-    return {U32(pallet, offset), U32(pallet, offset + 4)};
+    Require(index < pallet.size() / bytes, "pallet array index outside table");
+    std::array<std::uint32_t, N> values{};
+    for (std::size_t i = 0; i < N; ++i)
+        values[i] = U32(pallet, std::size_t(index) * bytes + i * 4);
+
+    return values;
+}
+
+std::string NameHex(std::string const& name)
+{
+    Require(name.size() <= 512, "catalog name outside bound");
+    if (name.empty())
+        return "-";
+
+    constexpr char digits[] = "0123456789abcdef";
+    std::string hex;
+    hex.reserve(name.size() * 2);
+    for (unsigned char c : name)
+    {
+        hex += digits[c >> 4];
+        hex += digits[c & 15];
+    }
+    return hex;
 }
 
 std::int32_t SignedCatalogByte(std::uint32_t value)
@@ -606,6 +633,22 @@ std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fi
         for (auto const& row : ReadCharBaseInfo(data, table))
             out << "charBaseID=" << row.Id << " race=" << unsigned(row.Race) << " class=" << unsigned(row.Class)
                 << " otherFactionRace=" << int(row.OtherFactionRace) << '\n';
+    }
+    else if (fileDataId == 841631)
+    {
+        for (auto id : ReadableCatalogIds(table, 0xC9D6B6B3, 0x6E14C900, 11, 512))
+        {
+            auto row = FindRecord(data, table, id);
+            auto displays = ReadPalletArray32<4>(data, row.Record, table, 8);
+            out << "creatureID=" << id << " source=" << row.SourceId
+                << " nameHex=" << NameHex(ReadString(data, table, row, 0, row.SourceId, true));
+            for (std::size_t i = 0; i < displays.size(); ++i)
+            {
+                Require(displays[i] <= 0x7FFFFFFF, "negative creature display ID");
+                out << " display" << i << '=' << displays[i];
+            }
+            out << '\n';
+        }
     }
     else if (fileDataId == 1108759)
     {
@@ -693,7 +736,7 @@ std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fi
         {
             auto row = FindRecord(data, table, id);
             auto read = [&](std::size_t field) { return ReadScalar32(data, row.Record, table, field, row.SourceId); };
-            auto mask = ReadPair32(data, row.Record, table, 8);
+            auto mask = ReadPalletArray32<2>(data, row.Record, table, 8);
             out << "appearanceReqID=" << id << " flags=" << read(1) << " classMask=" << read(2)
                 << " regionMask=" << read(3) << " achievement=" << std::bit_cast<std::int32_t>(read(4))
                 << " quest=" << std::bit_cast<std::int32_t>(read(5)) << " archive=" << std::bit_cast<std::int32_t>(read(6))
@@ -722,7 +765,7 @@ std::string DescribeCatalog(Bytes data, Wdc5Table const& table, std::uint32_t fi
             auto context = ReadScalar32(data, row.Record, table, 2, row.SourceId, 1);
             Require(context <= 255, "loadout context outside unsigned byte");
             auto unknown = std::bit_cast<std::int32_t>(ReadScalar32(data, row.Record, table, 3, row.SourceId));
-            auto mask = ReadPair32(data, row.Record, table, 4);
+            auto mask = ReadPalletArray32<2>(data, row.Record, table, 4);
             out << "loadoutID=" << id << " class=" << cls << " purpose=" << purpose << " context=" << context
                 << " unknown=" << unknown << " raceMaskLow=" << mask[0] << " raceMaskHigh=" << mask[1] << '\n';
         }

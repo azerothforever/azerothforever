@@ -416,3 +416,8 @@ Validate the authenticated account and response layout.
   559 显示待确认、59 单一 MD21 文件头及局部无遮挡证据。535 显示 ID 目录未解析、45 模型不唯一、
   95 组单一 MD21；非 DB 协议26/26、Python95/95、style通过。详见 P5-ENTITY-CANDIDATE-ADAPTER.md。
   尚未验证真实跨版本显示语义、客户端可见性或实体生成。
+
+- [x] P5-D6a：71619 Creature 180 可读及 copy、186 正值显示槽（175 MD21、11 加密），
+  274 NPC 对应 86 个旧非零模板，全不在当前可读 Creature；未生成跨版本映射。
+  GameObjects 1526/1526 inline ID 记录读取成功，布局关系/坐标仍待 D6b。
+  普通 CASC2/2、native terrain1/1、Python98/98、style 通过，详见 P5-MODERN-CREATURE-DISPLAY-SOURCE.md。
